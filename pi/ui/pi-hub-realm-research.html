@@ -1,0 +1,914 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pi Hub — Research · Lab Console</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;600;700;800&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#05070D; --t1:#F8FAFC; --t2:#E2E8F0; --mut:#94A3B8; --dim:#64748B; --line:#1E293B; --line2:#334155;
+  --s1:#0B1220; --s2:#141E33;
+  --ease:cubic-bezier(.2,.8,.2,1); --ease-io:cubic-bezier(.7,0,.2,1);
+  --font:"JetBrains Mono", ui-monospace, Consolas, monospace;
+  --sans:"Inter", "Segoe UI", system-ui, sans-serif;
+  --display:"Orbitron", ui-monospace, Consolas, monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);overflow:hidden}
+body{font-family:var(--font);color:var(--t2);-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale;font-synthesis:none}
+button,input,textarea{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+:focus{outline:none}
+:focus-visible{outline:3px solid #bca7ff;outline-offset:3px;border-radius:4px}
+[hidden]{display:none!important}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+
+/* stage */
+#stage{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform-origin:50% 50%;
+  background:radial-gradient(ellipse 80% 60% at 50% 0%,#0B1222 0%,#05070D 70%) #05070D;overflow:hidden;
+  transform:translate(-50%,-50%)}
+#app{position:absolute;inset:0;display:grid;grid-template-rows:58px 52px minmax(0,1fr) 78px;gap:10px;padding:12px 24px 10px}
+
+/* research tokens */
+:root{
+  --r-bg:#05100b; --r-bg-deep:#03100b; --r-grid:#133427; --r-line:#2b604b; --r-line-dash:#30664e;
+  --r-ctl-bg:#09160e; --r-ctl-bg-2:#0c2116; --r-ctl-line:#3d795b;
+  --r-text:#7de2b6; --r-title:#5ce4ad; --r-bright:#8de9bd; --r-dim:#5a9f7c;
+  --r-accent:#10B981; --r-warn:#e8b85a; --r-err:#f08a7e; --r-focus:#bca7ff;
+}
+.research-surface{background:linear-gradient(var(--r-grid) 1px,transparent 1px),linear-gradient(90deg,var(--r-grid) 1px,transparent 1px),var(--r-bg);background-size:26px 26px;position:relative;overflow:hidden}
+.research-surface::after{content:"";position:absolute;inset:0;pointer-events:none;background:radial-gradient(circle at 50% 40%,#10B98114,transparent 60%);opacity:.6}
+
+/* top bar */
+.topbar{height:58px;display:flex;align-items:center;gap:14px;padding:0 12px;
+  background:linear-gradient(110deg,#102337cc,#0c1426 52%,#181c34);border:1px solid #2b415c;border-radius:4px 18px 4px 18px;
+  box-shadow:0 12px 30px -14px #000c,inset 0 1px #a7e9ff0d}
+.bmark{width:34px;height:34px;display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:8px;background:#132a3d;border:1px solid #3a5d77;
+  clip-path:polygon(22% 0,100% 0,100% 78%,78% 100%,0 100%,0 22%)}
+.bmark i{border-radius:2px;display:block}
+.bname{display:flex;flex-direction:column;gap:2px}
+.bname b{font-size:15px;font-weight:800;letter-spacing:.02em;line-height:16px;color:#F1F7FF}
+.bname .cap{font-size:8px;letter-spacing:.22em;line-height:10px;color:#6ca7bd}
+.tdiv{width:1px;height:30px;background:#2a415b;flex-shrink:0}
+.greet{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;white-space:nowrap;overflow:hidden}
+.greet b{font:600 13px/16px var(--sans);color:#dbe7f5;letter-spacing:-.005em;overflow:hidden;text-overflow:ellipsis}
+.greet span{font-size:9px;line-height:11px;letter-spacing:.12em;color:#7991ad;overflow:hidden;text-overflow:ellipsis}
+.greet span em{font-style:normal;color:#b9d6ea}
+.right{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.light{display:flex;align-items:center;gap:6px;font-size:10px;color:#9fb6cc}
+.light i{width:6px;height:6px;border-radius:50%;background:#10B981;box-shadow:0 0 8px #10B981}
+.light.off{color:#a99a86}
+.light.off i{background:#F5C97B;box-shadow:0 0 8px #F5C97B88}
+.when{display:flex;flex-direction:column;align-items:flex-end;gap:2px;padding:0 6px}
+.clock{font-size:16px;line-height:16px;color:#e2f1fb;font-variant-numeric:tabular-nums}
+#date{font-size:8px;line-height:10px;letter-spacing:.2em;color:#7991ad}
+.avatar{width:34px;height:34px;border-radius:0;background:#1d394d;border:1px solid #4d6f88;color:#b2edf3;font-size:12px;
+  clip-path:polygon(22% 0,100% 0,100% 78%,78% 100%,0 100%,0 22%);display:grid;place-items:center}
+.backhome{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:4px 12px 4px 12px;border:1px solid #2a415b;background:#0b1828;color:#9fb6cc;font:600 10px/12px var(--font);letter-spacing:.12em;transition:background .2s,border-color .2s}
+.backhome:hover{background:#13283c;border-color:#3d7388;color:#def3ff}
+.backhome .kbd{height:18px;padding:0 5px;font-size:8px;border:1px solid #4a4370;color:#a99fce;border-radius:3px}
+
+/* realm strip */
+.strip{height:52px;display:flex;align-items:center;gap:12px;padding:0 14px;border:1px solid var(--r-ctl-line);border-radius:6px;
+  background:linear-gradient(180deg,#0a1a12,#07130c);position:relative}
+.strip .kicker{font-size:9px;letter-spacing:.18em;color:var(--r-dim);text-transform:uppercase;white-space:nowrap}
+.qswitch{display:flex;align-items:center;gap:8px;max-width:44ch;padding:6px 10px;border:1px solid var(--r-ctl-line);border-radius:4px;background:var(--r-ctl-bg);color:var(--r-bright);font:600 12px/14px var(--font);cursor:pointer;transition:background .2s,border-color .2s}
+.qswitch:hover{background:var(--r-ctl-bg-2);border-color:var(--r-title)}
+.qswitch .t{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:1}
+.qswitch .chev{color:var(--r-dim);font-size:10px}
+.statusline{font-size:9px;letter-spacing:.12em;color:var(--r-dim);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.statusline .dot{width:6px;height:6px;border-radius:50%;background:#5a9f7c;box-shadow:0 0 6px #5a9f7c}
+.modes{display:flex;gap:4px;margin-left:auto}
+.mode{height:30px;padding:0 14px;border-radius:4px;border:1px solid var(--r-ctl-line);background:var(--r-ctl-bg);color:var(--r-dim);font:600 10px/12px var(--font);letter-spacing:.12em;transition:background .2s,color .2s,border-color .2s}
+.mode:hover{color:var(--r-bright);background:var(--r-ctl-bg-2)}
+.mode[aria-selected=true]{color:var(--r-title);background:var(--r-ctl-bg-2);border-color:var(--r-title)}
+.strip .tools{display:flex;gap:4px}
+.tool{width:30px;height:30px;display:grid;place-items:center;border:1px solid var(--r-ctl-line);border-radius:4px;background:var(--r-ctl-bg);color:var(--r-dim);font-size:13px;transition:background .2s,color .2s,border-color .2s}
+.tool:hover{color:var(--r-bright);border-color:var(--r-title)}
+
+/* body grid */
+.body{display:grid;grid-template-columns:248px minmax(0,1fr) 272px;gap:10px;min-height:0}
+.rail{border:1px solid var(--r-line);border-radius:6px;background:var(--r-bg-deep);display:flex;flex-direction:column;min-height:0;overflow:hidden}
+.railhead{height:30px;display:flex;align-items:center;justify-content:space-between;padding:0 10px;border-bottom:1px solid var(--r-line);font:700 9px/11px var(--font);letter-spacing:.16em;color:var(--r-dim);flex-shrink:0}
+.railhead .tag{font-size:8px;padding:1px 5px;border:1px solid var(--r-ctl-line);border-radius:3px;color:var(--r-dim)}
+.railbody{flex:1;min-height:0;overflow:auto;padding:8px}
+
+/* console log */
+.logline{font:11px/1.9 var(--font);color:var(--r-text);white-space:pre-wrap;word-break:break-word}
+.logline.sys{color:var(--r-dim);padding-left:12px}
+.logline .glyph{font-weight:700}
+.logline .ok{color:var(--r-accent)}
+.logline .wait{color:var(--r-dim)}
+.logline .hiccup{color:var(--r-warn)}
+.logline .fail{color:var(--r-err)}
+.prompt{display:flex;align-items:center;gap:6px;font:11px/1.9 var(--font);color:var(--r-bright);margin-top:4px}
+.prompt input{flex:1;background:none;border:0;padding:0;color:var(--r-bright);font:inherit;outline:none;min-width:0}
+.cursor{display:inline-block;width:7px;height:12px;background:var(--r-bright);animation:cblink 1.1s steps(1) infinite;vertical-align:-2px}
+@keyframes cblink{50%{opacity:0}}
+
+/* canvas */
+.canvas{border:1px solid var(--r-line);border-radius:6px;background:var(--r-bg-deep);display:flex;flex-direction:column;min-height:0;overflow:hidden;position:relative}
+.canvashead{height:34px;display:flex;align-items:center;gap:8px;padding:0 12px;border-bottom:1px solid var(--r-line);flex-shrink:0}
+.subtab{height:26px;padding:0 10px;border-radius:3px;border:1px solid var(--r-ctl-line);background:var(--r-ctl-bg);color:var(--r-dim);font:600 9px/11px var(--font);letter-spacing:.12em;transition:background .2s,color .2s,border-color .2s}
+.subtab:hover{color:var(--r-bright)}
+.subtab[aria-selected=true]{color:var(--r-title);background:var(--r-ctl-bg-2);border-color:var(--r-title)}
+.canvasbody{flex:1;min-height:0;overflow:auto;padding:12px;display:flex;flex-direction:column;gap:10px}
+
+/* cards */
+.card{border:1px dashed var(--r-line-dash);border-radius:4px;background:#03100bc9;padding:10px 12px}
+.cardtitle{font:700 9px/11px var(--font);letter-spacing:.16em;color:var(--r-dim);margin-bottom:6px;display:flex;align-items:center;justify-content:space-between}
+.cardtitle .sample{font-size:8px;padding:1px 5px;border:1px solid var(--r-warn);color:var(--r-warn);border-radius:3px;letter-spacing:.1em}
+
+/* HUD corner ticks (spec §10 richness) */
+.tick{position:absolute;width:6px;height:6px;pointer-events:none;z-index:1}
+.tick.tl{top:-1px;left:-1px;border-top:1px solid var(--r-ctl-line);border-left:1px solid var(--r-ctl-line)}
+.tick.br{bottom:-1px;right:-1px;border-bottom:1px solid var(--r-ctl-line);border-right:1px solid var(--r-ctl-line)}
+
+/* console: clickable refs + pulse */
+.logjump{display:block;width:100%;text-align:left}
+.logjump:hover{color:var(--r-bright)}
+@keyframes pulseOutline{0%{box-shadow:0 0 0 0 #10B98166}70%{box-shadow:0 0 0 6px #10B98100}100%{box-shadow:0 0 0 0 #10B98100}}
+.logline.pulse{animation:pulseOutline 1.2s ease-out}
+
+/* composer */
+.composer{border:1px dashed var(--r-line-dash);border-radius:4px;background:#03100bc9;padding:10px 12px;display:flex;flex-direction:column;gap:8px;position:relative}
+.composer textarea{width:100%;min-height:60px;max-height:140px;resize:vertical;background:#020a06;border:1px solid var(--r-ctl-line);border-radius:4px;padding:8px 10px;color:var(--r-text);font:12px/1.5 var(--font);outline:none}
+.composer textarea:focus{border-color:var(--r-title)}
+.rowchips{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.chip{height:24px;padding:0 8px;border-radius:3px;border:1px solid var(--r-ctl-line);background:var(--r-ctl-bg);color:var(--r-bright);font:600 9px/11px var(--font);letter-spacing:.08em;display:inline-flex;align-items:center;gap:4px}
+.chip .x{color:var(--r-dim);font-size:11px}
+.fieldselect{height:24px;padding:0 8px;border-radius:3px;border:1px solid var(--r-ctl-line);background:var(--r-ctl-bg);color:var(--r-bright);font:600 9px/11px var(--font);letter-spacing:.08em}
+.btnr{height:32px;padding:0 14px;border-radius:4px;border:1px solid var(--r-ctl-line);background:var(--r-ctl-bg);color:var(--r-bright);font:700 10px/12px var(--font);letter-spacing:.12em;transition:background .2s,border-color .2s,color .2s}
+.btnr:hover{background:var(--r-ctl-bg-2);border-color:var(--r-title);color:var(--r-title)}
+.btnr.pri{background:var(--r-accent);color:#03100b;border-color:var(--r-accent)}
+.btnr.pri:hover{filter:brightness(1.1)}
+
+/* lanes */
+.lanes{display:grid;grid-template-columns:repeat(3,minmax(200px,1fr));gap:8px}
+.lane{border:1px solid var(--r-line);border-radius:4px;background:#03100bc9;padding:8px 10px;display:flex;flex-direction:column;gap:6px;min-height:140px;position:relative}
+.lane[data-state="waiting"]{animation:breathe 2s ease-in-out infinite}
+@keyframes breathe{0%,100%{border-color:var(--r-line)}50%{border-color:var(--r-ctl-line)}}
+.lane[data-state="received"]{animation:flashin .3s ease-out}
+@keyframes flashin{0%{box-shadow:0 0 0 2px #10B98188}100%{box-shadow:0 0 0 0 #10B98100}}
+.lane[data-state="hiccup"]{border-color:var(--r-warn)}
+.lanehead{display:flex;align-items:center;justify-content:space-between;font:700 10px/12px var(--font);letter-spacing:.1em;color:var(--r-title)}
+.lanestate{font:600 9px/11px var(--font);letter-spacing:.1em}
+.lanestate.waiting{color:var(--r-dim)}
+.lanestate.received{color:var(--r-accent)}
+.lanestate.hiccup{color:var(--r-warn)}
+.lanebody{flex:1;font:11px/1.6 var(--font);color:var(--r-text);overflow:auto}
+.laneactions{display:flex;gap:4px;flex-wrap:wrap}
+.laneactions .btnr{height:24px;font-size:9px;padding:0 8px}
+
+/* compare */
+.compare{border:1px dashed var(--r-line-dash);border-radius:4px;background:#03100bc9;padding:8px 10px}
+table.cmp{width:100%;border-collapse:collapse;font:11px/1.5 var(--font)}
+table.cmp th,table.cmp td{padding:6px 8px;border-bottom:1px solid var(--r-line);text-align:left;color:var(--r-text)}
+table.cmp th{font:700 9px/11px var(--font);letter-spacing:.12em;color:var(--r-dim)}
+table.cmp td.mark{text-align:center;color:var(--r-accent)}
+
+/* team cards */
+.teamgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:8px}
+.rolecard{border:1px solid var(--r-line);border-radius:4px;background:#03100bc9;padding:10px 12px;display:flex;flex-direction:column;gap:6px}
+.rolecard .name{font:700 12px/14px var(--font);color:var(--r-title);letter-spacing:.06em}
+.rolecard .job{font:11px/1.5 var(--font);color:var(--r-text)}
+.rolecard .conn{font:600 9px/11px var(--font);color:var(--r-dim);letter-spacing:.1em}
+.rolecard .stats{font:9px/11px var(--font);color:var(--r-dim)}
+.steps{display:flex;flex-direction:column;gap:6px}
+.step{display:flex;align-items:center;gap:8px;font:11px/1.5 var(--font);color:var(--r-text)}
+.step .node{width:22px;height:22px;border-radius:50%;border:1px solid var(--r-ctl-line);background:var(--r-ctl-bg);display:grid;place-items:center;font:700 9px/11px var(--font);color:var(--r-bright);flex-shrink:0}
+.step .gate{border-color:var(--r-warn);color:var(--r-warn)}
+
+/* notes */
+.notelayout{display:grid;grid-template-columns:200px minmax(0,1fr);gap:8px;min-height:0}
+.pagelist{border:1px solid var(--r-line);border-radius:4px;background:#03100bc9;padding:6px;display:flex;flex-direction:column;gap:2px;overflow:auto}
+.pageitem{padding:6px 8px;border-radius:3px;font:11px/1.4 var(--font);color:var(--r-text);cursor:pointer}
+.pageitem:hover{background:var(--r-ctl-bg)}
+.pageitem[aria-selected=true]{background:var(--r-ctl-bg-2);color:var(--r-title)}
+.pageview{border:1px solid var(--r-line);border-radius:4px;background:#03100bc9;padding:12px;overflow:auto;font:12px/1.7 var(--font);color:var(--r-text)}
+.pageview h3{font:700 16px/1.3 var(--font);color:var(--r-title);margin-bottom:8px}
+.modelblock{border-left:2px solid var(--r-warn);padding:6px 10px;margin:8px 0;background:#0c1a12;font:11px/1.5 var(--font);color:var(--r-warn)}
+.sourceblock{border-left:2px solid var(--r-accent);padding:6px 10px;margin:8px 0;background:#06140e;font:11px/1.5 var(--font);color:var(--r-text)}
+.chipcite{display:inline-block;padding:0 4px;border:1px solid var(--r-ctl-line);border-radius:3px;font:600 9px/11px var(--font);color:var(--r-bright);background:var(--r-ctl-bg);margin:0 2px}
+.srcrow{display:flex;align-items:center;gap:8px;padding:6px 8px;border-bottom:1px solid var(--r-line);font:11px/1.4 var(--font);color:var(--r-text)}
+.srcrow .tag{font:600 8px/10px var(--font);padding:1px 5px;border:1px solid var(--r-ctl-line);border-radius:3px;color:var(--r-dim)}
+.finding{border:1px solid var(--r-line);border-radius:4px;background:#03100bc9;padding:10px 12px;display:flex;flex-direction:column;gap:4px}
+.finding .claim{font:600 12px/1.5 var(--font);color:var(--r-title)}
+.finding .meta{font:9px/11px var(--font);color:var(--r-dim);letter-spacing:.08em}
+.finding .status{display:inline-block;padding:1px 6px;border-radius:3px;font:700 8px/10px var(--font);letter-spacing:.1em}
+.status.open{color:var(--r-dim);border:1px solid var(--r-ctl-line)}
+.status.supported{color:var(--r-accent);border:1px solid var(--r-accent)}
+.status.contested{color:var(--r-warn);border:1px solid var(--r-warn)}
+.status.dropped{color:var(--r-err);border:1px solid var(--r-err)}
+
+/* evidence tray */
+.evidenceitem{border:1px solid var(--r-line);border-radius:4px;background:#03100bc9;padding:6px 8px;margin-bottom:6px;display:flex;flex-direction:column;gap:2px}
+.evidenceitem .tag{font:700 8px/10px var(--font);letter-spacing:.1em;color:var(--r-bright)}
+.evidenceitem .title{font:600 11px/1.3 var(--font);color:var(--r-text)}
+.evidenceitem .prov{font:9px/11px var(--font);color:var(--r-dim)}
+.evidenceitem .origin{font:700 8px/10px var(--font);letter-spacing:.1em}
+.evidenceitem .origin.model{color:var(--r-warn)}
+.evidenceitem .origin.source{color:var(--r-accent)}
+
+/* dock */
+.dock{display:flex;align-items:stretch;justify-content:center;gap:12px;padding:4px 0 0}
+.seg{position:relative;display:flex;gap:4px;padding:6px 10px;border-radius:5px 20px 5px 20px;background:linear-gradient(120deg,#12263a,#141c31 52%,#22203d);border:1px solid #34506c;box-shadow:0 12px 34px -10px #000a,inset 0 1px #adf0ff0d}
+.seg button{height:auto;min-width:74px;padding:6px 8px 5px;display:flex;flex-direction:column;align-items:center;gap:3px;font:500 9px/11px var(--font);letter-spacing:.06em;color:#8fa3c0;border-radius:4px 12px 4px 12px;transition:color .2s,background .2s}
+.seg button:hover{color:#def3ff;background:#1a2d4480}
+.seg button[aria-pressed=true]{color:#c9faff;font-weight:600}
+.seg .ic{width:26px;height:24px;display:grid;place-items:center;color:#8fb2cf}
+.seg .ic svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.45;stroke-linecap:square;stroke-linejoin:round}
+.seg button[aria-pressed=true] .ic{color:#82edfb;filter:drop-shadow(0 0 4px #71e9ff66)}
+.seg button small{font:500 6px/8px var(--font);color:#486a86;letter-spacing:.04em}
+.brain{min-width:260px;display:flex;align-items:center;gap:10px;padding:0 14px 0 16px;background:linear-gradient(130deg,#252a49,#281e3d);border:1px solid #63598a;border-radius:5px 20px 5px 20px;color:#dfd5f6;cursor:pointer;box-shadow:0 12px 34px -10px #000a}
+.brain .bicon{width:32px;height:36px;display:grid;place-items:center;color:#b6caff}
+.brain .bicon svg{width:26px;height:26px;fill:none;stroke:currentColor;stroke-width:1.45;stroke-linecap:square;stroke-linejoin:round;filter:drop-shadow(0 0 6px #b69ae64d)}
+.btxt{flex:1;display:flex;flex-direction:column;gap:3px;text-align:left}
+.btxt b{font:600 12px/14px var(--sans);color:#ece4ff}
+.btxt small{font:500 8px/10px var(--font);letter-spacing:.12em;color:#8d8ab0}
+.brain .kbd{height:22px;padding:0 8px;font-size:9px;border:1px solid #4a4370;color:#a99fce;border-radius:4px 8px 4px 8px}
+
+/* overlays */
+.scrim{position:absolute;inset:0;z-index:60;background:#03050Acc;backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .2s}
+.scrim.on{opacity:1;pointer-events:auto}
+.sheet{position:absolute;z-index:61;left:50%;top:50%;transform:translate(-50%,-50%);width:460px;max-width:90%;background:#0A101C;border:1px solid var(--line2);border-radius:16px;box-shadow:0 40px 100px -20px #000,0 0 0 1px #ffffff06 inset;opacity:0;transform:translate(-50%,-50%) scale(.98);pointer-events:none;visibility:hidden;transition:opacity .2s,transform .3s var(--ease),visibility 0s linear .3s}
+.sheet.on{opacity:1;transform:translate(-50%,-50%) scale(1);pointer-events:auto;visibility:visible;transition-delay:0s}
+.sheet .sh{padding:14px 16px;border-bottom:1px solid var(--line);font:700 11px/13px var(--font);letter-spacing:.16em;color:var(--r-dim)}
+.sheet .sb{padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.sheet textarea{width:100%;height:120px;resize:none;padding:10px 12px;border-radius:10px;background:#070B14;border:1px solid var(--line);font:12px/18px var(--font);color:var(--t1)}
+.sheet textarea:focus{border-color:var(--r-title);box-shadow:0 0 0 3px #5ce4ad33}
+.sheet .row{display:flex;gap:8px;justify-content:flex-end;margin-top:4px}
+.btn{height:32px;padding:0 12px;border-radius:9px;font:700 10px/12px var(--font);letter-spacing:.1em;transition:filter .2s,background .2s}
+.btn.pri{background:var(--r-accent);color:#03100b}
+.btn.pri:hover{filter:brightness(1.12)}
+.btn.sec{color:var(--mut);border:1px solid var(--line)}
+.btn.sec:hover{background:var(--s2);color:var(--t1)}
+.toasts{position:absolute;z-index:80;left:50%;bottom:90px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+.toast{display:flex;align-items:center;gap:10px;padding:10px 16px;border-radius:12px;background:#0C1322;border:1px solid var(--line2);font:12px/14px var(--font);color:var(--t2);white-space:nowrap;box-shadow:0 16px 40px -10px #000;animation:tin .35s var(--ease) both}
+.toast i{width:6px;height:6px;border-radius:50%;background:var(--r-accent);box-shadow:0 0 8px var(--r-accent)}
+.toast.out{animation:tout .25s ease forwards}
+@keyframes tin{from{opacity:0;transform:translateY(10px) scale(.97)}}
+@keyframes tout{to{opacity:0;transform:translateY(6px)}}
+
+/* reduced motion */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition-duration:.01ms!important;transition-delay:0s!important}
+  .cursor{animation:none}
+}
+</style>
+</head>
+<body>
+<div id="stage">
+<div id="app" class="research-surface">
+
+  <!-- top bar -->
+  <header class="topbar">
+    <span class="bmark" aria-hidden="true"><i style="background:#ED704E"></i><i style="background:#5CE4AD"></i><i style="background:#5B8DEF"></i><i style="background:#C3A2F0"></i></span>
+    <span class="bname"><b>PI HUB</b><span class="cap">COMMAND DECK / RESEARCH</span></span>
+    <span class="tdiv" aria-hidden="true"></span>
+    <button class="backhome" id="backHome" aria-label="Back to Home"><span>‹ HOME</span><span class="kbd">ESC</span></button>
+    <span class="greet" aria-live="off"><b id="greet">Good morning</b><span id="gsub">YOUR DAY AT A GLANCE</span></span>
+    <span class="right">
+      <span class="light off" id="lightPc" title="PC bridge not connected yet"><i></i>PC HUB</span>
+      <span class="light"><i></i>BRAIN</span>
+      <span class="when" aria-live="off"><span class="clock" id="clock">16:41</span><span id="date">TUE · NOV 17</span></span>
+      <span class="avatar" aria-label="Profile: S">S</span>
+    </span>
+  </header>
+
+  <!-- realm strip -->
+  <div class="strip">
+    <span class="kicker">LAB CONSOLE ▸ RESEARCH</span>
+    <button class="qswitch" id="qswitch" aria-haspopup="listbox" aria-expanded="false">
+      <span class="t" id="qtitle">How does sleep affect memory?</span>
+      <span class="chev">▾</span>
+    </button>
+    <span class="statusline"><span class="dot"></span>local · no live connections</span>
+    <nav class="modes" role="tablist" aria-label="Research modes">
+      <button class="mode" role="tab" data-mode="relay" aria-selected="true">RELAY</button>
+      <button class="mode" role="tab" data-mode="team" aria-selected="false">TEAM</button>
+      <button class="mode" role="tab" data-mode="notes" aria-selected="false">NOTES</button>
+    </nav>
+    <span class="tools">
+      <button class="tool" id="searchBtn" aria-label="Search within question">⌕</button>
+      <button class="tool" id="focusBtn" aria-label="Focus mode">◎</button>
+    </span>
+  </div>
+
+  <!-- body -->
+  <div class="body">
+    <!-- console log -->
+    <aside class="rail" aria-label="Console log">
+      <div class="railhead"><span>CONSOLE · <span id="logcount">0</span> EVENTS</span><span class="tag">SAMPLE</span></div>
+      <div class="railbody" id="logbody">
+        <div id="loglines"></div>
+        <div class="prompt" id="prompt">
+          <span>&gt;</span>
+          <input id="cmd" type="text" autocomplete="off" spellcheck="false" aria-label="Command input">
+          <span class="cursor" aria-hidden="true"></span>
+        </div>
+      </div>
+    </aside>
+
+    <!-- canvas -->
+    <main class="canvas" aria-label="Mode canvas">
+      <div class="canvashead" id="canvashead"></div>
+      <div class="canvasbody" id="canvasbody"></div>
+    </main>
+
+    <!-- evidence tray -->
+    <aside class="rail" aria-label="Evidence tray">
+      <div class="railhead"><span>EVIDENCE · <span id="evcount">0</span> PINNED</span><span class="tag">SAMPLE</span></div>
+      <div class="railbody" id="evbody"></div>
+      <div style="padding:8px;border-top:1px solid var(--r-line);flex-shrink:0">
+        <button class="btnr" style="width:100%" id="addev">+ Add evidence</button>
+      </div>
+    </aside>
+  </div>
+
+  <!-- dock -->
+  <nav class="dock" aria-label="Global apps">
+    <div class="seg" role="group" aria-label="Dock">
+      <button data-d="home" aria-pressed="true"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10h-6v-6H9v6H3z"/><path d="M9 8h6"/></svg></span><span class="dl">Home</span><small>01</small></button>
+      <button data-d="camera" aria-pressed="false"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h4l2-3h6l2 3h4v13H3z"/><circle cx="12" cy="13" r="4"/><path d="M18 10h1"/></svg></span><span class="dl">Camera</span><small>02</small></button>
+      <button data-d="record" aria-pressed="false"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="9" y="2" width="6" height="13" rx="2"/><path d="M5 10v3a7 7 0 0 0 14 0v-3M12 20v2"/></svg></span><span class="dl">Recorder</span><small>03</small></button>
+      <button data-d="note" aria-pressed="false"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 3H4v18h16V9M8 9h4m-4 5h5m-5 3h8M16 2l6 6h-6z"/></svg></span><span class="dl">Quick Note</span><small>04</small></button>
+      <button data-d="apps" aria-pressed="false"><span class="ic"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h6v6H3zM15 3h6v6h-6zM3 15h6v6H3zM15 15h6v6h-6z"/></svg></span><span class="dl">Apps</span><small>05</small></button>
+    </div>
+    <button class="brain" id="brain" aria-haspopup="dialog" aria-label="Second brain">
+      <span class="bicon"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m12 2 8 5v10l-8 5-8-5V7zM12 2v20M4 7l8 5 8-5M4 17l8-5 8 5"/><circle cx="12" cy="12" r="3"/></svg></span>
+      <span class="btxt"><b>Your second brain</b><small>RESEARCH · CONTEXT LOCKED</small></span>
+      <span class="kbd">CTRL K</span>
+    </button>
+  </nav>
+
+</div>
+
+<!-- overlays -->
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="sheet" role="dialog" aria-label="Sheet">
+  <div class="sh" id="sheetTitle">SHEET</div>
+  <div class="sb" id="sheetBody"></div>
+</div>
+<div class="toasts" id="toasts" aria-live="polite"></div>
+
+</div>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+const uid = () => Math.random().toString(36).slice(2, 9);
+
+/* ---------- state ---------- */
+const KEY = 'pihub.v3';
+let S;
+try { S = JSON.parse(localStorage.getItem(KEY)); } catch(e) { S = null; }
+if (!S || !S.research) {
+  // seed minimal
+  S = { school:{items:[],courses:[]}, research:{relays:[{id:uid(), num:41, note:'Grant follow-up', status:'waiting', at:Date.now()-5.2*3600e3},{id:uid(), num:42, note:'Waiting on a reply', status:'waiting', at:Date.now()-2*3600e3}], projects:['Soil microbiome','Grant renewal'], term:[{k:'q',t:'brain imaging'},{k:'d',t:'gather sources'},{k:'d',t:'compare findings'},{k:'d',t:'review evidence'},{k:'b'},{k:'q',t:'a question worth following'}]}, office:{tasks:[],meetings:[]}, coding:{repos:[],notes:[]}, notes:[], sound:false };
+}
+if (!S.research.term) S.research.term = [{k:'q',t:'brain imaging'},{k:'d',t:'gather sources'}];
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e) {} };
+
+/* ---------- Pi app server (pi/app.py) connection ----------
+   Real backend, run locally on the Pi: `python app.py` in pi_hub_full_4/pi/
+   Default port 8800 (see CFG["port"] in pi/app.py / config.json). This page
+   is read-only about that: a failed fetch (refused/timeout/CORS) just means
+   "not connected" — no fake success, no thrown error, no polling loop. */
+const PI_BASE = (location.protocol.indexOf('http') === 0) ? '' : 'http://127.0.0.1:8800';
+const PI_AUTH = () => { try { const t = localStorage.getItem('piToken'); return t ? { Authorization: 'Bearer ' + t } : {}; } catch (e) { return {}; } };
+const PI_WAIT = (p) => (p === '/api/status' || p === '/api/hub/state') ? 4000 : 120000;   // quick checks give up fast; relays and Coco can take a while
+async function piFetch(path, opts){
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), PI_WAIT(path));
+  let res;
+  try {
+    res = await fetch(PI_BASE + path, Object.assign({}, opts, {
+      signal: ctrl.signal,
+      headers: Object.assign({'Content-Type':'application/json'}, PI_AUTH(), (opts && opts.headers) || {}),
+    }));
+  } finally {
+    clearTimeout(timer);
+  }
+  let data = null;
+  try { data = await res.json(); } catch(e) {}
+  if (!res.ok) throw new Error((data && data.error) || ('Pi app answered ' + res.status));
+  return data;
+}
+let piState = { checked:false, connected:false, status:null, hub:null };
+function renderPcLight(){
+  const l = $('#lightPc');
+  if (!l) return;
+  if (piState.connected) { l.classList.remove('off'); l.title = 'PC bridge connected'; }
+  else { l.classList.add('off'); l.title = 'PC bridge not connected yet'; }
+}
+async function checkPi(){
+  try {
+    const status = await piFetch('/api/status');
+    let hub = null;
+    try { hub = await piFetch('/api/hub/state'); } catch(e) { hub = null; }
+    piState = { checked:true, connected:true, status, hub };
+  } catch(e) {
+    piState = { checked:true, connected:false, status:null, hub:null };
+  }
+  renderPcLight();
+  if (mode === 'relay') renderRelay();
+}
+
+/* ---------- time ---------- */
+const DN = ['SUN','MON','TUE','WED','THU','FRI','SAT'], MN = ['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC'];
+const tc = s => s[0].toUpperCase() + s.slice(1).toLowerCase();
+const ago = t => { const s = (Date.now() - t) / 1000; if (s < 60) return 'now'; if (s < 3600) return Math.floor(s/60)+'m'; if (s < 86400) return Math.floor(s/3600)+'h'; return Math.floor(s/86400)+'d'; };
+
+/* ---------- clock ---------- */
+function updClock(){ const d = new Date(); $('#clock').textContent = String(d.getHours()).padStart(2,'0')+':'+String(d.getMinutes()).padStart(2,'0'); $('#date').textContent = `${tc(DN[d.getDay()])} · ${tc(MN[d.getMonth()])} ${d.getDate()}`; }
+updClock(); setInterval(updClock, 30000);
+
+/* ---------- greeting ---------- */
+(function(){ const g = $('#greet'), gs = $('#gsub'); function upd(){ const h = new Date().getHours(); const hi = h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; const open = (S.office.tasks||[]).filter(t=>!t.done).length; const waiting = (S.research.relays||[]).filter(r=>r.status==='waiting').length; if (g.textContent !== hi && !g.dataset.busy) g.textContent = hi; gs.innerHTML = `<em>${open}</em> TASK${open===1?'':'S'} OPEN · <em>${waiting}</em> RELAY${waiting===1?'':'S'} WAITING`; } upd(); setInterval(upd,30000); })();
+
+/* ---------- console log ---------- */
+const loglines = $('#loglines');
+function renderLog(){
+  const lines = S.research.term || [];
+  loglines.innerHTML = lines.map(l => {
+    const t = l.k === 'q' ? '> ' + l.t : l.k === 'd' ? '  ' + l.t : ' ';
+    const cls = l.k === 'd' ? 'sys' : '';
+    return `<div class="logline ${cls}">${esc(t)}</div>`;
+  }).join('') + (S.research.relays||[]).map(r => `<button type="button" class="logline sys logjump">  relay #${r.num} · ${esc(r.status)} · ${ago(r.at)}</button>`).join('');
+  $('#logcount').textContent = lines.length + (S.research.relays||[]).length;
+  const b = $('#logbody'); b.scrollTop = b.scrollHeight;
+  $$('.logjump', loglines).forEach(el => el.addEventListener('click', () => {
+    setMode('relay');
+    el.classList.add('pulse');
+    setTimeout(() => el.classList.remove('pulse'), 1200);
+  }));
+}
+renderLog();
+function appendLog(text, cls){
+  const div = document.createElement('div');
+  div.className = 'logline ' + (cls || '');
+  div.textContent = text;
+  loglines.appendChild(div);
+  $('#logcount').textContent = String(Number($('#logcount').textContent) + 1);
+  const b = $('#logbody'); b.scrollTop = b.scrollHeight;
+}
+const cmdInput = $('#cmd');
+cmdInput.addEventListener('keydown', e => {
+  if (e.key !== 'Enter') return;
+  const v = cmdInput.value.trim();
+  if (!v) return;
+  cmdInput.value = '';
+  const m = v.match(/^(ask|note|source|find)\s+(.*)$/i);
+  const verb = m ? m[1].toLowerCase() : 'ask';
+  const arg = m ? m[2] : v;
+  appendLog('> ' + v);
+  if (verb === 'ask') {
+    setMode('relay'); subtab.relay = 'live'; renderRelay();
+    const ta = $('.composer textarea', canvasbody);
+    if (ta) { ta.value = arg; ta.focus(); }
+    appendLog('  opened in composer', 'sys');
+  } else if (verb === 'note') {
+    appendLog('  note queued for Inbox', 'sys');
+    toast('Quick Note · not connected to notebook page yet');
+  } else if (verb === 'source') {
+    evItems.unshift({ tag:'[SRC]', title: arg || 'Untitled source', prov:'added via console · now', origin:'user' });
+    renderEvidence();
+    appendLog('  source added: ' + (arg || 'untitled'), 'sys');
+  } else {
+    appendLog('  search not connected yet', 'sys');
+    toast('Search within question · not connected yet');
+  }
+});
+
+/* ---------- evidence tray ---------- */
+const evItems = [
+  {tag:'[SRC]', title:'Sample review article on sleep & memory', prov:'Walker 2017 · p.4', origin:'source'},
+  {tag:'[FND]', title:'Deep sleep supports consolidation', prov:'relay #4 · role: Analyst', origin:'model'},
+  {tag:'[QTE]', title:'"Slow-wave sleep replays hippocampal…"', prov:'relay #4 · Skeptic', origin:'model'},
+  {tag:'[IMG]', title:'Textbook page photo', prov:'camera · 11:02', origin:'user'},
+  {tag:'[AUD]', title:'Lecture memo', prov:'recorder · 2:41', origin:'user'},
+  {tag:'[CALC]', title:'Effect size diff = 0.42', prov:'calculator', origin:'user'},
+];
+function renderEvidence(){
+  $('#evbody').innerHTML = evItems.map(e => `
+    <div class="evidenceitem">
+      <span class="tag">${esc(e.tag)}</span>
+      <span class="title">${esc(e.title)}</span>
+      <span class="prov">${esc(e.prov)}</span>
+      <span class="origin ${e.origin}">${e.origin==='model'?'MODEL SAID':e.origin==='source'?'SOURCE':'USER'}</span>
+    </div>`).join('') + `<div style="border:1px dashed var(--r-line-dash);border-radius:4px;padding:10px;text-align:center;font:9px/11px var(--font);color:var(--r-dim);margin-top:6px">Nothing else pinned. Drop to pin.</div>`;
+  $('#evcount').textContent = evItems.length;
+}
+renderEvidence();
+
+function flyGhost(fromEl){
+  if (RM.matches) return;
+  const rail = document.querySelector('aside[aria-label="Evidence tray"] .railhead');
+  if (!rail || !fromEl) return;
+  const a = fromEl.getBoundingClientRect(), b = rail.getBoundingClientRect();
+  const g = document.createElement('div');
+  g.style.position = 'fixed'; g.style.left = a.left + 'px'; g.style.top = a.top + 'px';
+  g.style.width = '8px'; g.style.height = '8px'; g.style.borderRadius = '50%';
+  g.style.background = 'var(--r-accent)'; g.style.boxShadow = '0 0 10px #10B981';
+  g.style.zIndex = '90'; g.style.transition = 'transform .35s ease, opacity .35s ease'; g.style.pointerEvents = 'none';
+  document.body.appendChild(g);
+  requestAnimationFrame(() => {
+    g.style.transform = `translate(${b.left - a.left}px, ${b.top - a.top}px) scale(.4)`;
+    g.style.opacity = '0';
+  });
+  setTimeout(() => g.remove(), 400);
+}
+
+function openAddEvidence(){
+  $('#sheetTitle').textContent = 'Add evidence';
+  $('#sheetBody').innerHTML = `
+    <div style="display:flex;flex-direction:column;gap:6px">
+      <button class="btn sec" id="aePaste" style="text-align:left">Paste text</button>
+      <button class="btn sec" id="aeLink" style="text-align:left">Add link</button>
+      <button class="btn sec" id="aeCam" style="text-align:left">Camera</button>
+      <button class="btn sec" id="aeRec" style="text-align:left">Recorder</button>
+      <button class="btn sec" id="aeFile" style="text-align:left">From Files</button>
+    </div>`;
+  scrim.classList.add('on'); sheet.classList.add('on');
+  $('#aePaste').addEventListener('click', openPasteEvidence);
+  [['aeLink','Add link'],['aeCam','Camera'],['aeRec','Recorder'],['aeFile','From Files']].forEach(([id,label]) => {
+    $('#'+id).addEventListener('click', () => { closeSheet(); toast(label + ' · not connected yet'); });
+  });
+}
+function openPasteEvidence(){
+  $('#sheetTitle').textContent = 'Paste text';
+  $('#sheetBody').innerHTML = `<textarea id="aeText" placeholder="Paste or type an excerpt…"></textarea>
+    <div class="row"><button class="btn sec" id="aeCancel">Cancel</button><button class="btn pri" id="aeAdd">Add to evidence</button></div>`;
+  $('#aeText').focus();
+  $('#aeCancel').addEventListener('click', closeSheet);
+  $('#aeAdd').addEventListener('click', () => {
+    const v = $('#aeText').value.trim();
+    closeSheet();
+    if (!v) return;
+    evItems.unshift({ tag:'[QTE]', title: v.length > 60 ? v.slice(0,57) + '…' : v, prov:'pasted · now', origin:'user' });
+    renderEvidence();
+    appendLog('  pinned a pasted excerpt', 'sys');
+    toast('Added to evidence · this session only');
+  });
+}
+
+/* ---------- canvas modes ---------- */
+let mode = 'relay';
+let subtab = {relay:'live', team:'roles', notes:'pages'};
+const canvashead = $('#canvashead');
+const canvasbody = $('#canvasbody');
+
+function setMode(m){
+  mode = m;
+  $$('.mode').forEach(b => b.setAttribute('aria-selected', b.dataset.mode === m));
+  renderCanvas();
+  if (m === 'relay') checkPi();
+}
+$$('.mode').forEach(b => b.addEventListener('click', () => setMode(b.dataset.mode)));
+
+function renderCanvas(){
+  if (mode === 'relay') renderRelay();
+  else if (mode === 'team') renderTeam();
+  else renderNotes();
+}
+
+/* RELAY */
+function renderRelay(){
+  const st = subtab.relay;
+  canvashead.innerHTML = `
+    <button class="subtab" data-st="live" aria-selected="${st==='live'}">Live run</button>
+    <button class="subtab" data-st="runs" aria-selected="${st==='runs'}">Runs (${(S.research.relays||[]).length})</button>
+    ${st==='live' ? `
+    <button class="tool" id="relayRefresh" title="Check Pi app connection" aria-label="Check Pi app connection" style="margin-left:auto">⟳</button>
+    <span style="font:700 9px/11px var(--font);letter-spacing:.1em;color:${piState.connected ? 'var(--r-accent)' : 'var(--r-dim)'}">${piState.connected ? '● LIVE · pi app' : (piState.checked ? '○ not connected' : 'run #4 · SAMPLE')}</span>`
+    : `<span style="margin-left:auto;font:9px/11px var(--font);color:var(--r-dim);letter-spacing:.1em">run #4 · SAMPLE</span>`}`;
+  $$('.subtab', canvashead).forEach(b => b.addEventListener('click', () => { subtab.relay = b.dataset.st; renderRelay(); }));
+  if (st === 'live') {
+    const rf = $('#relayRefresh'); if (rf) rf.addEventListener('click', checkPi);
+    canvasbody.innerHTML = `
+      <div class="composer"><i class="tick tl" aria-hidden="true"></i><i class="tick br" aria-hidden="true"></i>
+        <textarea placeholder="> What does current evidence say about sleep and memory consolidation?"></textarea>
+        <div class="rowchips">
+          <span style="font:700 9px/11px var(--font);color:var(--r-dim);letter-spacing:.12em">TO:</span>
+          <span class="chip">Analyst <span class="x">×</span></span>
+          <span class="chip">Skeptic <span class="x">×</span></span>
+          <span class="chip">Librarian <span class="x">×</span></span>
+          <span class="chip">+ add</span>
+          <span style="font:700 9px/11px var(--font);color:var(--r-dim);letter-spacing:.12em;margin-left:8px">WITH:</span>
+          <select class="fieldselect"><option>3 sources</option></select>
+          <span style="font:700 9px/11px var(--font);color:var(--r-dim);letter-spacing:.12em;margin-left:8px">WORKFLOW:</span>
+          <select class="fieldselect"><option>Ad hoc</option></select>
+          <button class="btnr pri" style="margin-left:auto" id="reviewSend">Review & send →</button>
+        </div>
+      </div>
+      <div class="lanes">
+        <div class="lane" data-state="received"><i class="tick tl" aria-hidden="true"></i><i class="tick br" aria-hidden="true"></i>
+          <div class="lanehead">ANALYST <span class="lanestate received">✓ received 10:58</span></div>
+          <div class="lanebody">"Most of the evidence points to slow-wave sleep playing a role in consolidation, but the strength of the effect depends on the task…"<br><br><span style="color:var(--r-dim);font-size:9px">SAMPLE</span></div>
+          <div class="laneactions"><button class="btnr" id="pinAnalyst">Pin</button><button class="btnr">Extract claim</button><button class="btnr">Copy</button></div>
+        </div>
+        <div class="lane" data-state="waiting"><i class="tick tl" aria-hidden="true"></i><i class="tick br" aria-hidden="true"></i>
+          <div class="lanehead">SKEPTIC <span class="lanestate waiting">… waiting for paste</span></div>
+          <div class="lanebody" style="display:flex;align-items:center;justify-content:center;color:var(--r-dim)">waiting for reply</div>
+          <div class="laneactions"><button class="btnr pri">Paste reply</button><button class="btnr">Skip</button></div>
+        </div>
+        <div class="lane" data-state="hiccup"><i class="tick tl" aria-hidden="true"></i><i class="tick br" aria-hidden="true"></i>
+          <div class="lanehead">LIBRARIAN <span class="lanestate hiccup">▲ hiccup: timed out</span></div>
+          <div class="lanebody" style="color:var(--r-warn)">Timed out waiting for a reply. Paste manually or retry.</div>
+          <div class="laneactions"><button class="btnr">Retry</button><button class="btnr">Paste manually</button><button class="btnr">Skip</button><button class="btnr">Abort run</button></div>
+        </div>
+      </div>
+      <div class="compare">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px">
+          <span style="font:700 9px/11px var(--font);letter-spacing:.12em;color:var(--r-dim)">COMPARE</span>
+          <span style="font:600 9px/11px var(--font);color:var(--r-dim)">table · text</span>
+        </div>
+        <table class="cmp">
+          <thead><tr><th>CLAIM</th><th>ANALYST</th><th>SKEPTIC</th><th>LIBRARIAN</th><th>EVIDENCE</th></tr></thead>
+          <tbody>
+            <tr><td>SWS replays hippocampal traces</td><td class="mark">● agree</td><td class="mark">◐ partial</td><td class="mark">—</td><td>2 sources</td></tr>
+            <tr><td>Effect size varies by task</td><td class="mark">● agree</td><td class="mark">● agree</td><td class="mark">—</td><td>1 source</td></tr>
+          </tbody>
+        </table>
+        <div style="font:9px/11px var(--font);color:var(--r-dim);margin-top:6px">Extract claims from replies to compare them here. · SAMPLE</div>
+      </div>`;
+    $('#reviewSend').addEventListener('click', async () => {
+      const ta = $('.composer textarea', canvasbody);
+      const draft = ta ? ta.value : '';
+      await checkPi();
+      if (!piState.connected) {
+        openSheet('Review & send', 'No message is sent automatically. Paste each reply when you have it.\n\nApproving creates a run with every lane waiting for a manual paste.', true);
+        return;
+      }
+      openRelaySheet(draft);
+    });
+    const pinBtn = $('#pinAnalyst', canvasbody);
+    if (pinBtn) pinBtn.addEventListener('click', () => {
+      evItems.unshift({ tag:'[QTE]', title:'"Most of the evidence points to slow-wave sleep…"', prov:'relay #4 · Analyst', origin:'model' });
+      renderEvidence();
+      appendLog('  pinned reply from Analyst', 'sys');
+      toast('Pinned to evidence · SAMPLE');
+      flyGhost(pinBtn);
+    });
+  } else {
+    // Runs history
+    const relays = S.research.relays || [];
+    canvasbody.innerHTML = `
+      <div style="display:flex;align-items:center;justify-content:space-between">
+        <span style="font:700 9px/11px var(--font);letter-spacing:.12em;color:var(--r-dim)">RUNS · ${relays.length}</span>
+        <span style="font:600 9px/11px var(--font);color:var(--r-dim)">All · Open · Done</span>
+      </div>
+      ${relays.length ? relays.map(r => `
+        <div class="card">
+          <div class="cardtitle"><span>RUN #${r.num}</span><span class="sample">SAMPLE</span></div>
+          <div style="font:11px/1.5 var(--font);color:var(--r-text)">${esc(r.note)} · ${esc(r.status)} · ${ago(r.at)}</div>
+          <div style="font:9px/11px var(--font);color:var(--r-dim);margin-top:4px">Export run (JSON/Markdown)</div>
+        </div>`).join('') : '<div style="font:11px/1.5 var(--font);color:var(--r-dim)">No runs yet.</div>'}`;
+  }
+}
+
+/* TEAM */
+function renderTeam(){
+  const st = subtab.team;
+  canvashead.innerHTML = `
+    <button class="subtab" data-st="roles" aria-selected="${st==='roles'}">Roles (3)</button>
+    <button class="subtab" data-st="workflows" aria-selected="${st==='workflows'}">Workflows (2)</button>
+    <button class="btnr" style="margin-left:auto" id="addrole">+ Add role</button>`;
+  $$('.subtab', canvashead).forEach(b => b.addEventListener('click', () => { subtab.team = b.dataset.st; renderTeam(); }));
+  $('#addrole').addEventListener('click', () => openSheet('Add role', 'Name · Job · Profile label · Instructions · Active toggle. (not connected yet)', false));
+  if (st === 'roles') {
+    canvasbody.innerHTML = `
+      <div class="teamgrid">
+        <div class="rolecard">
+          <div class="name">ANALYST <span style="color:var(--r-accent)">● on</span></div>
+          <div class="job">Job: weigh the evidence</div>
+          <div class="conn">Profile: browser-A · not connected</div>
+          <div class="stats">4 replies · last 10:58</div>
+          <div style="display:flex;gap:4px;margin-top:4px"><button class="btnr">Edit</button><button class="btnr">Ask only this</button></div>
+        </div>
+        <div class="rolecard">
+          <div class="name">SKEPTIC <span style="color:var(--r-accent)">● on</span></div>
+          <div class="job">Job: find the holes</div>
+          <div class="conn">Profile: browser-B · not connected</div>
+          <div class="stats">3 replies</div>
+          <div style="display:flex;gap:4px;margin-top:4px"><button class="btnr">Edit</button><button class="btnr">Ask only this</button></div>
+        </div>
+        <div class="rolecard">
+          <div class="name">LIBRARIAN <span style="color:var(--r-accent)">● on</span></div>
+          <div class="job">Job: find better sources</div>
+          <div class="conn">Profile: browser-C · not connected</div>
+          <div class="stats">2 replies</div>
+          <div style="display:flex;gap:4px;margin-top:4px"><button class="btnr">Edit</button><button class="btnr">Ask only this</button></div>
+        </div>
+        <div class="rolecard" style="display:flex;align-items:center;justify-content:center;border-style:dashed">
+          <div style="text-align:center;font:9px/11px var(--font);color:var(--r-dim)">+ Add role<br><span style="font-size:8px">or add the 3 sample roles</span></div>
+        </div>
+      </div>
+      <div style="font:9px/11px var(--font);color:var(--r-dim)">No team yet? Add a role — e.g. an Analyst who weighs evidence and a Skeptic who looks for holes. · SAMPLE</div>`;
+  } else {
+    canvasbody.innerHTML = `
+      <div class="cardtitle"><span>WORKFLOWS</span><span class="sample">SAMPLE</span></div>
+      <div class="steps">
+        <div class="step"><span class="node">1</span> Ask Analyst</div>
+        <div class="step"><span class="node gate">⏸</span> Gate: "Check sources"</div>
+        <div class="step"><span class="node">3</span> Ask Skeptic with previous reply</div>
+        <div class="step"><span class="node">4</span> Pin to notebook (manual)</div>
+      </div>
+      <div style="font:9px/11px var(--font);color:var(--r-dim);margin-top:8px">Use in Relay sets the composer's WORKFLOW. Workflows chain your team. Start with one: Ask → Gate → Ask.</div>`;
+  }
+}
+
+/* NOTES */
+function renderNotes(){
+  const st = subtab.notes;
+  canvashead.innerHTML = `
+    <button class="subtab" data-st="pages" aria-selected="${st==='pages'}">Pages (3)</button>
+    <button class="subtab" data-st="sources" aria-selected="${st==='sources'}">Sources (7)</button>
+    <button class="subtab" data-st="findings" aria-selected="${st==='findings'}">Findings (5)</button>
+    <button class="btnr" style="margin-left:auto">+ New ▾</button>`;
+  $$('.subtab', canvashead).forEach(b => b.addEventListener('click', () => { subtab.notes = b.dataset.st; renderNotes(); }));
+  if (st === 'pages') {
+    canvasbody.innerHTML = `
+      <div class="notelayout">
+        <div class="pagelist">
+          <div class="pageitem" aria-selected="true">▸ Overview</div>
+          <div class="pageitem">Open questions</div>
+          <div class="pageitem">Methods notes</div>
+        </div>
+        <div class="pageview">
+          <h3>Sleep and memory — working summary <span class="sample" style="font:700 8px/10px var(--font);color:var(--r-warn);border:1px solid var(--r-warn);padding:1px 5px;border-radius:3px;margin-left:6px">SAMPLE</span></h3>
+          <p>Slow-wave sleep seems to help consolidation of recently learned facts <span class="chipcite">[S1]</span> <span class="chipcite">[F-03]</span>.</p>
+          <div class="sourceblock">SOURCE (Walker 2017, p.4): "Slow-wave sleep appears to support hippocampal replay…"</div>
+          <div class="modelblock">MODEL SAID (Analyst, run #4): "Most of the evidence points to slow-wave sleep playing a role in consolidation…"</div>
+          <p style="font:9px/11px var(--font);color:var(--r-dim);margin-top:10px">Citations link to evidence; they don't prove it. · saved · 11:04</p>
+        </div>
+      </div>`;
+  } else if (st === 'sources') {
+    canvasbody.innerHTML = `
+      <div style="font:700 9px/11px var(--font);letter-spacing:.12em;color:var(--r-dim);margin-bottom:6px">SOURCES · 7 · SAMPLE</div>
+      <div class="srcrow"><span class="tag">LINK</span><span style="flex:1">Sample review article on sleep & memory</span><span style="color:var(--r-dim)">Walker 2017</span></div>
+      <div class="srcrow"><span class="tag">IMG</span><span style="flex:1">Textbook page photo</span><span style="color:var(--r-dim)">camera · p.212</span></div>
+      <div class="srcrow"><span class="tag">AUD</span><span style="flex:1">Lecture memo</span><span style="color:var(--r-dim)">recorder · 2:41</span></div>
+      <div class="srcrow"><span class="tag">TEXT</span><span style="flex:1">Pasted excerpt on hippocampal replay</span><span style="color:var(--r-dim)">paste</span></div>
+      <div style="font:9px/11px var(--font);color:var(--r-dim);margin-top:8px">Filters: Links · Files · Captures · Quotes · not cited yet. Add: Link · Paste text · Camera · File · Recorder memo. Indexed only as stored flag.</div>`;
+  } else {
+    canvasbody.innerHTML = `
+      <div class="finding">
+        <div class="claim">Deep sleep appears to support consolidation of recently learned facts <span class="status supported">SUPPORTED</span></div>
+        <div class="meta">Said by: Analyst · run #4 · Evidence: S1 · F-03</div>
+        <div style="font:10px/1.4 var(--font);color:var(--r-dim)">no source evidence yet shown in amber otherwise</div>
+      </div>
+      <div class="finding">
+        <div class="claim">Effect size varies widely between study designs <span class="status contested">CONTESTED</span></div>
+        <div class="meta">Said by: Skeptic · run #4</div>
+      </div>
+      <div class="finding">
+        <div class="claim">Napping may help as much as a full night <span class="status open">OPEN</span></div>
+        <div class="meta">no source evidence yet</div>
+      </div>
+      <div style="font:9px/11px var(--font);color:var(--r-dim);margin-top:6px">Sort: newest · status · most evidence. Filter by status. Extract-claim from a lane opens this form pre-filled.</div>`;
+  }
+}
+
+renderCanvas();
+
+/* ---------- overlays ---------- */
+const scrim = $('#scrim'), sheet = $('#sheet');
+function openSheet(title, body, hasButtons){
+  $('#sheetTitle').textContent = title;
+  $('#sheetBody').innerHTML = `<div style="white-space:pre-wrap;font:11px/1.6 var(--font);color:var(--r-text)">${esc(body)}</div>` +
+    (hasButtons ? `<div class="row"><button class="btn sec" id="sheetCancel">Cancel</button><button class="btn sec" id="sheetEdit">Edit</button><button class="btn pri" id="sheetApprove">Approve & start run</button></div>` : '');
+  scrim.classList.add('on'); sheet.classList.add('on');
+  if (hasButtons){
+    $('#sheetCancel').addEventListener('click', closeSheet);
+    $('#sheetApprove').addEventListener('click', () => { closeSheet(); toast('Run created · all lanes waiting for paste'); });
+  }
+}
+function closeSheet(){ scrim.classList.remove('on'); sheet.classList.remove('on'); }
+scrim.addEventListener('click', closeSheet);
+
+/* ---------- live relay (pi/app.py -> hub.py) ---------- */
+function openRelaySheet(draftText){
+  const profiles = (piState.hub && piState.hub.profiles) || {};
+  const tabs = [];
+  Object.keys(profiles).forEach(name => (profiles[name]||[]).forEach(t => tabs.push(name + '/' + t.name)));
+  $('#sheetTitle').textContent = 'Review & send · LIVE';
+  if (tabs.length < 2) {
+    $('#sheetBody').innerHTML = `<div style="white-space:pre-wrap;font:11px/1.6 var(--font);color:var(--r-text)">The Pi app and hub are reachable, but fewer than two Chrome tabs are registered with the Relay extension.\n\nRegister at least two tabs (one to grab a reply from, one to paste into) with the extension, then try again.</div>
+      <div class="row"><button class="btn sec" id="sheetCancel">Close</button></div>`;
+    scrim.classList.add('on'); sheet.classList.add('on');
+    $('#sheetCancel').addEventListener('click', closeSheet);
+    return;
+  }
+  $('#sheetBody').innerHTML = `
+    <div style="font:9px/11px var(--font);color:var(--r-dim);letter-spacing:.1em">LIVE · hub reachable · grabs the latest reply from FROM and pastes it into TO</div>
+    <div class="rowchips">
+      <span style="font:700 9px/11px var(--font);color:var(--r-dim)">FROM:</span>
+      <select class="fieldselect" id="relayFrom">${tabs.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}</select>
+      <span style="font:700 9px/11px var(--font);color:var(--r-dim)">TO:</span>
+      <select class="fieldselect" id="relayTo">${tabs.map((t,i) => `<option value="${esc(t)}" ${i===1?'selected':''}>${esc(t)}</option>`).join('')}</select>
+    </div>
+    <textarea id="relayPrefixInput" placeholder="Optional prefix text before the grabbed reply…">${esc(draftText || '')}</textarea>
+    <div id="relayResultArea"></div>
+    <div class="row"><button class="btn sec" id="sheetCancel">Cancel</button><button class="btn pri" id="sheetApprove">Grab & relay →</button></div>`;
+  scrim.classList.add('on'); sheet.classList.add('on');
+  $('#sheetCancel').addEventListener('click', closeSheet);
+  $('#sheetApprove').addEventListener('click', async () => {
+    const from = $('#relayFrom').value, to = $('#relayTo').value;
+    if (from === to) { toast('Pick two different tabs'); return; }
+    const prefix = $('#relayPrefixInput').value;
+    const btn = $('#sheetApprove'); btn.disabled = true; btn.textContent = 'Relaying…';
+    try {
+      const data = await piFetch('/api/relay', { method:'POST', body: JSON.stringify({ from, to, prefix, submit: true }) });
+      renderPendingRelay(data);
+    } catch(e) {
+      $('#relayResultArea').innerHTML = `<div style="color:var(--r-err);font:11px/1.5 var(--font)">Relay failed: ${esc(e.message)}</div>`;
+    } finally {
+      btn.disabled = false; btn.textContent = 'Grab & relay →';
+    }
+  });
+}
+function renderPendingRelay(data){
+  const area = $('#relayResultArea');
+  if (!area) return;
+  area.innerHTML = `
+    <div class="card" style="margin-top:6px">
+      <div class="cardtitle"><span>PENDING #${esc(data.id)}</span><span class="sample" style="border-color:var(--r-warn);color:var(--r-warn)">AWAITING CONFIRM</span></div>
+      <div style="font:11px/1.5 var(--font);color:var(--r-text);white-space:pre-wrap;max-height:120px;overflow:auto">${esc(data.text || '')}</div>
+      <div class="laneactions" style="margin-top:6px"><button class="btnr pri" id="relayConfirmBtn">Confirm & send</button><button class="btnr" id="relayCancelBtn">Cancel</button></div>
+    </div>`;
+  $('#relayConfirmBtn').addEventListener('click', async () => {
+    const btn = $('#relayConfirmBtn'); btn.disabled = true;
+    try {
+      const sent = await piFetch(`/api/relay/${encodeURIComponent(data.id)}/confirm`, { method:'POST', body: JSON.stringify({}) });
+      S.research.relays = S.research.relays || [];
+      const nextNum = S.research.relays.length ? Math.max(...S.research.relays.map(r => r.num||0)) + 1 : 1;
+      S.research.relays.unshift({ id: uid(), num: nextNum, note: `${sent.from} → ${sent.to}`, status:'sent', at: Date.now() });
+      save(); renderLog();
+      closeSheet();
+      toast(`Relayed ${sent.from} → ${sent.to}`);
+    } catch(e) {
+      area.insertAdjacentHTML('beforeend', `<div style="color:var(--r-err);font:11px/1.5 var(--font);margin-top:4px">Confirm failed: ${esc(e.message)}</div>`);
+      btn.disabled = false;
+    }
+  });
+  $('#relayCancelBtn').addEventListener('click', async () => {
+    const btn = $('#relayCancelBtn'); btn.disabled = true;
+    try {
+      await piFetch(`/api/relay/${encodeURIComponent(data.id)}/cancel`, { method:'POST', body: JSON.stringify({}) });
+      closeSheet();
+      toast('Relay cancelled');
+    } catch(e) {
+      area.insertAdjacentHTML('beforeend', `<div style="color:var(--r-err);font:11px/1.5 var(--font);margin-top:4px">Cancel failed: ${esc(e.message)}</div>`);
+      btn.disabled = false;
+    }
+  });
+}
+checkPi();
+
+function toast(msg){
+  const t = document.createElement('div'); t.className = 'toast'; t.innerHTML = `<i></i><span>${esc(msg)}</span>`;
+  $('#toasts').appendChild(t);
+  setTimeout(() => { t.classList.add('out'); setTimeout(() => t.remove(), 300); }, 2600);
+}
+
+/* ---------- back home ---------- */
+$('#backHome').addEventListener('click', () => { location.href = 'pi-hub-home-v6.html'; });
+
+/* ---------- dock ---------- */
+$$('.dock button[data-d]').forEach(b => b.addEventListener('click', () => {
+  if (b.dataset.d === 'home') location.href = 'pi-hub-home-v6.html';
+  else toast(b.dataset.d + ' · not connected yet');
+}));
+$('#brain').addEventListener('click', () => openSheet('Second brain', 'Context locked to Research · How does sleep affect memory?\n\nIntegration pending: Send shows "Not sent: local assistant integration is pending." (same as Home).', false));
+$('#addev').addEventListener('click', openAddEvidence);
+$('#searchBtn').addEventListener('click', () => toast('Search within question · not connected yet'));
+$('#focusBtn').addEventListener('click', () => toast('Focus mode toggled'));
+$('#qswitch').addEventListener('click', () => toast('Question switcher · sample question'));
+
+/* ---------- keyboard ---------- */
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape') { closeSheet(); }
+  if (e.key === '1') setMode('relay');
+  if (e.key === '2') setMode('team');
+  if (e.key === '3') setMode('notes');
+});
+
+/* ---------- reduced motion noop ---------- */
+if (RM.matches) { /* static */ }
+
+})();
+</script>
+<link rel="stylesheet" href="pihub-live.css">
+<script>document.body.dataset.plRealm = "research";</script>
+<script src="pihub-live.js"></script>
+</body>
+</html>

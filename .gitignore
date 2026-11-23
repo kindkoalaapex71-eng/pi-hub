@@ -1,0 +1,18 @@
+# secrets and local state: never commit
+hub/hub_token.txt
+config.json
+**/config.json
+*.db
+*.db-wal
+*.db-shm
+hub/repos.json
+# logs and run history
+*.log
+*.jsonl
+hub/screens/
+# builds and caches
+dist/
+__pycache__/
+*.pyc
+.venv/
+hub/.venv/

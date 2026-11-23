@@ -1,0 +1,914 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Pi Hub</title>
+<!--
+  Pi Hub: one home screen, three worlds, each with its own "operating system" look.
+    School   = Notebook OS: bright paper tablet, floating dock
+    Research = Lab Console: dark terminal workstation, side rail
+    Office   = Desk: desktop with menu bar, dock and windows
+  One set of screens (views) is shared; body[data-world] decides how everything looks and where the
+  navigation sits. Wallpapers are drawn in CSS so it stays quick on a Raspberry Pi 5.
+-->
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { height: 100%; margin: 0; overflow: hidden; }
+  body { font: 17px/1.45 system-ui, "Segoe UI", Roboto, "Noto Sans", sans-serif; user-select: none; touch-action: manipulation; background: #0d0f14; color: #eef0f6; }
+  h1, h2, h3, p { margin: 0; }
+  [hidden] { display: none !important; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+
+  /* ================= HOME: pick a world ================= */
+  #home { position: fixed; inset: 0; display: flex; flex-direction: column; padding: 26px 40px 30px; gap: 22px;
+    background: radial-gradient(900px 500px at 15% -10%, #26304f 0%, transparent 60%), radial-gradient(800px 500px at 100% 110%, #3a2440 0%, transparent 60%), #0d0f14; }
+  #home header { display: flex; align-items: baseline; gap: 16px; }
+  #home h1 { font-size: 34px; letter-spacing: -0.02em; }
+  #home .sub { color: #a3abc2; flex: 1; }
+  #home .stat { display: flex; gap: 16px; color: #a3abc2; font-size: 14px; }
+  #home .stat b { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #e2637a; margin-right: 6px; }
+  #home .stat .on b { background: #53d69b; }
+  .worlds { flex: 1; min-height: 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 22px; }
+  .world { border: 0; border-radius: 28px; padding: 26px; text-align: left; display: flex; flex-direction: column; gap: 10px; position: relative; overflow: hidden;
+    transition: transform .18s cubic-bezier(.2,0,0,1); box-shadow: 0 30px 60px -30px #000; }
+  .world:active { transform: scale(.975); }
+  .world .os { font-size: 13px; letter-spacing: .14em; text-transform: uppercase; opacity: .75; }
+  .world h2 { font-size: 40px; line-height: 1.05; }
+  .world p { font-size: 16px; max-width: 26ch; }
+  .world .peek { margin-top: auto; display: flex; gap: 10px; flex-wrap: wrap; }
+  .world .peek span { padding: 8px 12px; font-size: 14px; }
+  .w-school { background: #fff7e3; color: #2b2540; font-family: ui-rounded, "Nunito", "Comic Neue", "Trebuchet MS", system-ui, sans-serif;
+    background-image: radial-gradient(#e6d9b8 1.5px, transparent 1.5px); background-size: 22px 22px; }
+  .w-school h2 { color: #ff6b4a; } .w-school .peek span { background: #fff; border: 2.5px solid #2b2540; border-radius: 14px; box-shadow: 3px 3px 0 #2b2540; font-weight: 700; }
+  .w-research { background: #05090b; color: #9df5cf; font-family: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; border: 1px solid #1d5c4a;
+    background-image: linear-gradient(#0e2a23 1px, transparent 1px), linear-gradient(90deg, #0e2a23 1px, transparent 1px); background-size: 32px 32px; border-radius: 6px; }
+  .w-research h2 { color: #5cf2c0; text-transform: uppercase; letter-spacing: .04em; font-size: 34px; } .w-research .peek span { border: 1px solid #2c8f73; color: #5cf2c0; }
+  .w-office { background: linear-gradient(160deg, #cfe0f5 0%, #e9eef6 45%, #f6e9df 100%); color: #1c2536; }
+  .w-office h2 { color: #1f4fbf; font-weight: 650; } .w-office .peek span { background: #ffffffcc; border-radius: 10px; box-shadow: 0 6px 16px -8px #1c253666; }
+
+  .art { flex: 1; min-height: 0; margin-top: 8px; position: relative; }
+  .a-school i { position: absolute; width: 150px; padding: 14px 12px; font-style: normal; font-weight: 800; font-size: 16px; line-height: 1.25; border: 2.5px solid #2b2540; border-radius: 6px 6px 18px 6px; box-shadow: 4px 4px 0 #2b2540; }
+  .a-school i:nth-child(1) { background: #ffd84d; left: 4%; top: 8%; transform: rotate(-5deg); }
+  .a-school i:nth-child(2) { background: #9be1ff; right: 4%; top: 22%; transform: rotate(4deg); }
+  .a-school i:nth-child(3) { background: #b8f5c9; left: 22%; top: 52%; transform: rotate(-2deg); }
+  .a-research { white-space: pre-wrap; font-size: 15px; line-height: 1.9; color: #5cf2c0; padding: 14px; border: 1px dashed #1d5c4a; background: #030a08cc; overflow: hidden; }
+  .a-office .mini { position: absolute; left: 4%; top: 6%; width: 78%; background: #fff; border-radius: 12px; box-shadow: 0 18px 34px -18px #1c2536aa; padding: 34px 14px 16px; font-size: 16px; }
+  .a-office .mini.two { left: 18%; top: 46%; }
+  .a-office .mini b { position: absolute; left: 14px; top: 12px; width: 10px; height: 10px; border-radius: 50%; background: #ff6159; box-shadow: 16px 0 0 #ffbd2e, 32px 0 0 #28c941; }
+
+  /* ================= THE OS FRAME (shared structure, three skins) ================= */
+  #os { position: fixed; inset: 0; display: none; }
+  body[data-world="school"] #os, body[data-world="research"] #os, body[data-world="office"] #os { display: grid; }
+  body:not([data-world="home"]) #home { display: none; }
+  .bar { grid-area: bar; display: flex; align-items: center; gap: 12px; padding: 0 16px; min-width: 0; }
+  .bar .title { font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .bar .grow { flex: 1; }
+  .bar select, .bar input { height: 46px; min-width: 0; width: 220px; padding: 0 12px; }
+  .dots { display: flex; gap: 12px; font-size: 13px; white-space: nowrap; }
+  .dots span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; background: var(--bad); }
+  .dots span.on::before { background: var(--ok); }
+  .nav { grid-area: nav; display: flex; }
+  .nav button { display: flex; align-items: center; justify-content: center; gap: 8px; border: 0; background: none; position: relative; }
+  .nav .ic { display: flex; }
+  .nav .badge { position: absolute; top: 4px; right: 4px; min-width: 20px; height: 20px; border-radius: 10px; background: var(--bad); color: #fff; font: 700 12px/20px system-ui; text-align: center; padding: 0 5px; }
+  .desk { grid-area: desk; min-width: 0; min-height: 0; display: flex; }
+  .win { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+  .win-bar { display: flex; align-items: center; gap: 10px; }
+  .win-body { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 22px 22px; }
+  .view { display: none; flex-direction: column; gap: 14px; animation: in .22s cubic-bezier(.2,0,0,1); }
+  .view.on { display: flex; }
+  @keyframes in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+  @media (prefers-reduced-motion: reduce) { .view { animation: none; } }
+
+  /* shared pieces, coloured by each skin's variables */
+  .btn { min-height: 52px; padding: 0 18px; border: var(--bd); border-radius: var(--r); background: var(--card); color: var(--ink); font-weight: 650;
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px; box-shadow: var(--sh); transition: transform .15s cubic-bezier(.2,0,0,1); white-space: nowrap; }
+  .btn:active { transform: scale(.96); }
+  .btn.main { background: var(--accent); color: var(--on-accent); border-color: var(--accent-bd, transparent); }
+  .btn:disabled { opacity: .5; }
+  .btn.rec { background: var(--bad); color: #fff; }
+  .btn.sm { min-height: 44px; padding: 0 14px; font-size: 15px; }
+  .field { min-height: 52px; width: 100%; padding: 12px 14px; border: var(--bd); border-radius: var(--r); background: var(--input); color: var(--ink); user-select: text; outline: none; }
+  .field::placeholder { color: var(--muted); opacity: 1; }
+  .field:focus { border-color: var(--accent); }
+  select.field option { background: var(--solid); color: var(--ink); }
+  textarea.field { min-height: 84px; resize: none; }
+  .row { display: flex; gap: 10px; align-items: stretch; flex-wrap: wrap; }
+  .row > .grow { flex: 1; min-width: 160px; }
+  .card { background: var(--card); border: var(--bd); border-radius: var(--r); box-shadow: var(--sh); padding: 14px 16px; display: flex; flex-direction: column; gap: 8px; }
+  .card h3 { font-size: 17px; }
+  .muted { color: var(--muted); font-size: 15px; }
+  .pre { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+  .lab { font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; }
+  .chips .btn { min-height: 46px; font-weight: 600; font-size: 15px; }
+  .chips .btn[aria-pressed="true"] { background: var(--accent); color: var(--on-accent); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+  .hero { min-height: 110px; font-size: 21px; width: 100%; }
+  .flag { border-color: var(--warn) !important; }
+  .me { align-self: flex-end; background: var(--accent); color: var(--on-accent); max-width: 78%; }
+  .them { align-self: flex-start; max-width: 86%; }
+  img.shot { max-width: 100%; border-radius: var(--r); border: var(--bd); }
+  .empty { text-align: center; padding: 26px 10px; color: var(--muted); }
+  .mm { margin-left: 22px; padding-left: 14px; border-left: 2px solid var(--accent); } .mm.d0 { margin: 0; padding: 0; border: 0; }
+  .mm-t { padding: 5px 0; } .d0 > .mm-t { font-size: 24px; font-weight: 800; } .d1 > .mm-t { font-size: 19px; font-weight: 700; margin-top: 8px; } .d2 > .mm-t { color: var(--ink); } .d3 > .mm-t { color: var(--muted); font-size: 15px; }
+  .medal { flex: none; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 800; border: var(--bd); white-space: nowrap; }
+  .medal.gold { background: #f5c542; color: #2b2100; border-color: #b8860b; } .medal.silver { background: #cfd6de; color: #1c2536; border-color: #8b97a6; }
+  .medal.bronze { background: #d8935a; color: #2b1400; border-color: #8a5326; } .medal.none { color: var(--muted); }
+  .idea.gold { box-shadow: 0 0 0 2px #f5c542, var(--sh); }
+  .flash { min-height: 240px; align-items: center; justify-content: center; text-align: center; font-size: 24px; line-height: 1.35; gap: 14px; cursor: pointer; }
+  .choice { justify-content: flex-start; text-align: left; white-space: normal; min-height: 56px; padding: 10px 18px; font-weight: 600; }
+  .choice.right { border-color: var(--ok) !important; box-shadow: inset 0 0 0 2px var(--ok); } .choice.wrong { border-color: var(--bad) !important; box-shadow: inset 0 0 0 2px var(--bad); }
+
+  /* ---------- SCHOOL: Notebook OS ---------- */
+  body[data-world="school"] {
+    --ink: #2b2540; --muted: #6a6285; --card: #ffffff; --solid: #ffffff; --input: #ffffff; --accent: #ff6b4a; --on-accent: #ffffff; --ok: #1fa971; --bad: #e23d5c; --warn: #f0a400;
+    --r: 18px; --bd: 2.5px solid #2b2540; --sh: 4px 4px 0 #2b2540;
+    font-family: ui-rounded, "Nunito", "Comic Neue", "Trebuchet MS", system-ui, sans-serif; color: var(--ink);
+    background: #fff7e3 radial-gradient(#e6d9b8 1.5px, transparent 1.5px) 0 0 / 22px 22px;
+  }
+  body[data-world="school"] #os { grid-template: "bar" 68px "desk" 1fr / 1fr; }
+  body[data-world="school"] .bar .title { font-size: 26px; font-weight: 800; }
+  body[data-world="school"] .bar .title em { font-style: normal; color: var(--accent); }
+  body[data-world="school"] .nav { position: fixed; left: 50%; bottom: 14px; transform: translateX(-50%); gap: 10px; padding: 8px 12px; background: #2b2540; border-radius: 28px; z-index: 5; box-shadow: 0 14px 30px -12px #2b2540aa; }
+  body[data-world="school"] .nav button { flex-direction: column; gap: 2px; width: 80px; height: 62px; border-radius: 20px; color: #fff7e3; font-size: 12.5px; font-weight: 800; }
+  body[data-world="school"] .nav button.on { background: #ffd84d; color: #2b2540; }
+  body[data-world="school"] .win-bar { display: none; }
+  body[data-world="school"] .win-body { padding: 6px 28px 104px; }
+  body[data-world="school"] .card:nth-child(4n+1) { background: #fffdf5; } body[data-world="school"] .card:nth-child(4n+2) { background: #eaf6ff; }
+  body[data-world="school"] .card:nth-child(4n+3) { background: #eafbf0; } body[data-world="school"] .card:nth-child(4n) { background: #fff0ee; }
+  body[data-world="school"] .lab { color: #2b2540; }
+
+  /* ---------- RESEARCH: Lab Console ---------- */
+  body[data-world="research"] {
+    --ink: #c9f7e4; --muted: #6fae97; --card: #07110f; --solid: #07110f; --input: #030807; --accent: #5cf2c0; --on-accent: #02130d; --ok: #5cf2c0; --bad: #ff5f7a; --warn: #ffc857;
+    --r: 2px; --bd: 1px solid #1d5c4a; --sh: none;
+    font-family: ui-monospace, "JetBrains Mono", "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; font-size: 16px; color: var(--ink);
+    background: #020605 linear-gradient(#0a1c17 1px, transparent 1px) 0 0 / 100% 32px;
+  }
+  body[data-world="research"] #os { grid-template: "bar bar" 54px "nav desk" 1fr / 200px 1fr; }
+  body[data-world="research"] .bar { border-bottom: 1px solid #1d5c4a; background: #030a08; }
+  body[data-world="research"] .bar .title { text-transform: uppercase; letter-spacing: .12em; color: var(--accent); }
+  body[data-world="research"] .bar .title::before { content: "▮ "; }
+  body[data-world="research"] .bar .btn { min-height: 44px; }
+  body[data-world="research"] .nav { flex-direction: column; border-right: 1px solid #1d5c4a; padding: 10px 0; counter-reset: n; background: #030a08; }
+  body[data-world="research"] .nav button { justify-content: flex-start; height: 56px; padding: 0 16px; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; font-size: 14px; counter-increment: n; }
+  body[data-world="research"] .nav button::before { content: "0" counter(n); color: #2c8f73; margin-right: 4px; }
+  body[data-world="research"] .nav button { gap: 10px; }
+  body[data-world="research"] .nav button.on { color: var(--on-accent); background: var(--accent); }
+  body[data-world="research"] .nav button.on::before { color: var(--on-accent); }
+  body[data-world="research"] .win-bar { height: 34px; padding: 0 22px; font-size: 13px; color: var(--muted); letter-spacing: .1em; text-transform: uppercase; border-bottom: 1px dashed #1d5c4a; }
+  body[data-world="research"] .win-bar::before { content: "~/pi-hub/"; color: #2c8f73; }
+  body[data-world="research"] .btn { text-transform: uppercase; letter-spacing: .06em; font-size: 14px; }
+  body[data-world="research"] .btn.main { box-shadow: 0 0 18px -4px #5cf2c0aa; }
+  body[data-world="research"] .card { border-left: 3px solid #2c8f73; }
+  body[data-world="research"] .card h3 { color: var(--accent); font-size: 15px; text-transform: uppercase; letter-spacing: .06em; }
+  body[data-world="research"] .lab::before { content: "// "; }
+
+  /* ---------- OFFICE: Desk ---------- */
+  body[data-world="office"] {
+    --ink: #1c2536; --muted: #5b667c; --card: #ffffff; --solid: #ffffff; --input: #f5f7fb; --accent: #1f4fbf; --on-accent: #ffffff; --ok: #1e9e62; --bad: #d1344f; --warn: #c98500;
+    --r: 10px; --bd: 1px solid #d5dbe7; --sh: 0 1px 2px #1c253614;
+    color: var(--ink); background: linear-gradient(160deg, #bfd4f0 0%, #dfe7f3 45%, #f3e3d6 100%);
+  }
+  body[data-world="office"] #os { grid-template: "bar bar" 48px "nav desk" 1fr / 92px 1fr; }
+  body[data-world="office"] .bar { background: #ffffffb8; border-bottom: 1px solid #ffffff; font-size: 15px; }
+  body[data-world="office"] .bar .btn, body[data-world="office"] .bar select, body[data-world="office"] .bar input { min-height: 38px; height: 38px; font-size: 14px; box-shadow: none; }
+  body[data-world="office"] .nav { flex-direction: column; align-items: center; gap: 8px; padding: 10px 0; overflow-y: auto; }
+  body[data-world="office"] .nav button { flex-direction: column; gap: 2px; width: 72px; height: 62px; border-radius: 16px; background: #ffffffa6; font-size: 11.5px; font-weight: 650; color: #1c2536; box-shadow: 0 8px 18px -12px #1c2536aa; }
+  body[data-world="office"] .nav button.on { background: #fff; outline: 2.5px solid var(--accent); }
+  body[data-world="office"] .desk { padding: 14px 18px 18px 4px; }
+  body[data-world="office"] .win { background: #fbfcfe; border-radius: 14px; box-shadow: 0 30px 60px -28px #1c2536aa, 0 0 0 1px #ffffff; overflow: hidden; }
+  body[data-world="office"] .win-bar { height: 42px; padding: 0 16px; background: #eef2f8; border-bottom: 1px solid #dde3ee; font-weight: 650; font-size: 15px; }
+  body[data-world="office"] .win-bar::before { content: ""; width: 12px; height: 12px; border-radius: 50%; background: #ff6159; box-shadow: 20px 0 0 #ffbd2e, 40px 0 0 #28c941; margin-right: 46px; }
+
+  /* ================= Idea Lab: the mini game ================= */
+  #home .worlds { min-height: 0; }
+  .labstrip { flex: none; height: 86px; border: 1px solid #3a4468; border-radius: 22px; background: linear-gradient(90deg, #1b2140, #2a1c3d); color: #eef0f6; display: flex; align-items: center; gap: 18px; padding: 0 22px; text-align: left; transition: transform .18s cubic-bezier(.2,0,0,1); }
+  .labstrip:active { transform: scale(.985); }
+  #labPeek { display: flex; gap: 6px; } .labstrip .lt { flex: 1; display: flex; flex-direction: column; line-height: 1.3; } .labstrip .lt b { font-size: 22px; } .labstrip .lt span { color: #a3abc2; font-size: 15px; }
+  .labstrip .play { background: #ffd84d; color: #2b2100; font-weight: 800; padding: 12px 26px; border-radius: 999px; font-size: 17px; }
+  #game { position: fixed; inset: 0; display: none; flex-direction: column; gap: 10px; padding: 12px 18px 14px;
+    --ink: #eef0f6; --muted: #a3abc2; --card: #1b2036; --solid: #1b2036; --input: #0e1222; --accent: #ffd84d; --on-accent: #2b2100; --ok: #53d69b; --bad: #ff7a8c; --warn: #ffc857; --r: 14px; --bd: 1px solid #343c5c; --sh: none;
+    color: var(--ink); background: radial-gradient(1000px 520px at 50% 115%, #2b3a2f 0%, transparent 62%), radial-gradient(800px 460px at 0% -10%, #2a2552 0%, transparent 60%), #0d0f1a; }
+  body[data-world="game"] #game { display: flex; }
+  .lab-bar { display: flex; align-items: center; gap: 12px; flex: none; } .lab-title { font-size: 22px; } .lab-bar select { width: auto; max-width: 260px; min-height: 46px; padding: 0 12px; }
+  .lab-bar .grow { flex: 1; } .lab-stats { display: flex; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+  #labTop { flex: none; } #labTop .row { flex-wrap: nowrap; }
+  .lab-goal { flex: 0 1 34%; min-width: 0; min-height: 52px; border: var(--bd); border-radius: var(--r); background: transparent; color: var(--muted); text-align: left; padding: 0 14px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #labField { flex: 1; min-height: 0; position: relative; border-radius: 22px; border: 1px dashed #343c5c; background: radial-gradient(closest-side, #ffffff0a, transparent); overflow: hidden; }
+  .mon { position: absolute; transform: translate(-50%, -50%); background: none; border: 0; display: flex; flex-direction: column; align-items: center; gap: 3px; padding: 6px; color: var(--ink); max-width: 190px; animation: bob 3.2s ease-in-out infinite; }
+  .mon-name { font-size: 13px; font-weight: 700; line-height: 1.15; text-align: center; max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mon .medal { font-size: 12px; padding: 2px 8px; }
+  .mon.gold .mon-body { filter: drop-shadow(0 0 12px #f5c542); } .mon.silver .mon-body { filter: drop-shadow(0 0 9px #cfd6de); } .mon.bronze .mon-body { filter: drop-shadow(0 0 8px #d8935a); }
+  .mon.picked .mon-body { outline: 3px solid var(--accent); outline-offset: 6px; border-radius: 50%; } .mon.kin .mon-body { outline: 2px dashed #8fa2ff; outline-offset: 6px; border-radius: 50%; }
+  .mon.target .mon-body { animation: wiggle .5s ease-in-out infinite alternate; }
+  .mon.picked .cr-leg, .mon.target .cr-leg { animation-play-state: running; }
+  .egg-shell { width: 46px; height: 58px; border-radius: 50% 50% 48% 48% / 60% 60% 40% 40%; background: #f4ead2; box-shadow: inset -6px -8px 0 #d9cba8; animation: wiggle .45s ease-in-out infinite alternate; }
+  @keyframes bob { 50% { transform: translate(-50%, calc(-50% - 6px)); } }
+  @keyframes wiggle { from { transform: rotate(-6deg); } to { transform: rotate(6deg); } }
+  @media (prefers-reduced-motion: reduce) { .mon, .egg-shell, .mon.target .mon-body { animation: none; } }
+  #labCard { flex: none; max-height: 40%; overflow-y: auto; } #labCard .pre { max-height: 26vh; overflow-y: auto; }
+
+  /* ================= agents: a small generated creature for every tab ================= */
+  .ico { width: 22px; height: 22px; flex: none; }
+  .hero .ico { width: 30px; height: 30px; }
+  .critter { overflow: visible; flex: none; display: block; }
+  .cr-body > * { fill: var(--cr); stroke: var(--cr-line, none); stroke-width: var(--cr-sw, 0); }
+  .cr-leg { fill: none; stroke: var(--cr-line, var(--cr)); stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; animation: step .32s ease-in-out infinite alternate paused; }
+  .cr-white { fill: #fff; stroke: var(--cr-line, none); stroke-width: calc(var(--cr-sw, 0) * .5); } .cr-pupil { fill: #1b1b28; } .cr-dot { fill: var(--cr); stroke: var(--cr-line, none); stroke-width: var(--cr-sw, 0); }
+  .cr-eye { transform-box: fill-box; transform-origin: center; animation: blink 4.4s infinite; }
+  body[data-busy] .agent .cr-leg, body[data-busy] .nav .on .cr-leg { animation-play-state: running; }
+  body[data-busy] .agent .critter { animation: hop .64s ease-in-out infinite; }
+  @keyframes step { from { transform: translateY(0); } to { transform: translateY(-3px); } }
+  @keyframes hop { 50% { transform: translateY(-3px); } }
+  @keyframes blink { 0%, 93%, 100% { transform: scaleY(1); } 96.5% { transform: scaleY(.08); } }
+  @media (prefers-reduced-motion: reduce) { .cr-leg, .cr-eye, .critter { animation: none !important; } }
+  .agent { flex-direction: row; align-items: center; gap: 14px; margin-bottom: 14px; padding: 10px 14px; }
+  .agent .who { display: flex; flex-direction: column; line-height: 1.25; min-width: 0; }
+  .agent .who b { font-size: 18px; }
+  .agent .grow { flex: 1; }
+  body[data-world="school"] { --cr-line: #2b2540; --cr-sw: 2.2; }
+  body[data-world="research"] .cr-body > *, body[data-world="research"] .cr-white, body[data-world="research"] .cr-dot { fill: var(--cr-bg, #030a08); stroke: var(--cr-ink, #5cf2c0); stroke-width: 1.8; }
+  body[data-world="research"] .cr-leg { stroke: var(--cr-ink, #5cf2c0); stroke-width: 1.8; } body[data-world="research"] .cr-pupil { fill: var(--cr-ink, #5cf2c0); }
+  body[data-world="research"] .nav button.on { --cr-bg: #5cf2c0; --cr-ink: #02130d; }
+  body[data-world="office"] .critter { filter: drop-shadow(0 3px 3px #1c253633); }
+
+  /* ================= overlays ================= */
+  #sheet { position: fixed; inset: 0; z-index: 20; display: none; align-items: flex-end; justify-content: center; background: #0008; padding: 18px; }
+  #sheet.on { display: flex; }
+  #sheet .card { width: min(900px, 100%); max-height: 86%; }
+  #sheet .pre { overflow-y: auto; max-height: 44vh; background: var(--input); border: var(--bd); border-radius: var(--r); padding: 12px; }
+  #toast { position: fixed; left: 50%; top: 76px; transform: translateX(-50%); z-index: 30; display: none; max-width: 80%; padding: 12px 20px; border-radius: 14px; font-weight: 700;
+    background: #1c2536; color: #fff; box-shadow: 0 16px 40px -14px #000; }
+  #toast.bad { background: #b3263f; } #toast.good { background: #14784b; }
+</style>
+</head>
+<body data-world="home">
+
+<div id="home">
+  <header><h1>Pi Hub</h1><span class="sub" id="greet">Where do you want to work?</span>
+    <span class="stat"><span id="hHub"><b></b>PC</span><span id="hOffice"><b></b>Office</span><span id="hBrain"><b></b>Brain</span><span id="hTemp"></span></span></header>
+  <div class="worlds">
+    <button class="world w-school" data-enter="school"><span class="os">Notebook OS</span><h2>School</h2><p>Snap your notes, keep them sorted, and ask them questions.</p>
+      <div class="art a-school"><i>photo<br>of the board</i><i>ask:<br>“what's due?”</i><i>notebook<br>grows itself</i></div>
+      <div class="peek"><span>Capture</span><span>Notes</span><span>Notebook</span></div></button>
+    <button class="world w-research" data-enter="research"><span class="os">Lab Console</span><h2>Research</h2><p>Run your AI team. Relay, audit, and build the notebook.</p>
+      <div class="art a-research" id="artResearch">&gt; booting…</div>
+      <div class="peek"><span>RELAY</span><span>TEAM</span><span>NOTEBOOK</span></div></button>
+    <button class="world w-office" data-enter="office"><span class="os">Desk</span><h2>Office</h2><p>Talk to Coco, run things on your PC, and connect services.</p>
+      <div class="art a-office"><div class="mini"><b></b><span id="artOffice">Coco is in.</span></div><div class="mini two"><b></b><span id="artPc">PC</span></div></div>
+      <div class="peek"><span>Coco</span><span>My PC</span><span>Connectors</span></div></button>
+  </div>
+  <button class="labstrip" id="labOpen"><span id="labPeek"></span><span class="lt"><b>Idea Lab</b><span>Mini game: hatch ideas, breed them, and try to raise a gold one.</span></span><span class="play">Play</span></button>
+</div>
+
+<div id="game">
+  <header class="lab-bar">
+    <button class="btn sm" id="labHome"><svg class="ico"><use href="#i-home"/></svg>Home</button>
+    <b class="lab-title">Idea Lab</b>
+    <select class="field" id="labBoard" aria-label="Board"></select>
+    <select class="field" id="labBrain" aria-label="Who does the thinking"></select>
+    <span class="grow"></span>
+    <span class="lab-stats" id="labStats"></span>
+  </header>
+  <div id="labTop"></div>
+  <div id="labField"></div>
+  <div id="labCard"></div>
+</div>
+
+<svg hidden>
+  <symbol id="i-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5.5 11a6.5 6.5 0 0 0 13 0M12 17.5V21"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6h-6v6H5a1 1 0 0 1-1-1z"/></symbol>
+  <symbol id="i-cam" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/></symbol>
+</svg>
+<div id="os">
+  <header class="bar">
+    <button class="btn sm" id="homeBtn" aria-label="Home"><svg class="ico"><use href="#i-home"/></svg>Home</button>
+    <span class="title" id="title"></span>
+    <span class="grow"></span>
+    <select class="field" id="project" aria-label="Project"></select>
+    <input class="field" id="projectNew" placeholder="New project name" autocomplete="off" hidden>
+    <span class="dots"><span id="dHub">PC</span><span id="dBrain">Brain</span></span>
+    <button class="btn sm main" id="barMic" data-mic="command" aria-label="Hold to talk"><svg class="ico"><use href="#i-mic"/></svg>Hold to talk</button>
+  </header>
+  <nav class="nav" id="nav"></nav>
+  <main class="desk"><section class="win">
+    <div class="win-bar" id="winBar"></div>
+    <div class="win-body" id="body">
+      <div class="card agent"><span id="agentPic"></span><div class="who"><b id="agentName"></b><span class="muted" id="agentRole"></span></div><span class="grow"></span><button class="btn sm" id="agentNew">New look</button></div>
+      <div class="view" id="v-today"></div>
+      <div class="view" id="v-assistant">
+        <button class="btn main hero" data-mic="command"><svg class="ico"><use href="#i-mic"/></svg>Hold and say what you want</button>
+        <div class="row"><input class="field grow" id="cmdText" placeholder="Or type it: send Gemini to Claude · note … · what's on my calendar" autocomplete="off" enterkeyhint="go"><button class="btn" id="cmdGo">Go</button></div>
+        <div id="cmdOut"></div>
+      </div>
+      <div class="view" id="v-notes">
+        <div class="row"><input class="field grow" id="noteText" placeholder="A note to save, or a question for your notes" autocomplete="off"><button class="btn" data-mic="noteText" aria-label="Hold to talk"><svg class="ico"><use href="#i-mic"/></svg></button></div>
+        <div class="row"><button class="btn main grow" id="noteSave">Save note</button><button class="btn grow" id="noteAsk">Ask my notes</button></div>
+        <div id="notesOut"></div>
+      </div>
+      <div class="view" id="v-notebook"></div>
+      <div class="view" id="v-study"></div>
+      <div class="view" id="v-inbox">
+        <div class="row">
+          <label class="btn main grow"><svg class="ico"><use href="#i-cam"/></svg>Take or pick a photo<input type="file" id="photo" accept="image/*" capture="environment" hidden></label>
+          <button class="btn grow" data-mic="inboxVoice"><svg class="ico"><use href="#i-mic"/></svg>Hold for a voice note</button>
+        </div>
+        <div class="row"><input class="field grow" id="inboxText" placeholder="Or type something to sort later" autocomplete="off"><button class="btn" id="inboxAdd">Add</button><button class="btn" id="inboxCheck">Check feeds</button></div>
+        <div id="inboxOut"></div>
+      </div>
+      <div class="view" id="v-relay">
+        <span class="lab">Take the latest reply from</span><select class="field" id="from"></select>
+        <span class="lab">Send it to</span><div class="chips" id="toChips"></div>
+        <span class="lab">With this instruction on top</span><div class="chips" id="presets"></div>
+        <textarea class="field" id="prefix" placeholder="Optional instruction"></textarea>
+        <button class="btn main" id="relayGo">Preview before sending</button>
+        <div id="replies"></div>
+      </div>
+      <div class="view" id="v-team"></div>
+      <div class="view" id="v-coco">
+        <div id="chat" style="display:flex;flex-direction:column;gap:10px"></div>
+        <div class="row"><input class="field grow" id="cocoText" placeholder="Message Coco" autocomplete="off" enterkeyhint="send"><button class="btn" data-mic="cocoText" aria-label="Hold to talk"><svg class="ico"><use href="#i-mic"/></svg></button><button class="btn main" id="cocoGo">Send</button></div>
+        <div class="row"><button class="btn grow" id="officeOpen">Open the office page</button></div>
+      </div>
+      <div class="view" id="v-pc"></div>
+    </div>
+  </section></main>
+</div>
+
+<div id="sheet"><div class="card" id="sheetCard"></div></div>
+<div id="toast"></div>
+
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const h = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids.flat().filter((k) => k != null && k !== false)); return e; };
+// Empty slots (null / false) are skipped everywhere children are set, never shown as the word "null".
+const _rc = Element.prototype.replaceChildren;
+Element.prototype.replaceChildren = function (...k) { return _rc.apply(this, k.flat().filter((x) => x != null && x !== false)); };
+const store = { get(k, d) { try { const v = localStorage.getItem("pihub." + k); return v === null ? d : v; } catch (e) { return d; } }, set(k, v) { try { localStorage.setItem("pihub." + k, v); } catch (e) {} } };
+if (location.hash.startsWith("#token=")) { try { localStorage.setItem("piToken", decodeURIComponent(location.hash.slice(7))); } catch (e) {} history.replaceState(null, "", location.pathname); }
+
+/* ---------- talking to the Pi ---------- */
+function plain(msg) {
+  msg = String(msg || "").replace(/\s*\([A-Za-z_.]*(Error|Exception|Timeout)[^)]*\)/g, "").trim();
+  if (/reach the (hub|pc)|hub error|did not answer/i.test(msg)) return "Can't reach your PC. Check it's on and connected to Tailscale.";
+  if (!msg || /[{}<>]|errno|traceback/i.test(msg)) return "Something went wrong. Try again in a moment.";
+  return msg;
+}
+function authHeaders() { let t = ""; try { t = localStorage.getItem("piToken") || ""; } catch (e) {} return t ? { Authorization: "Bearer " + t } : {}; }
+async function api(path, body, raw) {
+  const opt = { headers: authHeaders() };
+  if (body !== undefined) { opt.method = "POST"; opt.body = raw ? body : JSON.stringify(body); opt.headers["Content-Type"] = raw ? (body.type || "audio/webm") : "application/json"; }
+  const quiet = path === "/api/status" || path === "/api/hub/state";
+  if (!quiet) { api.n = (api.n || 0) + 1; document.body.setAttribute("data-busy", ""); }
+  let r, data = {};
+  try { r = await fetch(path, opt); } catch (e) { throw new Error("Pi Hub isn't answering. Wait a moment, then try again."); }
+  finally { if (!quiet && --api.n <= 0) { api.n = 0; setTimeout(() => { if (!api.n) document.body.removeAttribute("data-busy"); }, 500); } }
+  try { data = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(plain(data && data.error));
+  return data || {};
+}
+function toast(text, kind) { const t = $("toast"); t.textContent = text; t.className = kind || ""; t.style.display = "block"; clearTimeout(toast.t); toast.t = setTimeout(() => (t.style.display = "none"), kind === "bad" ? 6000 : 3200); }
+const fail = (e) => toast(e.message, "bad");
+async function busy(btn, fn) { if (btn.disabled) return; btn.disabled = true; try { return await fn(); } catch (e) { fail(e); } finally { btn.disabled = false; } }
+const when = (t) => t ? new Date(t * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" }) : "";
+const btn = (text, cls, fn) => { const b = h("button", { className: "btn " + (cls || ""), textContent: text }); b.onclick = () => busy(b, () => fn(b)); return b; };
+const empty = (text) => h("div", { className: "empty", textContent: text });
+
+/* ---------- worlds and apps ---------- */
+const APPS = { study: "Study", today: "Today", inbox: "Inbox", notes: "Notes", notebook: "Notebook", assistant: "Assistant", relay: "Relay", team: "Team", coco: "Coco", pc: "My PC", connectors: "Connect" };
+const ROLES = { study: "turns your sources into guides, flashcards and quizzes", today: "keeps an eye on your day", inbox: "catches things and sorts them", notes: "remembers what you tell it", notebook: "writes up what's been learned",
+  assistant: "does what you ask", relay: "carries replies between chats", team: "runs your AI team", coco: "your line to Coco", pc: "runs errands on your PC", connectors: "plugs things in" };
+
+/* ---------- agents: every tab gets its own little creature, drawn from a number ---------- */
+function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
+function hash(str) { let x = 2166136261; for (const c of str) { x ^= c.charCodeAt(0); x = Math.imul(x, 16777619); } return x >>> 0; }
+const CR_COLORS = ["#ff6b4a", "#ffb703", "#3bb273", "#3a86ff", "#9b5de5", "#f15bb5", "#00b4d8", "#e07a5f", "#d97757"];
+function critter(seed, size) {
+  const r = rng(seed), pick = (a) => a[Math.floor(r() * a.length)], col = pick(CR_COLORS);
+  const type = Math.floor(r() * 5), legs = 2 + Math.floor(r() * 4), e = r(), eyes = e < 0.18 ? 1 : e > 0.9 ? 3 : 2;
+  let body;
+  if (type === 0) body = `<rect x="9" y="9" width="30" height="25" rx="${(5 + r() * 11).toFixed(1)}"/>`;
+  else if (type === 1) { const n = 9 + Math.floor(r() * 5); let d = ""; for (let i = 0; i < n * 2; i++) { const ang = Math.PI * i / n, rad = i % 2 ? 10.5 : 15.5; d += (i ? "L" : "M") + (24 + Math.cos(ang) * rad).toFixed(1) + " " + (21 + Math.sin(ang) * rad).toFixed(1); } body = `<path d="${d}Z" stroke-linejoin="round"/>`; }
+  else if (type === 2) body = `<ellipse cx="24" cy="21" rx="${(13 + r() * 3).toFixed(1)}" ry="${(11 + r() * 3).toFixed(1)}"/>`;
+  else if (type === 3) body = `<path d="M10 34V20a14 14 0 0 1 28 0v14l-4.7-3-4.6 3-4.7-3-4.7 3-4.6-3z" stroke-linejoin="round"/>`;
+  else body = `<path d="M11 14l5-7 4 6h8l4-6 5 7v14a6 6 0 0 1-6 6H17a6 6 0 0 1-6-6z" stroke-linejoin="round"/>`;
+  let legsS = ""; for (let i = 0; i < legs; i++) { const x = 14 + (20 / (legs - 1)) * i; legsS += `<path class="cr-leg" style="animation-delay:${i % 2 ? "-.32s" : "0s"}" d="M${x.toFixed(1)} 30v11h${i < legs / 2 ? -3 : 3}"/>`; }
+  const ex = eyes === 1 ? [24] : eyes === 2 ? [19, 29] : [16, 24, 32], er = eyes === 3 ? 3 : 4 + r() * 1.3, ey = 19 + r() * 3, look = (r() - 0.5) * 2;
+  const eyesS = ex.map((x) => `<g class="cr-eye"><circle class="cr-white" cx="${x}" cy="${ey.toFixed(1)}" r="${er.toFixed(1)}"/><circle class="cr-pupil" cx="${(x + look).toFixed(1)}" cy="${(ey + 0.6).toFixed(1)}" r="${(er * 0.45).toFixed(1)}"/></g>`).join("");
+  const ant = r() < 0.45 ? `<path class="cr-leg" d="M24 9V4.5"/><circle class="cr-dot" cx="24" cy="3.5" r="2.2"/>` : "";
+  const name = pick(["Pi", "Mo", "Zu", "Ka", "Lo", "Ne", "Ru", "Ti", "Bo", "Fi", "Ya", "Do"]) + pick(["p", "x", "ko", "mi", "zz", "ra", "bit", "la", "n", "sy", "ba", "to"]);
+  return { name, svg: `<svg class="critter" viewBox="0 0 48 48" width="${size}" height="${size}" style="--cr:${col}" aria-hidden="true"><g>${legsS}</g>${ant}<g class="cr-body">${body}</g>${eyesS}</svg>` };
+}
+const seedOf = (a) => Number(store.get(`agent.${world}.${a}`, "")) || hash(world + "/" + a);
+function paintAgent() {
+  const c = critter(seedOf(app), 54);
+  $("agentPic").innerHTML = c.svg; $("agentName").textContent = c.name; $("agentRole").textContent = `Your ${label(app)} agent. It ${ROLES[app]}.`;
+}
+$("agentNew").onclick = () => { store.set(`agent.${world}.${app}`, String(1 + Math.floor(Math.random() * 4e9))); paintAgent(); paintNav(); };
+const WORLDS = {
+  school: { name: "School", kind: "school", apps: ["today", "inbox", "notes", "study", "notebook", "assistant"], labels: { inbox: "Capture" } },
+  research: { name: "Research", kind: "research", apps: ["relay", "team", "notebook", "study", "notes", "inbox", "assistant"], labels: { inbox: "Feeds" } },
+  office: { name: "Office", kind: "general", apps: ["coco", "pc", "inbox", "today", "study", "assistant", "connectors"], labels: {} },
+};
+let world = "home", app = "", inboxCount = 0;
+const label = (a) => (WORLDS[world].labels[a] || APPS[a]);
+function paintNav() {
+  $("nav").replaceChildren(...WORLDS[world].apps.map((a) => {
+    const b = h("button", { className: a === app ? "on" : "" }, h("span", { className: "ic", innerHTML: critter(seedOf(a), 36).svg }), h("span", { textContent: label(a) }));
+    if (a === "inbox" && inboxCount) b.append(h("span", { className: "badge", textContent: inboxCount }));
+    b.onclick = () => openApp(a);
+    return b;
+  }));
+}
+function openApp(a) {
+  if (a === "connectors") { location.href = "/connectors"; return; }
+  app = a; store.set("app." + world, a);
+  for (const v of document.querySelectorAll(".view")) v.classList.toggle("on", v.id === "v-" + a);
+  $("winBar").textContent = label(a); $("body").scrollTop = 0;
+  $("title").replaceChildren(WORLDS[world].name + " ", h("em", { textContent: "· " + label(a) }));
+  paintNav(); paintAgent(); (LOAD[a] || (() => {}))();
+}
+async function enter(w) {
+  world = w; document.body.dataset.world = w; store.set("world", w);
+  await loadProjects();
+  const last = store.get("app." + w, ""); openApp(WORLDS[w].apps.includes(last) && last !== "connectors" ? last : WORLDS[w].apps[0]);
+}
+for (const b of document.querySelectorAll("[data-enter]")) b.onclick = () => enter(b.dataset.enter);
+$("homeBtn").onclick = () => { world = "home"; document.body.dataset.world = "home"; store.set("world", "home"); };
+
+/* ---------- projects (each world only shows its own kind) ---------- */
+const NEW = "\u0000new";
+let allProjects = [], kinds = {};
+const project = () => { const v = $("project").value; return v && v !== NEW ? v : "General"; };
+async function loadProjects(pick) {
+  try { const r = await api("/api/projects"); allProjects = r.projects || []; kinds = r.kinds || {}; } catch (e) {}
+  const kind = WORLDS[world].kind;
+  let mine = allProjects.filter((p) => (kinds[p] || "general") === kind);
+  if (!mine.length && kind === "general") mine = ["General"];
+  const want = pick || store.get("project." + world, "");
+  $("project").replaceChildren(...mine.map((n) => new Option(n, n)), new Option(mine.length ? "+ New project" : `+ New ${WORLDS[world].name.toLowerCase()} project`, NEW));
+  $("project").value = mine.includes(want) ? want : (mine[0] || NEW);
+  if (mine.length) store.set("project." + world, $("project").value);
+}
+function closeNew() { $("projectNew").hidden = true; $("projectNew").value = ""; $("project").hidden = false; }
+function askNew() { $("project").hidden = true; $("projectNew").hidden = false; $("projectNew").focus(); }
+$("project").onchange = () => { if ($("project").value === NEW) return askNew(); store.set("project." + world, $("project").value); (LOAD[app] || (() => {}))(); };
+$("project").onpointerdown = () => { if ($("project").options.length === 1) { askNew(); } };
+$("projectNew").onkeydown = async (e) => {
+  if (e.key === "Escape") return closeNew();
+  if (e.key !== "Enter") return;
+  const name = $("projectNew").value.trim(); if (!name) return closeNew();
+  try { await api("/api/projects", { name, kind: WORLDS[world].kind }); await loadProjects(name); closeNew(); toast(`Project "${name}" added`, "good"); (LOAD[app] || (() => {}))(); } catch (err) { fail(err); }
+};
+$("projectNew").onblur = () => { if (!$("projectNew").value.trim()) closeNew(); };
+
+/* ---------- status, chats, and things waiting for a tap ---------- */
+let tabs = [], status = {}, watches = [];
+const short = (t) => String(t).split("/").slice(1).join("/") || String(t);
+async function refresh() {
+  try { status = await api("/api/status"); } catch (e) { status = {}; }
+  const brain = status.brain !== undefined ? status.brain : status.model;
+  for (const [id, on] of [["dHub", status.hub], ["dBrain", brain], ["hHub", status.hub], ["hOffice", status.office], ["hBrain", brain]]) $(id).classList.toggle("on", !!on);
+  const sys = status.system || {}; $("hTemp").textContent = sys.temp_c != null ? `${Math.round(sys.temp_c)}°C` : "";
+  $("artOffice").textContent = status.office ? "Coco is in the office." : "The office is closed (PC off?).";
+  $("artPc").textContent = status.hub ? "Your PC is on and reachable." : "Can't see your PC right now.";
+  if (inboxCount !== (status.inbox_new || 0)) { inboxCount = status.inbox_new || 0; if (WORLDS[world]) paintNav(); }
+  try {
+    const st = await api("/api/hub/state");
+    const now = Object.entries(st.profiles || {}).flatMap(([p, ts]) => ts.map((t) => `${p}/${t.name}`));
+    if (now.join("|") !== tabs.join("|")) { tabs = now; if (app === "relay") LOAD.relay(); }
+    watches = st.watches || [];
+    $("artResearch").textContent = ["> hub ........ online", `> chats ...... ${now.length} open`, ...now.slice(0, 3).map((t) => "  - " + short(t)),
+      `> brain ...... ${brain ? "ready" : "offline"}`, `> waiting .... ${watches.filter((w) => w.status === "waiting").length} replies`].join("\n");
+    const done = watches.filter((w) => (st.newly_filed || []).includes(w.id));
+    if (done.length) { const names = done.map((w) => short(w.target)).join(" and "); toast(`${names} finished`, "good"); speak(`${names} finished.`); }
+    if (app === "relay") paintReplies();
+    if ((st.study_made || []).length) { toast(`${st.study_made.join(" and ")} ready`, "good"); if (app === "study" && !studyOpen) LOAD.study(); }
+    paintSheet(st.pending || [], st.pc_pending || []);
+  } catch (e) { paintSheet([], []); $("artResearch").textContent = "> hub ........ offline\n> check your PC is on\n  and on Tailscale"; }
+}
+function speak(text) { if (status.bluetooth && store.get("speak", "1") === "1" && text) api("/api/speak", { text }).catch(() => {}); }
+
+let sheetKey = "";
+function paintSheet(pending, pcPending) {
+  const key = pending.map((p) => p.id).join() + "|" + pcPending.map((p) => p.id).join();
+  if (key === sheetKey) return; sheetKey = key;
+  const item = pending[0], pc = pcPending[0];
+  if (!item && !pc) { $("sheet").classList.remove("on"); return; }
+  const card = $("sheetCard");
+  if (item) {
+    const dests = [].concat(item.to || []).map(short).concat((item.agents || []).map((a) => a + " (Organizer)")).join(", ");
+    card.replaceChildren(h("span", { className: "lab", textContent: "Check before it goes" }), h("h3", { textContent: `${item.from ? short(item.from) : "Your words"} → ${dests}` }),
+      item.busy ? h("div", { className: "muted", textContent: "Heads up: that chat was still writing, so this may be cut short." }) : null,
+      h("div", { className: "pre", textContent: item.text || "" }),
+      h("div", { className: "row" },
+        btn("Send", "main grow", async () => { const r = await api(`/api/relay/${item.id}/confirm`, { project: project() }); const bad = (r.results || []).filter((x) => !x.ok);
+          toast(bad.length ? `Didn't reach ${bad.map((x) => short(x.to)).join(", ")}` : "Sent. I'll say when the reply is ready.", bad.length ? "bad" : "good"); sheetKey = ""; refresh(); }),
+        btn("Cancel", "", async () => { await api(`/api/relay/${item.id}/cancel`, {}); sheetKey = ""; refresh(); })));
+  } else {
+    card.replaceChildren(h("span", { className: "lab", textContent: "Your PC" }), h("h3", { textContent: `Run "${pc.name}" on your PC?` }),
+      h("div", { className: "row" }, btn("Run it", "main grow", async () => { await api(`/api/pc/pending/${pc.id}/run`, {}); toast(`${pc.name} is running`, "good"); sheetKey = ""; refresh(); }),
+        btn("Cancel", "", async () => { await api(`/api/pc/pending/${pc.id}/cancel`, {}); sheetKey = ""; refresh(); })));
+  }
+  $("sheet").classList.add("on");
+}
+
+/* ---------- views ---------- */
+const LOAD = {};
+const noteCard = (n) => h("div", { className: "card" }, h("span", { className: "muted", textContent: `${n.kind || "note"} · ${when(n.created)}` }), h("div", { className: "pre", textContent: String(n.text || "").slice(0, 600) + (String(n.text || "").length > 600 ? "…" : "") }));
+
+LOAD.today = async () => {
+  const box = $("v-today"); let m = { projects: [], events: [], inbox: 0 };
+  try { m = await api(`/api/morning?since=${Number(store.get("seen", 0)) || Date.now() / 1000 - 86400}`); } catch (e) {}
+  const sys = status.system || {}, out = [];
+  out.push(h("div", { className: "card" }, h("h3", { textContent: new Date().toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" }) }),
+    (m.events || []).length ? m.events.map((e) => h("div", { textContent: `${e.all_day ? "All day" : e.start.slice(11, 16)}  ${e.summary}` })) : h("div", { className: "muted", textContent: "Nothing on the calendar today." })));
+  const mine = (m.projects || []).filter((p) => (kinds[p.project] || "general") === WORLDS[world].kind || world === "office");
+  out.push(h("div", { className: "card" }, h("h3", { textContent: "Since you last looked" }),
+    mine.length ? mine.map((p) => h("div", {}, h("b", { textContent: p.project + ": " }), Object.entries(p.counts).map(([k, n]) => `${n} ${k}${n > 1 ? "s" : ""}`).concat(p.findings ? [`${p.findings} new findings`] : [], p.flags ? [`${p.flags} disagreement to check`] : []).join(", "))) : h("div", { className: "muted", textContent: "Nothing new." }),
+    btn("Got it", "sm", async () => { store.set("seen", String(Date.now() / 1000)); LOAD.today(); })));
+  out.push(h("div", { className: "card" }, h("h3", { textContent: "Waiting for you" }), h("div", { textContent: m.inbox ? `${m.inbox} in the inbox to file` : "Inbox is empty." }),
+    m.inbox ? btn("Open inbox", "sm", async () => openApp("inbox")) : null));
+  if (world === "office") out.push(h("div", { className: "card" }, h("h3", { textContent: "This Pi" }),
+    h("div", { textContent: sys.temp_c != null ? `${Math.round(sys.temp_c)}°C · memory ${sys.ram_used_pct ?? "?"}% used · ${sys.disk_free_gb ?? "?"} GB free` : `${sys.disk_free_gb ?? "?"} GB free` }),
+    sys.power_problem ? h("div", { className: "muted", textContent: "The power supply is too weak. Use the official 27 W one." }) : null));
+  box.replaceChildren(h("div", { className: "grid2" }, out));
+};
+
+LOAD.assistant = () => { if (!$("cmdOut").children.length) $("cmdOut").replaceChildren(empty("Ask for anything: relay a chat, save a note, check your calendar, ask about your PC.")); };
+async function runCommand(text) {
+  text = String(text || "").trim(); if (!text) return;
+  if (world === "home") await enter(store.get("lastWorld", "office"));
+  openApp("assistant"); $("cmdText").value = "";
+  const mine = h("div", { className: "card me", textContent: text }), reply = h("div", { className: "card them", textContent: "Working on it…" });
+  $("cmdOut").replaceChildren(mine, reply);
+  try {
+    const a = await api("/api/command", { text, project: project() });
+    if (a.action === "relay") { reply.textContent = "Getting it ready. Check it, then tap Send."; await api("/api/relay", { from: a.from, to: a.to, prefix: a.prefix || "", project: project() }); sheetKey = ""; refresh(); }
+    else if (a.action === "watch") { await api("/api/watch", { target: a.target, project: project() }); reply.textContent = `Watching ${short(a.target)}. I'll say when it's done.`; }
+    else if (a.action === "coco") { reply.textContent = "Sending to Coco…"; await enter("office"); openApp("coco"); sendCoco(a.text); }
+    else if (a.action === "note") { await api("/api/notes", { project: project(), text: a.text }); reply.textContent = `Saved as a note in ${project()}.`; }
+    else if (a.action === "ask") { const r = await api("/api/ask", { text: a.text, project: "" }); reply.textContent = r.answer; speak(r.answer); }
+    else if (a.action === "agent") { reply.textContent = a.reply; speak(a.reply); sheetKey = ""; refresh(); }
+    else reply.textContent = a.why ? plain(a.why) : "I didn't catch that. Try saying it another way.";
+  } catch (e) { reply.textContent = e.message; }
+}
+$("cmdGo").onclick = () => runCommand($("cmdText").value);
+$("cmdText").onkeydown = (e) => { if (e.key === "Enter") runCommand($("cmdText").value); };
+
+let lastAnswer = null;
+LOAD.notes = async () => {
+  let notes = []; try { notes = (await api(`/api/notes?project=${encodeURIComponent(project())}`)).notes || []; } catch (e) {}
+  const out = [];
+  if (lastAnswer) out.push(h("div", { className: "card flag" }, h("span", { className: "lab", textContent: "Answer" }), h("div", { className: "pre", textContent: lastAnswer })));
+  out.push(h("span", { className: "lab", textContent: `Recent in ${project()}` }), notes.length ? notes.map(noteCard) : empty("Nothing saved here yet."));
+  $("notesOut").replaceChildren(h("div", { style: "display:flex;flex-direction:column;gap:12px" }, out));
+};
+$("noteSave").onclick = () => busy($("noteSave"), async () => { const text = $("noteText").value.trim(); if (!text) return toast("Write or say the note first", "bad");
+  await api("/api/notes", { project: project(), text }); $("noteText").value = ""; toast("Saved", "good"); LOAD.notes(); });
+$("noteAsk").onclick = () => busy($("noteAsk"), async () => { const text = $("noteText").value.trim(); if (!text) return toast("Write or say your question first", "bad");
+  toast("Looking through your notes…"); const r = await api("/api/ask", { text, project: project() }); lastAnswer = r.answer; $("noteText").value = ""; speak(r.answer); LOAD.notes(); });
+
+LOAD.notebook = async () => {
+  const box = $("v-notebook"); let b;
+  try { b = await api(`/api/brain?project=${encodeURIComponent(project())}`); } catch (e) { return box.replaceChildren(empty(e.message)); }
+  box.replaceChildren(
+    ...b.flags.map((f) => h("div", { className: "card flag" }, h("h3", { textContent: "The chats disagree" }), f.conflicts.map((c) => h("div", { textContent: `${c.point}: ${(c.sides || []).join(" · ")}` })),
+      btn("I checked it", "sm", async () => { await api(`/api/flags/${f.id}/resolve`, {}); LOAD.notebook(); }))),
+    h("div", { className: "card" }, h("span", { className: "lab", textContent: "Where it stands" }), h("div", { className: "pre", textContent: b.brief || "No brief yet. It's written after notes or replies land in this project." })),
+    b.notebook ? h("div", { className: "card" }, h("span", { className: "lab", textContent: "Notebook" }), h("div", { className: "pre", textContent: b.notebook })) : null,
+    h("div", { className: "row" }, btn("Update now", "grow", async () => { await api("/api/brain/refresh", { project: project() }); toast("Queued. It takes a minute or two.", "good"); }),
+      h("span", { className: "muted", style: "align-self:center", textContent: b.jobs_waiting ? `${b.jobs_waiting} waiting` : "" })));
+};
+
+LOAD.inbox = async () => {
+  let items = []; try { items = (await api("/api/inbox")).items || []; } catch (e) {}
+  const mine = allProjects.length ? allProjects : ["General"];
+  $("inboxOut").replaceChildren(h("div", { style: "display:flex;flex-direction:column;gap:12px" }, items.length ? items.map((it) => {
+    const sel = h("select", { className: "field grow" }, mine.map((n) => new Option(n, n))); sel.value = mine.includes(it.suggested) ? it.suggested : (mine.includes(project()) ? project() : mine[0]);
+    return h("div", { className: "card" }, h("h3", { textContent: `${{ photo: "Photo", email: "Email", voice: "Voice note", link: "Link" }[it.kind] || "Note"}: ${it.title || "Untitled"}` }),
+      h("div", { className: "muted pre", textContent: (it.text || (it.kind === "photo" ? "Photo saved. Add it to a project." : "")).slice(0, 320) }),
+      h("div", { className: "row" }, sel, btn("File it", "main", async () => { await api(`/api/inbox/${it.id}/file`, { project: sel.value }); toast(`Filed in ${sel.value}`, "good"); LOAD.inbox(); refresh(); }),
+        btn("Drop", "", async () => { await api(`/api/inbox/${it.id}/drop`, {}); LOAD.inbox(); refresh(); })));
+  }) : empty("Nothing waiting. Snap a photo or record a voice note.")));
+};
+$("photo").onchange = async () => { const f = $("photo").files[0]; if (!f) return; try { await api("/api/inbox/photo", f, true); toast("Photo added", "good"); LOAD.inbox(); refresh(); } catch (e) { fail(e); } $("photo").value = ""; };
+$("inboxAdd").onclick = () => busy($("inboxAdd"), async () => { const text = $("inboxText").value.trim(); if (!text) return; await api("/api/inbox/text", { text, kind: "text" }); $("inboxText").value = ""; LOAD.inbox(); refresh(); });
+$("inboxCheck").onclick = () => busy($("inboxCheck"), async () => { const r = await api("/api/inbox/gmail", {}); toast(`${r.added} new`, "good"); LOAD.inbox(); refresh(); });
+
+const PRESETS = { Audit: "Audit this for factual errors, weak methodology and unsupported claims. List each problem with a fix:", "Fact-check": "Fact-check every claim below. Mark each as supported, unsupported or wrong, with a source:",
+  Simplify: "Rewrite this so a high school student can follow it, keeping every key point:", Continue: "Here is another model's answer. Build on it and fill any gaps:" };
+const chosenTabs = new Set(), chosenMembers = new Set(); let team = [];
+LOAD.relay = async () => {
+  const keep = $("from").value; $("from").replaceChildren(...(tabs.length ? tabs.map((t) => new Option(short(t), t)) : [new Option("No chats open on your PC", "")])); if (tabs.includes(keep)) $("from").value = keep;
+  try { team = (await api(`/api/team?project=${encodeURIComponent(project())}`)).members || []; } catch (e) { team = []; }
+  const chip = (text, set, key) => { const b = h("button", { className: "btn", textContent: text }); b.setAttribute("aria-pressed", String(set.has(key)));
+    b.onclick = () => { set.has(key) ? set.delete(key) : set.add(key); b.setAttribute("aria-pressed", String(set.has(key))); }; return b; };
+  for (const t of [...chosenTabs]) if (!tabs.includes(t)) chosenTabs.delete(t);
+  $("toChips").replaceChildren(...tabs.map((t) => chip(short(t), chosenTabs, t)), ...team.filter((m) => m.kind !== "person").map((m) => chip(`Team: ${m.name}${m.role ? " · " + m.role : ""}`, chosenMembers, m.id)));
+  if (!tabs.length && !team.length) $("toChips").replaceChildren(h("span", { className: "muted", textContent: "Open your chat tabs on the PC and they'll show up here." }));
+  $("presets").replaceChildren(...Object.entries(PRESETS).map(([n, text]) => { const b = h("button", { className: "btn", textContent: n }); b.onclick = () => ($("prefix").value = text); return b; }));
+  paintReplies();
+};
+function paintReplies() {
+  $("replies").replaceChildren(...(watches.length ? [h("span", { className: "lab", textContent: "Replies" })] : []), ...watches.slice().reverse().map((w) => h("div", { className: "card", style: "margin-top:10px" },
+    h("h3", { textContent: `${short(w.target)} · ${{ waiting: "writing…", done: "finished, saved", timeout: "gave up waiting", error: "problem" }[w.status] || w.status}` }),
+    w.error ? h("div", { className: "muted", textContent: plain(w.error) }) : null, w.reply ? h("div", { className: "pre", textContent: w.reply.slice(0, 700) + (w.reply.length > 700 ? "…" : "") }) : null,
+    btn("Dismiss", "sm", async () => { await api(`/api/watches/${w.id}/dismiss`, {}); refresh(); }))));
+}
+$("relayGo").onclick = () => busy($("relayGo"), async () => {
+  const from = $("from").value, to = [...chosenTabs], members = [...chosenMembers];
+  if (!from) return toast("Open a chat tab on your PC first", "bad");
+  if (!to.length && !members.length) return toast("Pick where to send it", "bad");
+  if (to.includes(from)) return toast("It can't go back to the chat it came from", "bad");
+  await api("/api/relay", { from, to, members, prefix: $("prefix").value.trim(), project: project() }); sheetKey = ""; refresh();
+});
+
+LOAD.team = async () => {
+  const box = $("v-team"), p = encodeURIComponent(project()); let members = [], books = [], runs = [];
+  try { members = (await api(`/api/team?project=${p}`)).members || []; books = (await api(`/api/playbooks?project=${p}`)).playbooks || []; runs = (await api(`/api/runs?project=${p}`)).runs || []; } catch (e) {}
+  box.replaceChildren(
+    ...runs.map((r) => h("div", { className: "card flag" }, h("h3", { textContent: `${r.playbook}: step ${r.step + 1} of ${r.total} is next` }), h("div", { className: "muted", textContent: r.next || "" }),
+      h("div", { className: "row" }, btn("Prepare next step", "main grow", async () => { await api(`/api/runs/${r.id}/next`, {}); sheetKey = ""; refresh(); LOAD.team(); }), btn("Stop", "", async () => { await api(`/api/runs/${r.id}/stop`, {}); LOAD.team(); })))),
+    h("span", { className: "lab", textContent: `Team for ${project()}` }),
+    members.length ? h("div", { className: "grid2" }, members.map((m) => h("div", { className: "card" }, h("h3", { textContent: m.name }),
+      h("div", { className: "muted", textContent: `${m.kind === "tab" ? short(m.target) : m.kind === "agent" ? "Organizer (on this Pi)" : "Person"}${m.role ? " · " + m.role : ""}` }), h("div", { textContent: m.orders || "No standing orders" }),
+      h("div", { className: "row" }, btn("Edit", "sm", async () => { editing = m; LOAD.team(); }), btn("Remove", "sm", async () => { if (confirm(`Remove ${m.name}?`)) { await api(`/api/team/${m.id}/delete`, {}); LOAD.team(); } }))))) : empty("No team yet. Add the first member below."),
+    memberForm(),
+    h("span", { className: "lab", textContent: "Playbooks" }),
+    books.length ? books.map((pb) => { const q = h("input", { className: "field grow", placeholder: "Your question to start with" });
+      return h("div", { className: "card" }, h("h3", { textContent: pb.name }), h("div", { className: "muted pre", textContent: pb.labels.map((l, i) => `${i + 1}. ${l}`).join("\n") }),
+        h("div", { className: "row" }, q, btn("Run step 1", "main", async () => { if (!q.value.trim()) return toast("Type the question first", "bad"); await api("/api/runs", { playbook: pb.id, question: q.value.trim() }); sheetKey = ""; refresh(); LOAD.team(); }),
+          btn("Delete", "", async () => { if (confirm(`Delete ${pb.name}?`)) { await api(`/api/playbooks/${pb.id}/delete`, {}); LOAD.team(); } }))); }) : empty("No playbooks yet. Build one below."),
+    members.some((m) => m.kind !== "person") ? playbookForm(members.filter((m) => m.kind !== "person")) : null);
+};
+/* Add or edit a member: who it is, its role, and its standing orders. */
+let editing = null, draftSteps = [];
+const ROLE_PRESETS = {
+  Researcher: "Research this thoroughly. Prefer primary sources, cite everything, and say how sure you are.",
+  Auditor: "Audit this for factual errors, weak methods and unsupported claims. List each problem with a fix.",
+  "Fact-checker": "Check every claim. Mark each supported, unsupported or wrong, with a source.",
+  Explainer: "Explain this so a high school student can follow it, keeping every key point.",
+  Organizer: "Sort this into key findings, open questions and next steps. Keep it short.",
+};
+function memberForm() {
+  const m = editing || {};
+  const name = h("input", { className: "field grow", placeholder: "Name, e.g. Gemini researcher", value: m.name || "" });
+  const kind = h("select", { className: "field", style: "width:auto" }, new Option("A chat tab", "tab"), new Option("The Organizer (AI on this Pi)", "agent"), new Option("A person", "person")); kind.value = m.kind || "tab";
+  const target = h("select", { className: "field grow" }, tabs.length ? tabs.map((t) => new Option(short(t), t)) : [new Option("No chats connected yet", "")]); if (m.kind === "tab" && tabs.includes(m.target)) target.value = m.target;
+  const role = h("input", { className: "field grow", placeholder: "Role, e.g. auditor", value: m.role || "" });
+  const orders = h("textarea", { className: "field", placeholder: "Standing orders: what it should always do", value: m.orders || "" });
+  const sync = () => { target.hidden = kind.value !== "tab"; }; kind.onchange = sync; sync();
+  return h("div", { className: "card" }, h("h3", { textContent: editing ? `Edit ${m.name}` : "Add a member" }),
+    h("div", { className: "chips" }, Object.entries(ROLE_PRESETS).map(([r, text]) => { const b = h("button", { className: "btn", textContent: r }); b.onclick = () => { role.value = r.toLowerCase(); orders.value = text; if (r === "Organizer") { kind.value = "agent"; sync(); } }; return b; })),
+    h("div", { className: "row" }, name, kind), h("div", { className: "row" }, target, role), orders,
+    h("div", { className: "row" }, btn(editing ? "Save changes" : "Add to the team", "main grow", async () => {
+      await api("/api/team", { id: m.id, project: project(), name: name.value, kind: kind.value, target: target.value, role: role.value, orders: orders.value });
+      editing = null; toast("Saved", "good"); LOAD.team(); }), editing ? btn("Cancel", "", async () => { editing = null; LOAD.team(); }) : null));
+}
+/* Build a playbook: a chain of steps, each done by one or more members. */
+function playbookForm(members) {
+  const pick = new Set(), name = h("input", { className: "field", placeholder: "Playbook name, e.g. Research, then audit" }), instr = h("input", { className: "field grow", placeholder: "Extra instruction for this step (optional)" });
+  const who = (ids) => ids.map((id) => (members.find((m) => m.id === id) || {}).name || "?").join(" + ");
+  const list = h("div", { className: "muted pre", textContent: draftSteps.map((st, i) => `${i + 1}. ${who(st.members)}${st.instruction ? ": " + st.instruction : ""}`).join("\n") });
+  return h("div", { className: "card" }, h("h3", { textContent: "New playbook" }), name, h("span", { className: "lab", textContent: `Step ${draftSteps.length + 1}: who does it` }),
+    h("div", { className: "chips" }, members.map((m) => { const b = h("button", { className: "btn", textContent: m.name }); b.setAttribute("aria-pressed", "false");
+      b.onclick = () => { pick.has(m.id) ? pick.delete(m.id) : pick.add(m.id); b.setAttribute("aria-pressed", String(pick.has(m.id))); }; return b; })),
+    h("div", { className: "row" }, instr, btn("Add this step", "", async () => { if (!pick.size) return toast("Tap who does this step first", "bad"); draftSteps.push({ members: [...pick], instruction: instr.value.trim() }); LOAD.team(); })),
+    draftSteps.length ? list : null,
+    draftSteps.length ? h("div", { className: "row" }, btn("Save playbook", "main grow", async () => { await api("/api/playbooks", { project: project(), name: name.value, steps: draftSteps }); draftSteps = []; toast("Playbook saved", "good"); LOAD.team(); }),
+      btn("Start over", "", async () => { draftSteps = []; LOAD.team(); })) : null);
+}
+
+async function sendCoco(text) {
+  text = String(text || "").trim(); if (!text) return;
+  const reply = h("div", { className: "card them", textContent: "Coco is thinking. This can take up to a minute…" });
+  $("chat").append(h("div", { className: "card me", textContent: text }), reply); $("cocoText").value = ""; $("body").scrollTop = 1e6;
+  await busy($("cocoGo"), async () => { try { const r = (await api("/api/coco", { text })).reply; reply.textContent = r; speak(r); } catch (e) { reply.textContent = e.message; } $("body").scrollTop = 1e6; });
+}
+LOAD.coco = () => { if (!$("chat").children.length) $("chat").replaceChildren(empty("Say hi to Coco, your office chief of staff.")); };
+$("cocoGo").onclick = () => { if ($("chat").querySelector(".empty")) $("chat").replaceChildren(); sendCoco($("cocoText").value); };
+$("cocoText").onkeydown = (e) => { if (e.key === "Enter") $("cocoGo").click(); };
+$("officeOpen").onclick = () => status.office_url ? window.open(status.office_url, "_blank") : toast("Can't find the office. Check your PC is on.", "bad");
+
+LOAD.pc = async () => {
+  const box = $("v-pc"); let tasks = [], runs = [], err = "";
+  try { tasks = (await api("/api/pc/tasks")).tasks || []; runs = (await api("/api/pc/runs")).runs || []; } catch (e) { err = e.message; }
+  box.replaceChildren(err ? h("div", { className: "card flag" }, h("div", { textContent: err }), btn("Wake the PC", "main", async () => toast((await api("/api/pc/wake", {})).message, "good"))) : null,
+    h("div", { className: "grid2" }, tasks.map((t) => { const ins = {}; return h("div", { className: "card" }, h("h3", { textContent: t.name + (t.confirm ? " (asks first)" : "") }), h("div", { className: "muted", textContent: t.description }),
+      t.inputs.map((i) => (ins[i.name] = h("input", { className: "field", placeholder: i.label || i.name }))),
+      btn("Run", "main", async () => { if (t.confirm && !confirm(`Run "${t.name}" on your PC?`)) return; await api(`/api/pc/tasks/${t.id}/run`, { inputs: Object.fromEntries(Object.entries(ins).map(([k, e]) => [k, e.value])) }); toast(`${t.name} is running`, "good"); setTimeout(LOAD.pc, 2500); })); })),
+    runs.length ? h("span", { className: "lab", textContent: "Results" }) : null,
+    ...runs.slice(0, 5).map((r) => { const img = r.file ? h("img", { className: "shot", alt: "PC screenshot" }) : null;
+      if (img) fetch(`/api/pc/runs/${r.id}/screenshot`, { headers: authHeaders() }).then((x) => x.ok ? x.blob() : null).then((b) => { if (b) img.src = URL.createObjectURL(b); });
+      return h("div", { className: "card" }, h("h3", { textContent: `${r.name} · ${{ running: "running…", done: "done", failed: "failed" }[r.status] || ""}` }), r.output ? h("div", { className: "pre muted", textContent: r.output.slice(-900) }) : null, img,
+        r.status !== "running" ? btn("Save to inbox", "sm", async () => { await api(`/api/pc/runs/${r.id}/inbox`, {}); toast("Saved to the inbox", "good"); refresh(); }) : null); }));
+  if (runs.some((r) => r.status === "running") && app === "pc") setTimeout(() => app === "pc" && LOAD.pc(), 2500);
+};
+
+/* ---------- Study: guides, flashcards, quizzes and answers from this project's sources ---------- */
+let studyOpen = null;
+const JOB_WORDS = { guide: "study guide", cards: "flashcards", quiz: "quiz", map: "mind map", answer: "answer" };
+LOAD.study = async () => {
+  const box = $("v-study");
+  if (studyOpen) return paintStudyItem(box);
+  let d; try { d = await api(`/api/study?project=${encodeURIComponent(project())}`); } catch (e) { return box.replaceChildren(empty(e.message)); }
+  const engine = h("select", { className: "field grow" }, d.engines.map((e) => new Option(e.label, e.id)));
+  const saved = store.get("studyEngine", ""); engine.value = d.engines.some((e) => e.id === saved) ? saved : d.engines[0].id;
+  engine.onchange = () => store.set("studyEngine", engine.value);
+  const topic = h("input", { className: "field", placeholder: "Topic to focus on, or your question (optional except for Ask)", autocomplete: "off" });
+  const make = (kind) => async () => {
+    const r = await api("/api/study/make", { project: project(), kind, engine: engine.value, topic: topic.value });
+    toast(r.status === "confirm" ? "Check it, then tap Send" : `Making your ${JOB_WORDS[kind]}…`, "good"); sheetKey = ""; refresh(); LOAD.study();
+  };
+  const src = h("textarea", { className: "field", placeholder: "Paste notes, a chapter, an article, or a link to a page" });
+  box.replaceChildren(
+    h("div", { className: "card" }, h("span", { className: "lab", textContent: "Who does the thinking" }), h("div", { className: "row" }, engine),
+      d.engines.length === 1 ? h("div", { className: "muted", textContent: "Only the small model on this Pi is available right now. Turn the PC on to use Claude, ChatGPT or Gemini with your own subscription." }) : null,
+      topic, h("div", { className: "row" }, btn("Study guide", "main grow", make("guide")), btn("Flashcards", "grow", make("cards")), btn("Quiz", "grow", make("quiz")), btn("Mind map", "grow", make("map")), btn("Ask", "grow", make("answer")))),
+    ...d.jobs.map((j) => h("div", { className: "card" + (j.status === "failed" ? " flag" : "") },
+      h("h3", { textContent: { working: `${j.engine} is making your ${JOB_WORDS[j.kind]}…`, confirm: `Your ${JOB_WORDS[j.kind]} is waiting for you to tap Send`, waiting: `${j.engine} is writing your ${JOB_WORDS[j.kind]}…`, failed: `The ${JOB_WORDS[j.kind]} didn't work` }[j.status] || j.status }),
+      j.error ? h("div", { className: "muted", textContent: j.error }) : null,
+      j.status === "failed" || j.status === "working" ? btn(j.status === "failed" ? "Dismiss" : "Stop", "sm", async () => { await api(`/api/study/job/${j.id}/dismiss`, {}); LOAD.study(); }) : null)),
+    d.items.length ? h("span", { className: "lab", textContent: "Your study material" }) : null,
+    d.items.length ? h("div", { className: "grid2" }, d.items.map((it) => h("div", { className: "card" }, h("h3", { textContent: it.title }),
+      h("div", { className: "muted", textContent: [it.size, `by ${it.made_by}`, when(it.created)].filter(Boolean).join(" · ") }),
+      h("div", { className: "row" }, btn("Open", "main grow", async () => { studyOpen = { item: await api(`/api/study/item/${it.id}`), i: 0, flipped: false, score: 0, picked: null, order: null }; LOAD.study(); }),
+        btn("Delete", "", async () => { if (confirm(`Delete ${it.title}?`)) { await api(`/api/study/item/${it.id}/delete`, {}); LOAD.study(); } }))))) : null,
+    h("div", { className: "card" }, h("span", { className: "lab", textContent: `Sources in ${project()}` }),
+      h("div", { textContent: d.sources.count ? `${d.sources.count} sources (about ${Math.max(1, Math.round(d.sources.chars / 1800))} pages). Notes, photos and anything you file here count too.` : "No sources yet. Add your first one below, or file something from the inbox." }),
+      src, h("div", { className: "row" }, h("label", { className: "btn grow" }, "Add a file (PDF, Word, PowerPoint, text)", (() => {
+        const f = h("input", { type: "file", accept: ".pdf,.docx,.pptx,.txt,.md", hidden: true });
+        f.onchange = async () => { const file = f.files[0]; if (!file) return; toast("Reading the file…");
+          try { const r = await api(`/api/study/file?project=${encodeURIComponent(project())}&name=${encodeURIComponent(file.name)}`, file, true); toast(`Added ${file.name} (about ${r.pages} pages)`, "good"); LOAD.study(); } catch (e) { fail(e); } };
+        return f; })())),
+      btn("Add as a source", "", async () => { if (!src.value.trim()) return toast("Paste something first", "bad"); await api("/api/study/source", { project: project(), text: src.value }); toast("Source added", "good"); LOAD.study(); })));
+  if (d.jobs.some((j) => j.status === "working" || j.status === "waiting")) setTimeout(() => app === "study" && !studyOpen && LOAD.study(), 4000);
+};
+function paintStudyItem(box) {
+  const st = studyOpen, it = st.item, back = btn("Back to Study", "", async () => { studyOpen = null; LOAD.study(); });
+  if (it.kind === "guide" || it.kind === "answer") {
+    return box.replaceChildren(h("div", { className: "row" }, back, btn("Read it aloud", "", async () => status.bluetooth ? api("/api/speak", { text: it.content }) : toast("Connect a Bluetooth speaker first", "bad"))),
+      h("div", { className: "card" }, h("h3", { textContent: it.title }), h("div", { className: "pre", textContent: it.content })));
+  }
+  if (it.kind === "map") {
+    const branch = (n, depth) => h("div", { className: "mm d" + depth }, h("div", { className: "mm-t", textContent: n.title }), (n.children || []).map((k) => branch(k, depth + 1)));
+    return box.replaceChildren(h("div", { className: "row" }, back), h("div", { className: "card" }, branch(it.content, 0)));
+  }
+  const list = it.content;
+  if (!st.order) st.order = list.map((_, i) => i);
+  if (st.i >= st.order.length) {
+    return box.replaceChildren(h("div", { className: "card flash" }, h("h3", { textContent: it.kind === "quiz" ? `You got ${st.score} of ${list.length}` : `Done. ${list.length} cards` }),
+      h("div", { className: "row" }, btn("Go again", "main", async () => { Object.assign(st, { i: 0, flipped: false, score: 0, picked: null, order: null }); LOAD.study(); }), back)));
+  }
+  const cur = list[st.order[st.i]], progress = h("span", { className: "muted", style: "align-self:center", textContent: `${st.i + 1} of ${st.order.length}` });
+  if (it.kind === "cards") {
+    const card = h("div", { className: "card flash" }, h("span", { className: "lab", textContent: st.flipped ? "Answer" : "Question (tap to flip)" }), h("div", { textContent: st.flipped ? cur.a : cur.q }),
+      st.flipped && cur.src ? h("span", { className: "muted", textContent: `from ${cur.src}` }) : null);
+    card.onclick = () => { st.flipped = !st.flipped; LOAD.study(); };
+    return box.replaceChildren(h("div", { className: "row" }, back, progress), card,
+      h("div", { className: "row" }, btn("Again later", "grow", async () => { st.order.push(st.order[st.i]); st.i++; st.flipped = false; LOAD.study(); }),
+        btn("Got it", "main grow", async () => { st.i++; st.flipped = false; LOAD.study(); })));
+  }
+  box.replaceChildren(h("div", { className: "row" }, back, progress), h("div", { className: "card" }, h("h3", { style: "font-size:20px", textContent: cur.q })),
+    ...cur.choices.map((ch, n) => { const b = h("button", { className: "btn choice" + (st.picked === null ? "" : n === cur.answer ? " right" : n === st.picked ? " wrong" : ""), textContent: ch });
+      b.onclick = () => { if (st.picked !== null) return; st.picked = n; if (n === cur.answer) st.score++; LOAD.study(); }; return b; }),
+    st.picked !== null ? h("div", { className: "card" }, h("b", { textContent: st.picked === cur.answer ? "Right." : `Not quite. It's: ${cur.choices[cur.answer]}` }), cur.why ? h("div", { className: "muted", textContent: cur.why }) : null,
+      btn("Next", "main", async () => { st.i++; st.picked = null; LOAD.study(); })) : null);
+}
+
+/* ---------- Idea Lab: the idea board as a mini game (hatch, breed, mutate, win medals) ---------- */
+let lab = { data: null, pick: null, breeding: null, brief: null, timer: null };
+const labProject = () => $("labBoard").value || "General";
+const MEDAL = { gold: "Gold", silver: "Silver", bronze: "Bronze" };
+async function openLab() {
+  world = "game"; document.body.dataset.world = "game"; store.set("world", "game");
+  try { const r = await api("/api/projects"); allProjects = r.projects || []; kinds = r.kinds || {}; } catch (e) {}
+  const want = store.get("labBoard", "");
+  $("labBoard").replaceChildren(...(allProjects.length ? allProjects : ["General"]).map((n) => new Option(n, n)));
+  if ([...$("labBoard").options].some((o) => o.value === want)) $("labBoard").value = want;
+  lab.pick = lab.breeding = lab.brief = null; loadLab();
+}
+$("labOpen").onclick = openLab;
+$("labHome").onclick = () => { clearTimeout(lab.timer); world = "home"; document.body.dataset.world = "home"; store.set("world", "home"); };
+$("labBoard").onchange = () => { store.set("labBoard", labProject()); lab.pick = lab.breeding = lab.brief = null; loadLab(); };
+$("labBrain").onchange = () => store.set("ideaEngine", $("labBrain").value);
+async function labStep(path, body, word) {
+  try { await api(path, { ...body, engine: $("labBrain").value }); toast(word, "good"); } catch (e) { fail(e); }
+  loadLab();
+}
+function generation(i, byId, seen = new Set()) {
+  if (seen.has(i.id)) return 1; seen.add(i.id);
+  return 1 + Math.max(0, ...i.parents.map((x) => byId[x] ? generation(byId[x], byId, seen) : 0));
+}
+async function loadLab() {
+  clearTimeout(lab.timer);
+  if (world !== "game") return;
+  let d; try { d = await api(`/api/ideas?project=${encodeURIComponent(labProject())}`); } catch (e) { $("labField").replaceChildren(empty(e.message)); return; }
+  lab.data = d;
+  const keep = $("labBrain").value || store.get("ideaEngine", "");
+  $("labBrain").replaceChildren(...d.engines.map((e) => new Option(e.label, e.id)));
+  $("labBrain").value = d.engines.some((e) => e.id === keep) ? keep : d.engines[0].id;
+  const byId = Object.fromEntries(d.ideas.map((i) => [i.id, i]));
+  const count = (m) => d.ideas.filter((i) => i.medal === m).length;
+  $("labStats").replaceChildren(...[["gold", count("gold")], ["silver", count("silver")], ["bronze", count("bronze")]].map(([m, n]) => h("span", { className: "medal " + m, textContent: `${MEDAL[m]} ${n}` })),
+    h("span", { className: "medal none", textContent: `Gen ${Math.max(0, ...d.ideas.map((i) => generation(i, byId)))}` }),
+    h("span", { className: "medal none", textContent: `Best ${Math.max(0, ...d.ideas.map((i) => i.score))}/15` }));
+
+  // top strip: set the goal, or hatch / evolve
+  const goal = h("input", { className: "field grow", placeholder: "What is this lab trying to crack? e.g. a science fair project I can finish in 3 months", value: d.goal });
+  const hatch = h("input", { className: "field grow", placeholder: "Hatch an idea of your own", autocomplete: "off" });
+  const doHatch = async () => { if (!hatch.value.trim()) return toast("Type an idea first", "bad"); await labStep("/api/ideas/seed", { project: labProject(), text: hatch.value }, "It's hatching…"); };
+  hatch.onkeydown = (e) => { if (e.key === "Enter") doHatch(); };
+  $("labTop").replaceChildren(d.goal
+    ? h("div", { className: "row" }, h("button", { className: "lab-goal", textContent: "Goal: " + d.goal, onclick: () => { d.goal = ""; $("labTop").replaceChildren(h("div", { className: "row" }, goal, btn("Save goal", "main", saveGoal))); goal.focus(); } }),
+        hatch, btn("Hatch", "main", doHatch), btn("Evolve", "", async () => labStep("/api/ideas/evolve", { project: labProject() }, "Two strong ones are breeding…")))
+    : h("div", { className: "row" }, goal, btn("Start the lab", "main", saveGoal)));
+  async function saveGoal() { try { await api("/api/ideas/goal", { project: labProject(), goal: goal.value }); toast("Goal set. Hatch your first idea.", "good"); } catch (e) { fail(e); } loadLab(); }
+
+  // the card for the creature you tapped
+  const i = byId[lab.pick], card = $("labCard");
+  if (d.problem) card.replaceChildren(h("div", { className: "card flag" }, h("h3", { textContent: "That didn't work" }), h("div", { className: "muted", textContent: d.problem }),
+    btn("OK", "sm", async () => { await api(`/api/ideas/problem/${d.problem_id}/dismiss`, {}); loadLab(); })));
+  else if (lab.brief) card.replaceChildren(h("div", { className: "card" }, h("div", { className: "row" }, h("h3", { className: "grow", textContent: lab.brief.title }), btn("Close", "sm", async () => { lab.brief = null; loadLab(); })), h("div", { className: "pre", textContent: lab.brief.brief })));
+  else if (!i) card.replaceChildren(d.ideas.length ? h("div", { className: "muted", style: "text-align:center", textContent: lab.breeding ? "" : "Tap a creature to see its idea. Bigger means a better score." }) : null);
+  else card.replaceChildren(h("div", { className: "card" + (i.medal === "gold" ? " idea gold" : "") },
+    h("div", { className: "row", style: "align-items:center" }, h("span", { className: "medal " + (i.medal || "none"), textContent: `${MEDAL[i.medal] ? MEDAL[i.medal] + " · " : ""}${i.score}/15` }), h("h3", { className: "grow", textContent: i.title })),
+    h("div", { textContent: i.text }),
+    i.score ? h("div", { className: "muted", textContent: `Original ${i.originality} · Doable ${i.feasibility} · Impact ${i.impact}. ${i.reason}` }) : null,
+    h("div", { className: "muted", textContent: i.kind === "cross" ? `Bred from ${i.parents.map((x) => (byId[x] || {}).title || "a released one").join(" × ")}` : i.kind === "branch" ? `Mutated from ${(byId[i.parents[0]] || {}).title || "a released one"}` : "You hatched this one" }),
+    lab.breeding === i.id ? h("div", { className: "row" }, h("b", { className: "grow", style: "align-self:center", textContent: "Now tap the creature to breed it with." }), btn("Never mind", "sm", async () => { lab.breeding = null; loadLab(); }))
+      : h("div", { className: "row" }, btn("Breed", "sm main", async () => { if (d.ideas.length < 2) return toast("Hatch another idea first", "bad"); lab.breeding = i.id; loadLab(); }),
+        btn("Mutate", "sm", async () => labStep(`/api/ideas/${i.id}/branch`, {}, "Three new takes are hatching…")),
+        i.has_brief ? btn("Open brief", "sm", async () => { lab.brief = await api(`/api/ideas/${i.id}/brief`); loadLab(); }) : btn("Make a brief", "sm", async () => labStep(`/api/ideas/${i.id}/brief`, {}, "Writing the brief…")),
+        btn("Release", "sm", async () => { if (confirm(`Release “${i.title}”? It leaves the lab for good.`)) { await api(`/api/ideas/${i.id}/delete`, {}); lab.pick = null; loadLab(); } }))));
+  // the field: one creature per idea, bigger with a better score
+  const field = $("labField"), n = d.ideas.length + d.working, W = field.clientWidth || 1200, H = (field.clientHeight || 380) - 28;   // keep a margin so the bobbing never clips
+  const cols = Math.max(1, Math.ceil(Math.sqrt(n * (W / H) / 1.15))), rows = Math.max(1, Math.ceil(n / cols)), cw = W / cols, ch = H / rows;
+  const kin = lab.pick && byId[lab.pick] ? new Set([...byId[lab.pick].parents, ...d.ideas.filter((i) => i.parents.includes(lab.pick)).map((i) => i.id)]) : new Set();
+  const mons = d.ideas.map((i, k) => {
+    const r = rng(hash("idea" + i.id)), size = Math.round(Math.max(30, Math.min(ch - 70, cw * 0.7, 54 + i.score * 5)));   // leave room for the name and score under it
+    const m = h("button", { className: `mon ${i.medal || ""}${lab.pick === i.id ? " picked" : ""}${kin.has(i.id) ? " kin" : ""}${lab.breeding && lab.breeding !== i.id ? " target" : ""}` },
+      h("span", { className: "mon-body", innerHTML: critter(hash("idea" + i.id), size).svg }), h("span", { className: "mon-name", textContent: i.title }),
+      h("span", { className: "medal " + (i.medal || "none"), textContent: i.score ? `${i.score}/15` : "?" }));
+    m.style.left = `${(k % cols) * cw + cw / 2 + (r() - 0.5) * cw * 0.22}px`; m.style.top = `${14 + Math.floor(k / cols) * ch + ch / 2 + (r() - 0.5) * ch * 0.06}px`;
+    m.style.animationDelay = `${-r() * 3}s`;
+    m.onclick = async () => {
+      if (lab.breeding && lab.breeding !== i.id) { const a = lab.breeding; lab.breeding = null; lab.pick = null; return labStep("/api/ideas/cross", { a, b: i.id }, "They're breeding…"); }
+      lab.pick = lab.pick === i.id ? null : i.id; lab.breeding = null; lab.brief = null; loadLab();
+    };
+    return m;
+  });
+  for (let k = 0; k < d.working; k++) { const e = h("div", { className: "mon egg" }, h("span", { className: "egg-shell" }), h("span", { className: "mon-name", textContent: "hatching…" }));
+    const pos = d.ideas.length + k; e.style.left = `${(pos % cols) * cw + cw / 2}px`; e.style.top = `${14 + Math.floor(pos / cols) * ch + ch / 2}px`; mons.push(e); }
+  field.replaceChildren(...(mons.length ? mons : [empty(d.goal ? "The lab is empty. Hatch your first idea above." : "Set a goal to open the lab.")]));
+
+  if (d.working) lab.timer = setTimeout(loadLab, 4000);
+}
+
+/* ---------- hold to talk ---------- */
+let rec = null;
+function micEnd(s) { if (s.stream) s.stream.getTracks().forEach((t) => t.stop()); s.btn.classList.remove("rec"); if (rec === s) rec = null; }
+async function micDown(b) {
+  if (rec || b.disabled) return;
+  const s = rec = { btn: b, chunks: [], released: false }; b.classList.add("rec");
+  try { s.stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { micEnd(s); return toast("Can't hear you. Check the microphone is plugged in.", "bad"); }
+  if (s.released) { micEnd(s); return toast("Keep holding the button while you talk"); }
+  s.mr = new MediaRecorder(s.stream); s.t0 = performance.now();
+  s.mr.ondataavailable = (e) => s.chunks.push(e.data);
+  s.mr.onstop = async () => {
+    const long = performance.now() - s.t0 >= 500, blob = new Blob(s.chunks, { type: s.mr.mimeType || "audio/webm" }); micEnd(s);
+    if (!long) return toast("Keep holding the button while you talk");
+    toast("Writing down what you said…");
+    try {
+      const text = ((await api("/api/transcribe", blob, true)).text || "").trim();
+      if (!text) return toast("I didn't hear any words. Try again.", "bad");
+      const target = b.dataset.mic;
+      if (target === "command") runCommand(text);
+      else if (target === "inboxVoice") { await api("/api/inbox/text", { text, kind: "voice" }); toast("Voice note added", "good"); LOAD.inbox(); refresh(); }
+      else { const f = $(target); f.value = (f.value ? f.value.trim() + " " : "") + text; toast("Got it", "good"); }
+    } catch (e) { fail(e); }
+  };
+  s.mr.start();
+}
+function micUp(b) { if (!rec || rec.btn !== b) return; rec.released = true; if (rec.mr && rec.mr.state === "recording") rec.mr.stop(); }
+for (const b of document.querySelectorAll("[data-mic]")) {
+  b.addEventListener("pointerdown", (e) => { e.preventDefault(); micDown(b); });
+  for (const ev of ["pointerup", "pointerleave", "pointercancel"]) b.addEventListener(ev, () => micUp(b));
+  b.addEventListener("contextmenu", (e) => e.preventDefault());
+}
+
+/* ---------- start ---------- */
+const hr = new Date().getHours();
+$("greet").textContent = (hr < 12 ? "Good morning." : hr < 18 ? "Good afternoon." : "Good evening.") + " Where do you want to work?";
+refresh(); setInterval(refresh, 5000);
+$("labPeek").innerHTML = [11, 23, 37].map((n) => critter(hash("peek" + n), 44).svg).join("");
+const startWorld = store.get("world", "home"); if (WORLDS[startWorld]) enter(startWorld); else if (startWorld === "game") openLab();
+</script>
+</body>
+</html>

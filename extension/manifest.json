@@ -1,0 +1,10 @@
+{
+  "manifest_version": 3,
+  "name": "Research Hub Relay",
+  "version": "0.3.1",
+  "description": "Connects this Chrome profile to your local Research Hub so chat replies can be relayed between tabs and profiles.",
+  "permissions": ["storage", "tabs", "scripting", "alarms"],
+  "host_permissions": ["<all_urls>"],
+  "background": { "service_worker": "background.js" },
+  "action": { "default_title": "Research Hub Relay", "default_popup": "popup.html" }
+}

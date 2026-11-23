@@ -1,0 +1,1135 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Pi Hub — Office Realm</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600;700;800&family=Orbitron:wght@500;700;900&display=swap" rel="stylesheet">
+<style>
+:root{
+  --bg:#05070D; --t1:#F8FAFC; --t2:#E2E8F0; --mut:#94A3B8; --dim:#64748B; --line:#1E293B; --line2:#334155;
+  --s1:#0B1220; --s2:#141E33;
+  --amber:#F59E0B; --amber-soft:rgba(245,158,11,.16); --green:#10B981; --red:#F97316;
+  --ease:cubic-bezier(.2,.8,.2,1); --ease-io:cubic-bezier(.7,0,.2,1);
+  --font:"JetBrains Mono", ui-monospace, Consolas, monospace;
+  --sans:"Inter", "Segoe UI", system-ui, sans-serif;
+  --display:"Orbitron", ui-monospace, Consolas, monospace;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{height:100%;background:var(--bg);overflow:hidden}
+body{font-family:var(--font);color:var(--t2);-webkit-font-smoothing:antialiased;font-synthesis:none}
+button,input,textarea{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+:focus{outline:none}
+:focus-visible{outline:2px solid var(--amber);outline-offset:2px;border-radius:6px}
+[hidden]{display:none!important}
+
+/* ---------- stage ---------- */
+#stage{position:absolute;left:50%;top:50%;width:1280px;height:720px;transform-origin:50% 50%;
+  background:radial-gradient(ellipse 80% 60% at 50% 0%,#0B1222 0%,#05070D 70%) #05070D;overflow:hidden;
+  transform:translate(-50%,-50%)}
+#deck{position:absolute;inset:0;display:flex;flex-direction:column}
+
+/* ---------- top bar (v5 chrome) ---------- */
+.topbar{height:58px;flex-shrink:0;display:flex;align-items:center;gap:14px;padding:0 16px;margin:10px 24px 0;
+  background:linear-gradient(110deg,#102337cc,#0c1426 52%,#181c34);border:1px solid #2b415c;border-radius:4px 18px 4px 18px;
+  box-shadow:0 12px 30px -14px #000c,inset 0 1px #a7e9ff0d,0 22px 36px -30px rgba(245,158,11,.4)}
+.bmark{width:34px;height:34px;flex-shrink:0;display:grid;grid-template-columns:1fr 1fr;gap:3px;padding:8px;background:#132a3d;border:1px solid #3a5d77;
+  clip-path:polygon(22% 0,100% 0,100% 78%,78% 100%,0 100%,0 22%);box-shadow:0 0 0 1px rgba(245,158,11,.2),0 0 10px -2px rgba(245,158,11,.45)}
+.bmark i{border-radius:2px;display:block}
+.bname{display:flex;flex-direction:column;gap:2px;flex-shrink:0}
+.bname b{font-size:15px;font-weight:800;letter-spacing:.02em;line-height:16px;color:#F1F7FF;font-family:var(--display)}
+.bname .cap{font-size:8px;letter-spacing:.22em;line-height:10px;color:#6ca7bd}
+.tdiv{width:1px;height:30px;background:#2a415b;flex-shrink:0}
+.greet{flex:1;min-width:0;display:flex;flex-direction:column;gap:2px;white-space:nowrap;overflow:hidden}
+.greet b{font-size:13px;line-height:16px;font-weight:600;color:#dbe7f5;letter-spacing:-.005em;overflow:hidden;text-overflow:ellipsis}
+.greet span{font-size:9px;line-height:11px;letter-spacing:.12em;color:#7991ad;overflow:hidden;text-overflow:ellipsis}
+.greet span em{font-style:normal;font-weight:700;color:#f5c177}
+.right{display:flex;align-items:center;gap:10px;flex-shrink:0}
+.light{display:flex;align-items:center;gap:6px;font-size:10px;color:#9fb6cc;white-space:nowrap}
+.light i{width:6px;height:6px;border-radius:50%;background:var(--green);box-shadow:0 0 8px var(--green)}
+.light.off{color:#a99a86}
+.light.off i{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+.when{display:flex;flex-direction:column;align-items:flex-end;gap:2px;padding:0 6px}
+.clock{font-size:16px;line-height:18px;color:#e2f1fb;font-variant-numeric:tabular-nums;font-weight:700}
+.date{font-size:8px;line-height:10px;letter-spacing:.2em;color:#7991ad}
+.avatar{width:34px;height:34px;flex-shrink:0;display:grid;place-items:center;font-size:12px;font-weight:700;color:#b2edf3;background:#1d394d;border:1px solid #4d6f88;
+  clip-path:polygon(22% 0,100% 0,100% 78%,78% 100%,0 100%,0 22%);box-shadow:0 0 0 1px rgba(245,158,11,.2)}
+.backhome{display:flex;align-items:center;gap:8px;height:34px;padding:0 12px;border-radius:4px 12px 4px 12px;border:1px solid #3a5d77;background:#0b1828;
+  font-size:11px;font-weight:700;letter-spacing:.12em;color:#9fb6cc;transition:background .2s,border-color .2s}
+.backhome:hover{background:#241a0c;border-color:var(--amber);color:#ffd79a}
+.backhome .kbd{height:18px;padding:0 5px;font-size:8px;line-height:18px;border:1px solid #4a4370;color:#a99fce;border-radius:3px}
+
+/* ---------- strip (office window controls) ---------- */
+.strip{height:44px;flex-shrink:0;display:flex;align-items:center;gap:12px;padding:0 14px;margin:8px 24px 0;
+  border:1px solid rgba(245,158,11,.22);border-radius:6px;background:linear-gradient(180deg,#140f08,#0c0905)}
+.strip .kicker{font-size:9px;letter-spacing:.18em;color:var(--mut);text-transform:uppercase;white-space:nowrap}
+.switcher{display:flex;gap:4px;padding:2px;border-radius:6px;background:var(--s1);border:1px solid var(--line)}
+.switcher button{height:30px;padding:0 12px;font-size:11px;font-weight:600;letter-spacing:.06em;color:var(--dim);border-radius:4px;transition:color .2s,background .2s}
+.switcher button:hover{color:var(--mut)}
+.switcher button.on{color:#05070D;background:var(--amber);font-weight:700}
+.strip .sync{margin-left:auto;font-size:10px;letter-spacing:.1em;color:var(--mut);display:flex;align-items:center;gap:6px;white-space:nowrap}
+.strip .sync .dot{width:6px;height:6px;border-radius:50%;background:var(--dim)}
+.strip .sync.connected .dot{background:var(--green);box-shadow:0 0 6px var(--green)}
+.strip .connbtn{height:30px;padding:0 12px;border-radius:4px 10px 4px 10px;border:1px solid var(--line2);background:var(--s2);
+  font-size:11px;font-weight:700;letter-spacing:.08em;color:var(--t2);transition:background .2s,border-color .2s}
+.strip .connbtn:hover{background:#1a2a44;border-color:var(--amber);color:var(--amber)}
+.strip .overflow{height:30px;width:30px;border-radius:4px;display:grid;place-items:center;color:var(--mut);font-size:16px}
+.strip .overflow:hover{background:var(--s2);color:var(--t1)}
+.strip{position:relative}
+.menu{position:absolute;top:40px;right:14px;z-index:40;min-width:220px;padding:6px;border-radius:8px;background:#0F1420;border:1px solid var(--line2);box-shadow:0 16px 40px -12px #000;display:flex;flex-direction:column;gap:2px}
+.menuitem{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border-radius:6px;font-size:11px;font-weight:600;color:var(--t2);text-align:left;width:100%}
+.menuitem:hover{background:var(--s2)}
+.menuitem.switchrow{cursor:pointer;justify-content:space-between}
+.menuitem.switchrow input{accent-color:var(--amber);width:16px;height:16px}
+.samplebanner{display:none;height:26px;align-items:center;justify-content:center;gap:10px;padding:0 24px;margin:8px 24px 0;
+  background:rgba(245,158,11,.08);border:1px solid rgba(245,158,11,.25);border-radius:6px;font-size:10px;letter-spacing:.1em;color:var(--amber)}
+.samplebanner.on{display:flex}
+.samplebanner button{height:20px;padding:0 8px;border-radius:4px;border:1px solid var(--amber);color:var(--amber);font-size:9px;font-weight:700;letter-spacing:.1em}
+
+/* ---------- desk ---------- */
+.desk{flex:1;display:grid;grid-template-columns:440px 1fr 1fr;gap:16px;padding:16px 24px;min-height:0;
+  background:radial-gradient(120% 60% at 50% 110%, rgba(245,158,11,.18), transparent 60%) #05070D;
+  position:relative}
+.desk::before{content:"";position:absolute;inset:0;pointer-events:none;opacity:.06;
+  background-image:linear-gradient(rgba(245,158,11,.4) 1px,transparent 1px),linear-gradient(90deg,rgba(245,158,11,.4) 1px,transparent 1px);
+  background-size:60px 60px;transform:perspective(600px) rotateX(62deg);transform-origin:50% 100%}
+
+/* ---------- window ---------- */
+.win{display:flex;flex-direction:column;min-height:0;border-radius:8px;border:1px solid rgba(245,158,11,.16);
+  background:#0D111B;box-shadow:0 12px 32px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.04);overflow:hidden}
+.win.focused{border-color:var(--amber);box-shadow:0 0 0 3px rgba(245,158,11,.18), 0 12px 32px rgba(0,0,0,.45);transform:translateY(-2px)}
+.win.dimmed{opacity:.88;transition:opacity .3s var(--ease)}
+.win.expanded{grid-column:1 / -1}
+.wintitle{height:36px;flex-shrink:0;display:flex;align-items:center;gap:8px;padding:0 12px;background:#121725;border-bottom:1px solid rgba(255,255,255,.06)}
+.lights{display:flex;gap:5px;align-items:center}
+.lights i{width:8px;height:8px;border-radius:50%;display:block}
+.lights i:nth-child(1){background:var(--amber)}
+.lights i:nth-child(2){background:#FBBF24;opacity:.6}
+.lights i:nth-child(3){background:#4B5563}
+.wintitle h2{font-size:13px;font-weight:700;letter-spacing:.02em;color:#E6EAF2;margin:0}
+.wintitle .sub{font-size:12px;font-weight:500;color:#8B95A7;margin-left:4px}
+.wintitle .spacer{flex:1}
+.chip{height:20px;padding:0 8px;border-radius:999px;font-size:10px;font-weight:700;letter-spacing:.08em;display:inline-flex;align-items:center;gap:5px;
+  border:1px solid var(--line2);color:var(--mut);background:var(--s1)}
+.chip.connected{color:var(--green);border-color:rgba(16,185,129,.4);background:rgba(16,185,129,.08)}
+.chip.connected::before{content:"";width:5px;height:5px;border-radius:50%;background:var(--green);box-shadow:0 0 6px var(--green)}
+.chip.unknown{color:var(--dim)}
+.chip.sample{color:var(--amber);border-color:rgba(245,158,11,.4);background:rgba(245,158,11,.08);border-style:dashed}
+.expandbtn{width:32px;height:32px;display:grid;place-items:center;border-radius:6px;color:var(--mut);font-size:14px;transition:background .2s,color .2s}
+.expandbtn:hover{background:var(--s2);color:var(--t1)}
+.winbody{flex:1;min-height:0;overflow:auto;padding:16px;display:flex;flex-direction:column;gap:12px}
+
+/* ---------- section labels ---------- */
+.seclabel{font-size:11px;font-weight:700;letter-spacing:.14em;color:#8B95A7;text-transform:uppercase;display:flex;align-items:center;justify-content:space-between}
+.seclabel .hint{font-size:10px;font-weight:500;letter-spacing:.04em;color:#6B7280;text-transform:none}
+
+/* ---------- Coco window ---------- */
+.coco-scene{position:relative;height:184px;border-radius:6px;overflow:hidden;background:linear-gradient(180deg,#1A1410 0%,#0F0C0A 100%);border:1px solid #2a2218}
+.coco-scene .wall{position:absolute;inset:0;background:repeating-linear-gradient(90deg,transparent 0 24px,rgba(255,255,255,.02) 24px 25px)}
+.coco-scene .window{position:absolute;left:24px;top:24px;width:132px;height:92px;border-radius:4px;border:2px solid #3a2f22;overflow:hidden;
+  background:linear-gradient(180deg,#F59E0B 0%,#7C2D12 45%,#0B1020 100%)}
+.coco-scene .window::after{content:"";position:absolute;left:0;right:0;top:50%;height:1px;background:rgba(255,255,255,.3)}
+.coco-scene .city{position:absolute;left:0;right:0;bottom:14px;height:8px;display:flex;gap:6px;padding:0 8px;align-items:flex-end}
+.coco-scene .city i{width:2px;height:6px;background:#FBBF24;opacity:.7;border-radius:1px}
+.coco-scene .lamp{position:absolute;right:40px;top:10px;width:120px;height:120px;border-radius:50%;
+  background:radial-gradient(circle,rgba(245,158,11,.25) 0%,transparent 70%)}
+.coco-scene .lamp::before{content:"";position:absolute;right:30px;top:60px;width:40px;height:60px;
+  background:linear-gradient(180deg,#3a2f22,#1a1410);clip-path:polygon(30% 0,70% 0,100% 100%,0 100%)}
+.coco-scene .pc{position:absolute;right:24px;bottom:24px;width:60px;height:40px;border-radius:4px;background:#1a1a2a;border:1px solid #3a3a5a}
+.coco-scene .pc .screen{position:absolute;inset:4px;border-radius:2px;background:#0a0a14;display:flex;align-items:center;justify-content:center;gap:2px}
+.coco-scene .pc .screen i{width:3px;height:8px;background:#F59E0B;border-radius:1px;animation:bars 1.2s ease-in-out infinite}
+.coco-scene .pc .screen i:nth-child(2){animation-delay:.2s}
+.coco-scene .pc .screen i:nth-child(3){animation-delay:.4s}
+@keyframes bars{0%,100%{transform:scaleY(.4)}50%{transform:scaleY(1)}}
+.coco-scene .koala{position:absolute;left:120px;bottom:14px;font-size:48px;line-height:1;filter:drop-shadow(0 4px 6px rgba(0,0,0,.5));animation:cocobob 3s ease-in-out infinite}
+@keyframes cocobob{0%,100%{transform:translateY(0)}50%{transform:translateY(-2px)}}
+.coco-scene .lamp{animation:lampflicker 6s ease-in-out infinite}
+@keyframes lampflicker{0%,100%{opacity:1}50%{opacity:.85}}
+.coco-scene .desk{position:absolute;left:0;right:0;bottom:0;height:14px;background:linear-gradient(180deg,#3a2f22,#1a1410);border-top:1px solid #5a4a32}
+.coco-scene .vignette{position:absolute;inset:0;box-shadow:inset 0 0 40px rgba(0,0,0,.6);pointer-events:none}
+.coco-scene .label{position:absolute;left:8px;bottom:18px;font-size:10px;color:#8B95A7;letter-spacing:.06em}
+.coco-tabs{display:flex;gap:4px;padding:2px;border-radius:6px;background:var(--s1);border:1px solid var(--line);align-self:flex-start}
+.coco-tabs button{height:28px;padding:0 12px;font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--dim);border-radius:4px}
+.coco-tabs button.on{background:var(--amber);color:#05070D}
+.coco-note{font-size:11px;color:#8B95A7;line-height:1.4;padding:4px 0}
+.coco-thread{flex:1;min-height:80px;max-height:200px;overflow:auto;display:flex;flex-direction:column;gap:6px;padding:8px;border-radius:6px;background:#0A101C;border:1px solid var(--line)}
+.msgrow{display:flex;flex-direction:column;gap:2px;padding:4px 0;border-bottom:1px solid #131C2E}
+.msgrow:last-child{border-bottom:0}
+.msgrow .meta{display:flex;gap:8px;font-size:10px;font-weight:700;letter-spacing:.08em}
+.msgrow .meta .who-coco{color:var(--amber)}
+.msgrow .meta .who-you{color:var(--mut)}
+.msgrow .meta .time{color:#6B7280;font-weight:500}
+.msgrow .text{font-size:13px;line-height:1.5;color:var(--t2)}
+.msgrow.pending .text{color:#8B95A7;font-style:italic}
+.msgrow .retry{margin-top:4px;height:24px;padding:0 8px;border-radius:4px;border:1px solid var(--red);color:var(--red);font-size:10px;font-weight:700}
+.chips{display:flex;gap:6px;flex-wrap:wrap}
+.chipbtn{height:32px;padding:0 12px;border-radius:999px;border:1px solid var(--line2);background:var(--s1);color:var(--t2);font-size:11px;font-weight:600;transition:background .2s,border-color .2s}
+.chipbtn:hover{background:var(--s2);border-color:var(--amber);color:var(--amber)}
+.composer{display:flex;gap:6px;align-items:flex-end}
+.composer textarea{flex:1;min-height:36px;max-height:96px;resize:none;padding:8px 10px;border-radius:6px;background:#070B14;border:1px solid var(--line);font-size:12px;color:var(--t1);line-height:1.4}
+.composer textarea:focus{border-color:var(--amber);box-shadow:0 0 0 3px rgba(245,158,11,.18)}
+.composer .mic{width:36px;height:36px;display:grid;place-items:center;border-radius:6px;border:1px solid var(--line);color:var(--mut);font-size:14px}
+.composer .send{height:36px;padding:0 14px;border-radius:6px;background:var(--amber);color:#05070D;font-size:11px;font-weight:700;letter-spacing:.08em}
+.composer .send:disabled{opacity:.4;cursor:not-allowed}
+.jobs{display:flex;flex-direction:column;gap:8px}
+.jobrow{display:flex;align-items:center;gap:10px;padding:10px;border-radius:6px;background:#0A101C;border:1px solid var(--line)}
+.jobrow .name{font-size:12px;font-weight:700;color:var(--t2)}
+.jobrow .desc{font-size:10px;color:#8B95A7;margin-top:2px}
+.jobrow .meta{font-size:10px;color:#6B7280;margin-top:2px}
+.jobrow .runbtn{margin-left:auto;height:28px;padding:0 10px;border-radius:4px;border:1px solid var(--amber);color:var(--amber);font-size:10px;font-weight:700}
+.jobrow .runbtn:hover{background:var(--amber);color:#05070D}
+.empty{padding:16px;text-align:center;font-size:12px;color:#8B95A7;line-height:1.5}
+.empty .btn{margin-top:8px;height:30px;padding:0 12px;border-radius:6px;border:1px solid var(--amber);color:var(--amber);font-size:10px;font-weight:700}
+
+/* ---------- Today window ---------- */
+.today-date{font-size:16px;font-weight:600;color:var(--t2)}
+.progressbar{height:3px;border-radius:3px;background:var(--line);overflow:hidden}
+.progressbar i{display:block;height:100%;background:var(--amber);border-radius:3px;transition:width .5s var(--ease)}
+.top3{display:flex;flex-direction:column;gap:6px}
+.top3row{display:flex;align-items:center;gap:8px;padding:6px;border-radius:6px;background:#0A101C;border:1px solid var(--line)}
+.top3row input[type=checkbox]{width:20px;height:20px;accent-color:var(--amber)}
+.top3row input[type=text]{flex:1;background:none;border:0;font-size:12px;color:var(--t2)}
+.top3row input[type=text]:focus{outline:none}
+.top3row.done span{text-decoration:line-through;color:#6B7280}
+.top3row .promote{width:24px;height:24px;flex-shrink:0;display:grid;place-items:center;border-radius:4px;color:var(--dim);font-size:12px;opacity:0;transition:opacity .15s,color .15s,background .15s}
+.top3row:hover .promote,.top3row .promote:focus-visible{opacity:1}
+.top3row .promote:hover{color:var(--amber);background:rgba(245,158,11,.1)}
+.carryover{font-size:11px;color:var(--amber);padding:6px;border-radius:6px;background:rgba(245,158,11,.06);border:1px dashed rgba(245,158,11,.3);display:flex;align-items:center;justify-content:space-between;gap:8px}
+.carryover button{height:24px;padding:0 8px;border-radius:4px;background:var(--amber);color:#05070D;font-size:10px;font-weight:700}
+.timeline{display:flex;flex-direction:column;gap:4px}
+.tlrow{display:flex;align-items:center;gap:10px;height:36px;padding:0 8px;border-radius:6px;background:#0A101C;border:1px solid var(--line)}
+.tlrow .time{font-size:11px;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums;width:48px}
+.tlrow .bar{width:3px;height:20px;background:var(--amber);border-radius:2px}
+.tlrow .title{flex:1;font-size:12px;color:var(--t2)}
+.tlrow .loc{font-size:10px;color:#8B95A7}
+.tlrow.now{background:rgba(245,158,11,.08);border-color:rgba(245,158,11,.3)}
+.tlrow.now .title{font-weight:700}
+.tlrow.past{opacity:.5}
+.tlrow:hover{border-color:rgba(245,158,11,.25)}
+.nowchip{font-size:9px;font-weight:700;letter-spacing:.08em;padding:2px 6px;border-radius:999px;background:var(--amber);color:#05070D}
+.nextup{padding:10px;border-radius:6px;background:#0A101C;border:1px solid var(--line);display:flex;flex-direction:column;gap:6px}
+.nextup .title{font-size:13px;font-weight:700;color:var(--t2)}
+.nextup .countdown{font-size:11px;color:var(--amber)}
+.nextup .actions{display:flex;gap:6px}
+.nextup .actions button{height:28px;padding:0 10px;border-radius:4px;border:1px solid var(--line2);color:var(--t2);font-size:10px;font-weight:700}
+.nextup .actions button.pri{background:var(--amber);color:#05070D;border-color:var(--amber)}
+.focusstrip{display:flex;align-items:center;gap:8px;padding:8px;border-radius:6px;background:#0A101C;border:1px solid var(--line);margin-top:auto}
+.focusstrip .timer{font-size:14px;font-weight:700;color:var(--amber);font-variant-numeric:tabular-nums}
+.focusstrip button{height:28px;padding:0 10px;border-radius:4px;border:1px solid var(--line2);color:var(--t2);font-size:10px;font-weight:700}
+.focusstrip button.pri{background:var(--amber);color:#05070D;border-color:var(--amber)}
+
+/* ---------- Priorities window ---------- */
+.pri-tabs{display:flex;gap:4px;padding:2px;border-radius:6px;background:var(--s1);border:1px solid var(--line);align-self:flex-start}
+.pri-tabs button{height:28px;padding:0 12px;font-size:10px;font-weight:700;letter-spacing:.08em;color:var(--dim);border-radius:4px}
+.pri-tabs button.on{background:var(--amber);color:#05070D}
+.board{display:flex;flex-direction:column;gap:10px}
+.col{display:flex;flex-direction:column;gap:6px}
+.colhead{font-size:10px;font-weight:700;letter-spacing:.14em;color:#8B95A7;display:flex;align-items:center;gap:6px}
+.colhead .count{font-size:9px;padding:1px 6px;border-radius:999px;background:var(--s1);color:var(--mut)}
+.card{padding:8px;border-radius:6px;background:#0A101C;border:1px solid var(--line);display:flex;flex-direction:column;gap:4px;min-height:56px}
+.card .title{font-size:12px;font-weight:600;color:var(--t2);line-height:1.3}
+.card .meta{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.pchip{font-size:9px;font-weight:700;letter-spacing:.06em;padding:1px 6px;border-radius:999px;border:1px solid var(--line2);color:var(--mut)}
+.pchip.source{border-color:rgba(245,158,11,.3);color:var(--amber)}
+.pchip.due{border-color:rgba(249,115,22,.3);color:var(--red)}
+.pchip.overdue{border-color:var(--red);color:var(--red);font-weight:800}
+.card .actions{display:flex;gap:4px;margin-top:4px}
+.card .actions button{height:22px;padding:0 8px;border-radius:4px;border:1px solid var(--line2);color:var(--mut);font-size:9px;font-weight:700}
+.card .actions button:hover{border-color:var(--amber);color:var(--amber)}
+.card{cursor:pointer;transition:border-color .15s,transform .15s,box-shadow .15s}
+.card:hover,.card:focus-visible{border-color:rgba(245,158,11,.4);transform:translateY(-1px);box-shadow:0 8px 20px -10px rgba(0,0,0,.6)}
+.card:focus-visible{outline:2px solid var(--amber);outline-offset:1px}
+.donegroup summary{cursor:pointer;list-style:none;font-size:10px;font-weight:700;letter-spacing:.14em;color:#8B95A7;padding:2px 0;display:flex;align-items:center;gap:6px}
+.donegroup summary::-webkit-details-marker{display:none}
+.donegroup summary::before{content:"▸";transition:transform .15s}
+.donegroup[open] summary::before{transform:rotate(90deg)}
+.donegroup .col{margin-top:6px}
+.addpri{display:flex;gap:6px}
+.addpri input{flex:1;height:30px;padding:0 10px;border-radius:6px;background:#070B14;border:1px solid var(--line);font-size:12px;color:var(--t1)}
+.addpri input:focus{border-color:var(--amber);box-shadow:0 0 0 3px rgba(245,158,11,.18)}
+.addpri button{height:30px;padding:0 12px;border-radius:6px;background:var(--amber);color:#05070D;font-size:10px;font-weight:700}
+.projrow{display:flex;align-items:center;justify-content:space-between;padding:8px;border-radius:6px;background:#0A101C;border:1px solid var(--line);gap:8px;transition:border-color .15s}
+.projrow:hover{border-color:rgba(245,158,11,.25)}
+.projrow .name{font-size:12px;font-weight:700;color:var(--t2)}
+.projrow .counts{font-size:10px;color:#8B95A7}
+.inboxrow{display:flex;align-items:center;gap:8px;padding:8px;border-radius:6px;background:#0A101C;border:1px solid var(--line);transition:border-color .15s}
+.inboxrow:hover{border-color:rgba(245,158,11,.25)}
+.inboxrow .src{font-size:14px}
+.inboxrow .title{flex:1;font-size:12px;color:var(--t2)}
+.inboxrow .sugg{font-size:9px;font-weight:700;letter-spacing:.06em;padding:2px 6px;border-radius:999px;background:rgba(245,158,11,.08);color:var(--amber);border:1px solid rgba(245,158,11,.3)}
+.inboxrow .act{height:24px;padding:0 8px;border-radius:4px;border:1px solid var(--line2);color:var(--mut);font-size:9px;font-weight:700}
+.hint{font-size:11px;color:#8B95A7;padding:8px;text-align:center;line-height:1.4}
+
+/* ---------- dock ---------- */
+.dock{height:60px;flex-shrink:0;display:flex;align-items:center;justify-content:center;gap:8px;padding:0 24px 8px;
+  background:#0A101C;border-top:1px solid var(--line)}
+.dock .seg{display:flex;gap:4px;padding:4px;border-radius:6px;background:var(--s1);border:1px solid var(--line)}
+.dock .seg button{height:32px;padding:0 12px;display:flex;align-items:center;gap:6px;font-size:10px;font-weight:600;letter-spacing:.06em;color:var(--dim);border-radius:4px}
+.dock .seg button:hover{color:var(--mut);background:var(--s2)}
+.dock .seg button.on{color:var(--amber);background:rgba(245,158,11,.1)}
+.dock .brain{height:36px;padding:0 14px;border-radius:6px;background:var(--s1);border:1px solid var(--line);display:flex;align-items:center;gap:8px;color:var(--mut);font-size:11px;font-weight:700;letter-spacing:.08em}
+.dock .brain:hover{border-color:var(--amber);color:var(--amber)}
+
+/* ---------- connect sheet ---------- */
+.scrim{position:absolute;inset:0;background:#03050Acc;backdrop-filter:blur(6px);opacity:0;pointer-events:none;transition:opacity .2s;z-index:50}
+.scrim.on{opacity:1;pointer-events:auto}
+.sheet{position:absolute;z-index:60;left:50%;top:50%;transform:translate(-50%,-50%) scale(.98);width:520px;max-height:560px;overflow:auto;
+  background:#0A101C;border:1px solid var(--line2);border-radius:12px;padding:20px;opacity:0;pointer-events:none;transition:opacity .2s,transform .25s var(--ease);visibility:hidden}
+.sheet.on{opacity:1;transform:translate(-50%,-50%) scale(1);pointer-events:auto;visibility:visible}
+.sheet h3{font-size:16px;font-weight:700;color:var(--t1);margin-bottom:4px}
+.sheet .desc{font-size:11px;color:#8B95A7;margin-bottom:14px;line-height:1.5}
+.sheet .srcrow{display:flex;align-items:center;gap:10px;padding:10px;border-radius:6px;background:#0D111B;border:1px solid var(--line);margin-bottom:8px}
+.sheet .srcrow .icon{width:32px;height:32px;display:grid;place-items:center;border-radius:6px;background:var(--s2);color:var(--amber);font-size:16px}
+.sheet .srcrow .info{flex:1}
+.sheet .srcrow .name{font-size:12px;font-weight:700;color:var(--t2)}
+.sheet .srcrow .status{font-size:10px;color:#8B95A7;margin-top:2px}
+.sheet .srcrow button{height:28px;padding:0 10px;border-radius:4px;border:1px solid var(--amber);color:var(--amber);font-size:10px;font-weight:700}
+.sheet .srcrow button:hover{background:var(--amber);color:#05070D}
+.sheet .close{position:absolute;top:12px;right:12px;width:28px;height:28px;display:grid;place-items:center;border-radius:6px;color:var(--mut);font-size:16px}
+.sheet .close:hover{background:var(--s2);color:var(--t1)}
+
+/* ---------- toasts ---------- */
+#toasts{position:absolute;z-index:80;left:50%;bottom:72px;transform:translateX(-50%);display:flex;flex-direction:column;align-items:center;gap:8px;pointer-events:none}
+.toast{display:flex;align-items:center;gap:10px;padding:10px 16px;border-radius:12px;background:#0C1322;border:1px solid var(--line2);font-size:12px;color:var(--t2);white-space:nowrap;box-shadow:0 16px 40px -10px #000;animation:tin .35s var(--ease) both}
+.toast i{width:6px;height:6px;border-radius:50%;background:var(--c,#94A3B8);box-shadow:0 0 8px var(--c,#94A3B8)}
+.toast small{color:var(--dim);font-size:11px}
+.toast.out{animation:tout .25s ease forwards}
+@keyframes tin{from{opacity:0;transform:translateY(10px) scale(.97)}}
+@keyframes tout{to{opacity:0;transform:translateY(6px)}}
+
+/* ---------- reduced motion ---------- */
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition-duration:.01ms!important}
+}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+</style>
+</head>
+<body>
+<div id="stage">
+  <div id="deck">
+    <header class="topbar">
+      <span class="bmark" aria-hidden="true"><i style="background:#ED704E"></i><i style="background:#5CE4AD"></i><i style="background:#5B8DEF"></i><i style="background:#C3A2F0"></i></span>
+      <span class="bname"><b>PI HUB</b><span class="cap">COMMAND DECK / OFFICE</span></span>
+      <span class="tdiv" aria-hidden="true"></span>
+      <button class="backhome" id="backHome" aria-label="Back to Home"><span>‹ HOME</span><span class="kbd">ESC</span></button>
+      <span class="greet" aria-live="off"><b id="greet">Good afternoon</b><span id="gsub">YOUR DESK AT A GLANCE</span></span>
+      <span class="right">
+        <span class="light off" id="lightPc" title="PC bridge not connected yet"><i aria-hidden="true"></i>PC HUB</span>
+        <span class="light"><i aria-hidden="true"></i>BRAIN</span>
+        <span class="when" aria-live="off"><span class="clock" id="clock">--:--</span><span class="date" id="date">---</span></span>
+        <span class="avatar" aria-label="Profile: S">S</span>
+      </span>
+    </header>
+
+    <div class="samplebanner" id="sampleBanner">
+      <span>Showing sample content. Nothing here is real.</span>
+      <button id="sampleOff">Turn off</button>
+    </div>
+
+    <div class="strip">
+      <span class="kicker">DESK ▸ OFFICE</span>
+      <div class="switcher" role="tablist" aria-label="Windows">
+        <button data-win="coco" class="on" aria-pressed="true">Coco</button>
+        <button data-win="today" aria-pressed="false">Today</button>
+        <button data-win="priorities" aria-pressed="false">Priorities</button>
+      </div>
+      <span class="sync" id="syncLine"><span class="dot"></span><span id="syncText">Not connected</span></span>
+      <button class="connbtn" id="connectBtn">Connect</button>
+      <button class="overflow" id="overflowBtn" aria-label="More options" aria-haspopup="menu" aria-expanded="false">⋯</button>
+      <div class="menu" id="overflowMenu" role="menu" hidden>
+        <label class="menuitem switchrow"><span>Preview with sample content</span><input type="checkbox" id="sampleToggle" aria-label="Preview with sample content"></label>
+        <button class="menuitem" id="resetLayoutBtn" role="menuitem" type="button">Reset window layout</button>
+        <button class="menuitem" id="aboutOfficeBtn" role="menuitem" type="button">About Office</button>
+      </div>
+    </div>
+
+    <main class="desk" id="desk">
+      <!-- Coco window -->
+      <section class="win" data-win="coco" id="winCoco" aria-labelledby="t-coco">
+        <div class="wintitle">
+          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+          <h2 id="t-coco">Coco <span class="sub">· Kind Koala office</span></h2>
+          <span class="spacer"></span>
+          <span class="chip unknown" id="cocoStatus">Unknown</span>
+          <button class="expandbtn" data-expand="coco" aria-label="Expand Coco" aria-expanded="false">⤢</button>
+        </div>
+        <div class="winbody">
+          <figure class="coco-scene" id="cocoScene" aria-label="Coco's office. Coco status unknown.">
+            <div class="wall"></div>
+            <div class="window"><div class="city"><i></i><i></i><i></i><i></i><i></i></div></div>
+            <div class="lamp"></div>
+            <div class="pc"><div class="screen"><i></i><i></i><i></i></div></div>
+            <div class="koala" aria-hidden="true"></div>
+            <div class="desk"></div>
+            <div class="vignette"></div>
+            <div class="label">Messages go to Coco on your PC, not the Pi brain.</div>
+          </figure>
+          <p class="coco-note">Coco is the PC-side Kind Koala office agent. The Pi's second brain stays the only assistant. ⓘ</p>
+          <div class="coco-tabs" role="tablist">
+            <button data-cocotab="chat" class="on" aria-selected="true">Chat</button>
+            <button data-cocotab="jobs" aria-selected="false" tabindex="-1">Jobs</button>
+          </div>
+          <div id="cocoChat">
+            <div class="coco-thread" id="cocoThread" aria-live="polite"></div>
+            <div class="chips">
+              <button class="chipbtn" data-chip="Show priorities">Show priorities</button>
+              <button class="chipbtn" data-chip="Plan my morning">Plan my morning</button>
+              <button class="chipbtn" data-chip="Draft a reply">Draft a reply</button>
+            </div>
+            <div class="composer">
+              <textarea id="cocoInput" placeholder="Message Coco…" aria-label="Message to Coco" rows="1"></textarea>
+              <button class="mic" aria-label="Voice input" title="Hold to talk (coming)">MIC</button>
+              <button class="send" id="cocoSend">Send ➤</button>
+            </div>
+          </div>
+          <div id="cocoJobs" hidden>
+            <div class="jobs" id="jobsList"></div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Today window -->
+      <section class="win" data-win="today" id="winToday" aria-labelledby="t-today">
+        <div class="wintitle">
+          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+          <h2 id="t-today">Today <span class="sub" id="todaySub">· Mon 16 Nov</span></h2>
+          <span class="spacer"></span>
+          <button class="expandbtn" data-expand="today" aria-label="Expand Today" aria-expanded="false">⤢</button>
+        </div>
+        <div class="winbody">
+          <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px">
+            <div style="flex:1;min-width:0">
+              <div class="today-date" id="todayDate">Monday, 16 November</div>
+              <div class="progressbar" style="margin-top:6px"><i id="dayProgress" style="width:30%"></i></div>
+            </div>
+            <button id="planDayBtn" style="height:26px;padding:0 10px;border-radius:6px;border:1px solid var(--line2);color:var(--mut);font-size:10px;font-weight:700;white-space:nowrap;flex-shrink:0">Plan my day</button>
+          </div>
+          <div class="seclabel">TOP 3 <span class="hint" id="carryHint"></span></div>
+          <div class="top3" id="top3"></div>
+          <div id="carryoverBox"></div>
+          <div class="seclabel">TIMELINE</div>
+          <div class="timeline" id="timeline"></div>
+          <div class="seclabel">NEXT UP</div>
+          <div class="nextup" id="nextup"></div>
+          <div class="focusstrip">
+            <span class="timer" id="timer">25:00</span>
+            <button class="pri" id="timerStart">Start</button>
+            <button id="timerReset">Reset</button>
+            <span style="flex:1"></span>
+            <button id="quickNoteBtn">✎ Note</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- Priorities window -->
+      <section class="win" data-win="priorities" id="winPriorities" aria-labelledby="t-priorities">
+        <div class="wintitle">
+          <span class="lights" aria-hidden="true"><i></i><i></i><i></i></span>
+          <h2 id="t-priorities">Priorities</h2>
+          <span class="spacer"></span>
+          <button class="expandbtn" data-expand="priorities" aria-label="Expand Priorities" aria-expanded="false">⤢</button>
+        </div>
+        <div class="winbody">
+          <div class="pri-tabs" role="tablist">
+            <button data-pri="board" class="on" aria-selected="true">Board</button>
+            <button data-pri="projects" aria-selected="false" tabindex="-1">Projects</button>
+            <button data-pri="inbox" aria-selected="false" tabindex="-1">Inbox</button>
+          </div>
+          <div id="priBoard"></div>
+          <div id="priProjects" hidden></div>
+          <div id="priInbox" hidden></div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="dock">
+      <div class="seg">
+        <button data-d="home" class="on">Home</button>
+        <button data-d="camera">Camera</button>
+        <button data-d="record">Recorder</button>
+        <button data-d="note">Quick Note</button>
+        <button data-d="apps">Apps</button>
+      </div>
+      <button class="brain" id="brainBtn">Your second brain</button>
+    </nav>
+  </div>
+</div>
+
+<div class="scrim" id="scrim"></div>
+<div class="sheet" id="connectSheet" role="dialog" aria-label="Connect">
+  <button class="close" id="closeSheet" aria-label="Close">✕</button>
+  <h3>Connect Office sources</h3>
+  <p class="desc">Office pulls from your PC office (Coco), calendar, and mail. None are connected yet. Connect them to fill Today and Priorities with real data.</p>
+  <div id="connectSources"></div>
+</div>
+<div class="sheet" id="genSheet" role="dialog" aria-label="Details">
+  <button class="close" id="closeGenSheet" aria-label="Close">✕</button>
+  <div id="genSheetBody"></div>
+</div>
+
+<div id="toasts" aria-live="polite"></div>
+<div id="boardAnnounce" class="sr" aria-live="polite"></div>
+
+<script>
+(() => {
+'use strict';
+const $ = (s, el=document) => el.querySelector(s);
+const $$ = (s, el=document) => [...el.querySelectorAll(s)];
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Math.random().toString(36).slice(2,9);
+const KEY = 'pihub.v3';
+const RM = matchMedia('(prefers-reduced-motion: reduce)');
+
+/* ---------- state (shared with Home) ---------- */
+function seed(){ return {school:{items:[],courses:[]},research:{relays:[],projects:[],term:[]},office:{tasks:[],meetings:[]},coding:{repos:[],notes:[]},notes:[],sound:false}; }
+let S;
+try { S = JSON.parse(localStorage.getItem(KEY)); } catch(e){ S=null; }
+if (!S || !S.office) { let old=null; try{old=JSON.parse(localStorage.getItem('pihub.v2'));}catch(e){} S = (old && old.office) ? old : seed(); }
+if (!S.office.tasks) S.office.tasks = [];
+if (!S.research) S.research = {relays:[],projects:[],term:[]};
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(S)); } catch(e){} };
+
+/* ---------- real backend (pi/app.py) ---------- */
+const PI_BASE = (location.protocol.indexOf('http') === 0) ? '' : 'http://127.0.0.1:8800';
+const PI_AUTH = () => { try { const t = localStorage.getItem('piToken'); return t ? { Authorization: 'Bearer ' + t } : {}; } catch (e) { return {}; } };
+const PI_WAIT = (p) => (p === '/api/status' || p === '/api/hub/state') ? 4000 : 120000;   // quick checks give up fast; relays and Coco can take a while
+function piFetch(path, opts){
+  const ctrl = new AbortController();
+  const t = setTimeout(() => ctrl.abort(), PI_WAIT(path));
+  return fetch(PI_BASE + path, { ...opts, signal: ctrl.signal, headers: { 'Content-Type': 'application/json', ...PI_AUTH(), ...(opts && opts.headers) } })
+    .then(async r => { let d = null; try { d = await r.json(); } catch (e) {} if (!r.ok) throw new Error((d && d.error) || ('HTTP ' + r.status)); return d; })
+    .finally(() => clearTimeout(t));
+}
+let cocoOffice = { connected: false, checked: false };
+function renderPcLight(){
+  const l = $('#lightPc');
+  if (!l) return;
+  if (cocoOffice.pcReachable) { l.classList.remove('off'); l.title = 'PC bridge connected'; }
+  else { l.classList.add('off'); l.title = 'PC bridge not connected yet'; }
+}
+async function checkCocoStatus(){
+  try {
+    const st = await piFetch('/api/status');
+    cocoOffice = { connected: !!st.office, checked: true, pcReachable: !!st.hub };
+  } catch(e) {
+    cocoOffice = { connected: false, checked: true, pcReachable: false };
+  }
+  renderCocoStatusChip();
+  renderPcLight();
+}
+function renderCocoStatusChip(){
+  const cs = $('#cocoStatus');
+  if (!cs) return;
+  if (cocoOffice.connected){ cs.textContent = 'Connected'; cs.className = 'chip connected'; }
+  else { cs.textContent = 'Unknown'; cs.className = 'chip unknown'; }
+}
+
+/* ---------- office interior state ---------- */
+const LKEY = 'pihub-office-layout';
+const BKEY = 'pihub-office-board';
+const CKEY = 'pihub-office-coco-thread';
+function loadJSON(k, d){ try { const v = JSON.parse(localStorage.getItem(k)); return v==null ? d : v; } catch(e){ return d; } }
+function saveJSON(k, v){ try { localStorage.setItem(k, JSON.stringify(v)); } catch(e){} }
+let layout = loadJSON(LKEY, {expanded:null, prioritiesTab:'board', sample:false});
+let board = loadJSON(BKEY, []);
+let cocoThread = loadJSON(CKEY, []);
+
+function todayKey(){ const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; }
+function top3Key(){ return 'pihub-office-top3-' + todayKey(); }
+function loadTop3(){ return loadJSON(top3Key(), [{text:'',done:false},{text:'',done:false},{text:'',done:false}]); }
+function saveTop3(v){ saveJSON(top3Key(), v); }
+
+/* ---------- sample data ---------- */
+const SAMPLE_COCO = [
+  {who:'coco', text:'Morning. Three items are due this week: the venue quote, the volunteer rota and the Q4 summary.', at: new Date().setHours(9,2,0,0), status:'sent'},
+  {who:'you', text:'Which one first?', at: new Date().setHours(9,3,0,0), status:'sent'},
+  {who:'coco', text:'The venue quote. It’s due Wednesday and blocks the rota.', at: new Date().setHours(9,4,0,0), status:'sent'},
+];
+const SAMPLE_JOBS = [
+  {id:'j1', name:'Back up Documents to NAS', desc:'Mirror Documents to the NAS share.', last:'Sun 22:00 ✓'},
+  {id:'j2', name:'Export Q4 spreadsheet to PDF', desc:'Render the Q4 workbook to PDF.', last:'Never run'},
+  {id:'j3', name:'Sync Kind Koala calendar', desc:'Pull calendar into Coco.', last:'Today 08:00 ✓'},
+];
+const SAMPLE_TOP3 = [
+  {text:'Send venue quote request', done:true},
+  {text:'Draft volunteer rota', done:false},
+  {text:'30 min on Q4 summary', done:false},
+];
+const SAMPLE_TIMELINE = [
+  {time:'09:00', title:'Standup', loc:'', done:true},
+  {time:'11:30', title:'Design review – Pi Hub', loc:'Office', now:true},
+  {time:'14:00', title:'Call with venue', loc:'Phone'},
+  {time:'16:30', title:'Focus block', loc:''},
+];
+const SAMPLE_BOARD = {
+  now:[
+    {id:'b1', title:'Venue quote', project:'Kind Koala', source:'Calendar', due:'Wed', overdue:false},
+    {id:'b2', title:'Q4 summary', project:'Reports', source:'Local', due:null, overdue:false},
+  ],
+  next:[
+    {id:'b3', title:'Volunteer rota', project:'Kind Koala', source:'Coco', due:null, overdue:false},
+    {id:'b4', title:'Update donor list', project:'Outreach', source:'Mail', due:null, overdue:false},
+  ],
+  later:[
+    {id:'b5', title:'Website refresh', project:'Outreach', source:'Local', due:null, overdue:false},
+  ],
+  done:[
+    {id:'b6', title:'Send standup notes', project:'Kind Koala', source:'Local', due:null, overdue:false},
+  ],
+};
+const SAMPLE_PROJECTS = [
+  {name:'Kind Koala events', counts:'4 priorities · 6 files'},
+  {name:'Reports', counts:'2 priorities · 3 files'},
+  {name:'Outreach', counts:'2 priorities · 1 file'},
+];
+const SAMPLE_INBOX = [
+  {src:'M', title:'Re: Venue availability', sugg:'File to Project X'},
+  {src:'C', title:'Coco: rota draft ready', sugg:'Make priority'},
+  {src:'✎', title:'Quick note "donor ideas"', sugg:'File to Outreach'},
+];
+
+/* ---------- helpers ---------- */
+const fmtTime = () => { const d=new Date(); return `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`; };
+function tickClock(){ $('#clock').textContent = fmtTime(); const dn=['SUN','MON','TUE','WED','THU','FRI','SAT']; const mn=['JAN','FEB','MAR','APR','MAY','JUN','JUL','AUG','SEP','OCT','NOV','DEC']; const d=new Date(); $('#date').textContent = `${dn[d.getDay()]} · ${mn[d.getMonth()]} ${d.getDate()}`; }
+tickClock(); setInterval(tickClock, 30000);
+
+function updGreet(){
+  const h = new Date().getHours();
+  const hi = h < 5 ? 'Up late' : h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening';
+  $('#greet').textContent = hi;
+  const open = (S.office.tasks||[]).filter(t=>!t.done).length;
+  const waiting = (S.research.relays||[]).filter(r=>r.status==='waiting').length;
+  $('#gsub').innerHTML = `<em>${open}</em> TASK${open===1?'':'S'} OPEN · <em>${waiting}</em> RELAY${waiting===1?'':'S'} WAITING`;
+}
+updGreet(); setInterval(updGreet, 30000);
+
+function toast(msg, c, sub){
+  const el = document.createElement('div'); el.className='toast'; if (c) el.style.setProperty('--c', c);
+  el.innerHTML = `<i></i><span>${esc(msg)}</span>${sub ? `<small>${esc(sub)}</small>` : ''}`;
+  const box = $('#toasts'); box.appendChild(el); while(box.children.length>3) box.firstChild.remove();
+  setTimeout(() => { el.classList.add('out'); setTimeout(()=>el.remove(), 260); }, 2600);
+}
+function blip(){ /* no-op sound */ }
+
+/* ---------- sample mode ---------- */
+function isSample(){ return !!layout.sample; }
+function setSample(on){
+  layout.sample = on; saveJSON(LKEY, layout);
+  $('#sampleBanner').classList.toggle('on', on);
+  renderAll();
+}
+
+/* ---------- window focus ---------- */
+function focusWin(name){
+  $$('.win').forEach(w => { const isF = w.dataset.win === name; w.classList.toggle('focused', isF); w.classList.toggle('dimmed', !isF); });
+  $$('.switcher button').forEach(b => { const on = b.dataset.win === name; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  const el = $('#win'+name.charAt(0).toUpperCase()+name.slice(1));
+  if (el) el.scrollIntoView({block:'nearest'});
+}
+function expandWin(name){
+  const w = $('#win'+name.charAt(0).toUpperCase()+name.slice(1));
+  if (!w) return;
+  const already = w.classList.contains('expanded');
+  $$('.win').forEach(x => x.classList.remove('expanded'));
+  if (!already){ w.classList.add('expanded'); layout.expanded = name; }
+  else { layout.expanded = null; }
+  saveJSON(LKEY, layout);
+  $$('.expandbtn').forEach(b => {
+    const on = b.dataset.expand === name && w.classList.contains('expanded');
+    b.setAttribute('aria-expanded', on);
+    b.textContent = on ? '⤡' : '⤢';
+  });
+}
+// restore expanded on load
+if (layout.expanded){ const w = $('#win'+layout.expanded.charAt(0).toUpperCase()+layout.expanded.slice(1)); if (w) w.classList.add('expanded'); }
+
+/* ---------- Coco ---------- */
+let cocoTab = 'chat';
+function renderCocoThread(){
+  const thread = $('#cocoThread');
+  let items = isSample() ? SAMPLE_COCO : cocoThread;
+  if (!items.length){
+    thread.innerHTML = cocoOffice.connected
+      ? `<div class="empty">No messages yet. Say hi to Coco, your office chief of staff.</div>`
+      : `<div class="empty">No messages yet. Coco isn’t reachable right now — check your PC is on. <button class="btn" onclick="checkCocoStatus()">Check again</button></div>`;
+    return;
+  }
+  thread.innerHTML = items.map(m => {
+    const who = m.who === 'coco' ? 'COCO' : 'YOU';
+    const cls = m.who === 'coco' ? 'who-coco' : 'who-you';
+    const sampleChip = isSample() ? ' <span class="chip sample">SAMPLE</span>' : '';
+    const pending = m.status === 'pending' ? ' pending' : '';
+    const retry = m.status === 'failed' ? `<button class="retry" data-retry="${m.id||''}">Retry</button>` : '';
+    const d = new Date(m.at);
+    const time = `${String(d.getHours()).padStart(2,'0')}:${String(d.getMinutes()).padStart(2,'0')}`;
+    return `<div class="msgrow${pending}"><div class="meta"><span class="${cls}">${who}</span><span class="time">${time}</span>${sampleChip}</div><div class="text">${esc(m.text)}</div>${retry}</div>`;
+  }).join('');
+  thread.scrollTop = thread.scrollHeight;
+}
+function renderJobs(){
+  const el = $('#jobsList');
+  if (isSample()){
+    el.innerHTML = SAMPLE_JOBS.map(j => `
+      <div class="jobrow"><div><div class="name">${esc(j.name)} <span class="chip sample">SAMPLE</span></div><div class="desc">${esc(j.desc)}</div><div class="meta">${esc(j.last)}</div></div>
+      <button class="runbtn" data-run="${j.id}">Run…</button></div>`).join('');
+    return;
+  }
+  el.innerHTML = `<div class="empty">Run allowed tasks on your PC: status, screenshot, open a page, lock.<br><button class="btn" onclick="window.PL && PL.open('pc')">Open My PC</button></div>`;
+}
+function switchCocoTab(tab){
+  cocoTab = tab;
+  $$('[data-cocotab]').forEach(b => { const on = b.dataset.cocotab === tab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
+  $('#cocoChat').hidden = tab !== 'chat';
+  $('#cocoJobs').hidden = tab !== 'jobs';
+  if (tab === 'jobs') renderJobs();
+}
+async function sendCocoText(text){
+  const pending = {id: uid(), who:'coco', text:'Coco is thinking. This can take up to a minute…', at: Date.now(), status:'pending'};
+  cocoThread.push(pending);
+  saveJSON(CKEY, cocoThread);
+  renderCocoThread();
+  try {
+    const data = await piFetch('/api/coco', { method:'POST', body: JSON.stringify({ text }) });
+    const idx = cocoThread.findIndex(m => m.id === pending.id);
+    if (idx >= 0){ cocoThread[idx].status = 'sent'; cocoThread[idx].text = data.reply || ''; saveJSON(CKEY, cocoThread); renderCocoThread(); }
+    cocoOffice = { connected: true, checked: true, pcReachable: true }; renderCocoStatusChip(); renderPcLight();
+  } catch(e) {
+    const idx = cocoThread.findIndex(m => m.id === pending.id);
+    if (idx >= 0){ cocoThread[idx].status = 'failed'; cocoThread[idx].text = 'Couldn’t reach the PC office. Showing messages from earlier.'; saveJSON(CKEY, cocoThread); renderCocoThread(); }
+    cocoOffice = { connected: false, checked: true, pcReachable: false }; renderCocoStatusChip(); renderPcLight();
+    toast('Couldn’t reach the PC office', '#F97316', 'Coco is not connected');
+  }
+}
+async function sendCoco(){
+  const input = $('#cocoInput');
+  const text = input.value.trim();
+  if (!text) return;
+  cocoThread.push({id: uid(), who:'you', text, at: Date.now(), status:'sent'});
+  saveJSON(CKEY, cocoThread);
+  input.value = '';
+  renderCocoThread();
+  $('#cocoSend').disabled = true;
+  $('#cocoSend').textContent = 'Sending…';
+  await sendCocoText(text);
+  $('#cocoSend').disabled = false;
+  $('#cocoSend').textContent = 'Send ➤';
+}
+function retryCoco(id){
+  const idx = cocoThread.findIndex(m => m.id === id);
+  if (idx < 0) return;
+  let text = null;
+  for (let i = idx - 1; i >= 0; i--){ if (cocoThread[i].who === 'you'){ text = cocoThread[i].text; break; } }
+  if (!text) return;
+  cocoThread.splice(idx, 1);
+  saveJSON(CKEY, cocoThread);
+  renderCocoThread();
+  sendCocoText(text);
+}
+function fillChip(text){ $('#cocoInput').value = text; $('#cocoInput').focus(); }
+
+/* ---------- Today ---------- */
+function renderTop3(){
+  const box = $('#top3');
+  let items = isSample() ? SAMPLE_TOP3 : loadTop3();
+  box.innerHTML = items.map((t, i) => `
+    <div class="top3row ${t.done?'done':''}" data-i="${i}">
+      <input type="checkbox" ${t.done?'checked':''} aria-label="Top ${i+1}">
+      <input type="text" value="${esc(t.text)}" placeholder="${['What matters most?','Then…','And…'][i]}" aria-label="Top ${i+1} text">
+      <button class="promote" aria-label="Promote to priorities board" title="Promote to priorities board">↗</button>
+    </div>`).join('');
+  // wire
+  $$('.top3row').forEach(row => {
+    const i = +row.dataset.i;
+    const cb = $('input[type=checkbox]', row);
+    const txt = $('input[type=text]', row);
+    const promote = $('.promote', row);
+    cb.addEventListener('change', () => {
+      const v = loadTop3(); v[i].done = cb.checked; saveTop3(v); renderTop3();
+    });
+    txt.addEventListener('change', () => {
+      const v = loadTop3(); v[i].text = txt.value; saveTop3(v);
+    });
+    promote.addEventListener('click', () => {
+      if (isSample()){ toast('Sample mode: read-only', '#F59E0B'); return; }
+      const v = loadTop3();
+      const text = (v[i].text||'').trim();
+      if (!text){ toast('Add text before promoting', '#F97316'); return; }
+      const d = boardData();
+      if (!d.now) d.now = [];
+      d.now.push({id: uid(), title: text, project:'', source:'Local', due:null, overdue:false});
+      saveBoard(d);
+      toast('Promoted to Now', '#F59E0B', text);
+      if (priTab === 'board') renderBoard();
+    });
+  });
+  // carryover check
+  const box2 = $('#carryoverBox');
+  box2.innerHTML = '';
+  if (!isSample()){
+    const yest = new Date(); yest.setDate(yest.getDate()-1);
+    const ykey = `pihub-office-top3-${yest.getFullYear()}-${String(yest.getMonth()+1).padStart(2,'0')}-${String(yest.getDate()).padStart(2,'0')}`;
+    const ydata = loadJSON(ykey, null);
+    if (ydata && ydata.some(t => t.text && !t.done)){
+      const n = ydata.filter(t => t.text && !t.done).length;
+      box2.innerHTML = `<div class="carryover"><span>${n} unfinished from yesterday</span><button data-carry>Carry over</button></div>`;
+      $('[data-carry]', box2).addEventListener('click', () => {
+        const cur = loadTop3();
+        let slot = 0;
+        ydata.filter(t => t.text && !t.done).forEach(t => {
+          while (slot < 3 && cur[slot].text) slot++;
+          if (slot < 3){ cur[slot].text = t.text; cur[slot].done = false; slot++; }
+        });
+        saveTop3(cur); renderTop3(); box2.innerHTML = '';
+        toast('Carried over', '#F59E0B');
+      });
+    }
+  }
+}
+let liveEvents = null;
+async function loadCalendar(){
+  try { const m = await piFetch('/api/morning?since=' + Math.floor(Date.now() / 1000 - 86400)); liveEvents = m.events || []; }
+  catch (e) { liveEvents = null; }
+  renderTimeline(); renderNextUp();
+}
+const evTime = (e) => e.all_day ? 'All day' : String(e.start || '').slice(11, 16);
+function renderTimeline(){
+  const el = $('#timeline');
+  if (!isSample() && liveEvents && liveEvents.length){
+    const now = new Date().toTimeString().slice(0, 5);
+    el.innerHTML = liveEvents.map(e => { const t = evTime(e), past = !e.all_day && t < now;
+      return `<div class="tlrow ${past ? 'past' : ''}"><span class="time">${esc(t)}</span><span class="bar"></span><span class="title">${esc(e.summary || 'Untitled')}</span><span class="loc">${esc(e.location || '')}</span></div>`; }).join('');
+    return;
+  }
+  if (isSample()){
+    el.innerHTML = SAMPLE_TIMELINE.map(t => `
+      <div class="tlrow ${t.now?'now':''} ${t.done?'past':''}">
+        <span class="time">${t.time}</span><span class="bar"></span>
+        <span class="title">${esc(t.title)}</span>${t.now?'<span class="nowchip">NOW</span>':''}
+        <span class="loc">${esc(t.loc)}</span>
+      </div>`).join('');
+    return;
+  }
+  el.innerHTML = `<div class="empty">No calendar connected. Today's events will show here.<br><button class="btn" onclick="openConnect()">Connect a calendar</button><br><span style="font-size:10px;margin-top:6px;display:block">Open month view → (coming soon)</span></div>`;
+}
+function renderNextUp(){
+  const el = $('#nextup');
+  if (isSample()){
+    el.innerHTML = `<div class="title">Design review – Pi Hub</div><div class="countdown">in 1h 49m</div>
+      <div class="actions"><button class="pri" data-prep>Prep this meeting</button><button data-recordnotes>Record notes</button></div>`;
+    $('[data-prep]', el).addEventListener('click', () => {
+      showGenSheet(`
+        <h3>Prep: Design review – Pi Hub</h3>
+        <p class="desc">in 1h 49m · Office <span class="chip sample">SAMPLE</span></p>
+        <p class="desc">Related notes: none found — Files isn't connected to this project yet.</p>
+        <div class="srcrow" style="flex-wrap:wrap;gap:8px;background:none;border:0;padding:0">
+          <button data-asksb style="height:30px;padding:0 12px;border-radius:6px;border:1px solid var(--amber);color:var(--amber);font-size:10px;font-weight:700">Ask second brain to summarize</button>
+          <button data-recordnotes2 style="height:30px;padding:0 12px;border-radius:6px;border:1px solid var(--line2);color:var(--t2);font-size:10px;font-weight:700">Record notes</button>
+        </div>`);
+      const body = $('#genSheetBody');
+      $('[data-asksb]', body).addEventListener('click', () => toast('Second brain', '#64748B', 'context = Office'));
+      $('[data-recordnotes2]', body).addEventListener('click', () => toast('Recorder', '#64748B', 'not connected yet'));
+    });
+    $('[data-recordnotes]', el).addEventListener('click', () => toast('Recorder', '#64748B', 'not connected yet'));
+    return;
+  }
+  const now = new Date().toTimeString().slice(0, 5);
+  const next = (liveEvents || []).find(e => !e.all_day && evTime(e) >= now);
+  if (next){ el.innerHTML = `<div class="title">${esc(next.summary || 'Untitled')}</div><div class="countdown">at ${esc(evTime(next))}</div>`; return; }
+  el.innerHTML = liveEvents ? `<div class="empty" style="padding:8px">Nothing else on the calendar today.</div>` : `<div class="empty" style="padding:8px">Nothing scheduled. Connect a calendar to see next up.</div>`;
+}
+let timerVal = 25*60, timerRunning = false, timerInt = null;
+function updateTimer(){ const m = Math.floor(timerVal/60), s = timerVal%60; $('#timer').textContent = `${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}`; }
+function startTimer(){ if (timerRunning) return; timerRunning = true; $('#timerStart').textContent = 'Pause'; timerInt = setInterval(() => { if (timerVal>0){ timerVal--; updateTimer(); } else { clearInterval(timerInt); timerRunning=false; $('#timerStart').textContent='Start'; toast('Focus done', '#F59E0B'); } }, 1000); }
+function pauseTimer(){ timerRunning=false; clearInterval(timerInt); $('#timerStart').textContent='Start'; }
+function resetTimer(){ pauseTimer(); timerVal=25*60; updateTimer(); }
+
+/* ---------- Priorities ---------- */
+let priTab = layout.prioritiesTab || 'board';
+function boardData(){
+  if (isSample()){
+    return SAMPLE_BOARD;
+  }
+  // load from storage or empty
+  const cols = loadJSON(BKEY, {now:[], next:[], later:[], done:[]});
+  return cols;
+}
+function saveBoard(d){ saveJSON(BKEY, d); }
+function renderPriTabs(){
+  $$('[data-pri]').forEach(b => { const on = b.dataset.pri === priTab; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); b.tabIndex = on ? 0 : -1; });
+  $('#priBoard').hidden = priTab !== 'board';
+  $('#priProjects').hidden = priTab !== 'projects';
+  $('#priInbox').hidden = priTab !== 'inbox';
+}
+function switchPriTab(tab){ priTab = tab; layout.prioritiesTab = tab; saveJSON(LKEY, layout); renderPriTabs(); renderPriorities(); }
+function announceBoard(msg){ $('#boardAnnounce').textContent = msg; }
+function cardHtml(c, key){
+  const label = `${c.title}${c.project?', '+c.project:''}, ${c.source||'Local'}${c.due?(c.overdue?', overdue':', due '+c.due):''}`;
+  return `<div class="card" data-card="${c.id}" data-col="${key}" tabindex="0" role="button" aria-label="${esc(label)}">
+      <div class="title">${esc(c.title)}${isSample()?' <span class="chip sample">SAMPLE</span>':''}</div>
+      <div class="meta">
+        ${c.project?`<span class="pchip">${esc(c.project)}</span>`:''}
+        <span class="pchip source">${esc(c.source||'Local')}</span>
+        ${c.due?`<span class="pchip ${c.overdue?'overdue':'due'}">${c.overdue?'▲ overdue':esc(c.due)}</span>`:''}
+      </div>
+    </div>`;
+}
+function moveCardTo(id, toKey){
+  if (isSample()){ toast('Sample mode: read-only', '#F59E0B'); return; }
+  const d = boardData();
+  let found = null;
+  for (const k of ['now','next','later','done']){ const i = (d[k]||[]).findIndex(x=>x.id===id); if (i>=0){ found = d[k].splice(i,1)[0]; break; } }
+  if (!found) return;
+  if (!d[toKey]) d[toKey] = [];
+  d[toKey].push(found);
+  saveBoard(d); renderBoard();
+  announceBoard(`${found.title} moved to ${toKey.toUpperCase()}`);
+}
+function markCardDone(id){
+  if (isSample()){ toast('Sample mode: read-only', '#F59E0B'); return; }
+  const d = boardData();
+  let found = null, fromKey = null;
+  for (const k of ['now','next','later','done']){ const i = (d[k]||[]).findIndex(x=>x.id===id); if (i>=0){ found = d[k].splice(i,1)[0]; fromKey = k; break; } }
+  if (!found) return;
+  if (fromKey !== 'done'){ found.doneAt = Date.now(); d.done.push(found); } else { d.done.push(found); }
+  saveBoard(d); renderBoard();
+  announceBoard(`${found.title} marked done`);
+}
+function deleteCard(id){
+  if (isSample()){ toast('Sample mode: read-only', '#F59E0B'); return; }
+  const d = boardData();
+  let title = '';
+  for (const k of ['now','next','later','done']){ const i = (d[k]||[]).findIndex(x=>x.id===id); if (i>=0){ title = d[k][i].title; d[k].splice(i,1); break; } }
+  saveBoard(d); renderBoard();
+  toast('Priority deleted', '#F97316', title);
+}
+function editCardTitle(id, newTitle){
+  if (isSample()) return;
+  const d = boardData();
+  for (const k of ['now','next','later','done']){ const c = (d[k]||[]).find(x=>x.id===id); if (c){ c.title = newTitle; break; } }
+  saveBoard(d); renderBoard();
+}
+function openCardSheet(id, key){
+  if (isSample()){ toast('Sample mode: read-only', '#F59E0B'); return; }
+  const d = boardData();
+  const c = (d[key]||[]).find(x=>x.id===id);
+  if (!c) return;
+  const cols = ['now','next','later'].filter(k => k !== key);
+  const moveBtns = cols.map(k => `<button data-cardmove="${k}" style="height:28px;padding:0 10px;border-radius:4px;border:1px solid var(--line2);color:var(--t2);font-size:10px;font-weight:700">Move to ${k.toUpperCase()}</button>`).join('');
+  showGenSheet(`
+    <h3>${esc(c.title)}</h3>
+    <p class="desc">${esc(c.project||'No project')} · ${esc(c.source||'Local')}${c.due?(c.overdue?' · overdue':' · due '+esc(c.due)):''}</p>
+    <div style="display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px">
+      ${moveBtns}
+      ${key!=='done'?`<button data-carddone style="height:28px;padding:0 10px;border-radius:4px;border:1px solid var(--amber);color:var(--amber);font-size:10px;font-weight:700">Mark done</button>`:''}
+      <button data-carddelete style="height:28px;padding:0 10px;border-radius:4px;border:1px solid var(--red);color:var(--red);font-size:10px;font-weight:700">Delete</button>
+    </div>
+    <label style="display:block;font-size:11px;color:#8B95A7;margin-bottom:4px">Title</label>
+    <input id="cardEditInput" value="${esc(c.title)}" style="width:100%;height:32px;padding:0 10px;border-radius:6px;background:#070B14;border:1px solid var(--line);color:var(--t1);font-size:12px">
+    <button id="cardEditSave" style="margin-top:10px;height:30px;padding:0 14px;border-radius:6px;background:var(--amber);color:#05070D;font-size:10px;font-weight:700">Save title</button>
+  `);
+  const body = $('#genSheetBody');
+  $$('[data-cardmove]', body).forEach(b => b.addEventListener('click', () => { moveCardTo(id, b.dataset.cardmove); closeOverlay(); }));
+  const doneBtn = $('[data-carddone]', body);
+  if (doneBtn) doneBtn.addEventListener('click', () => { markCardDone(id); closeOverlay(); });
+  $('[data-carddelete]', body).addEventListener('click', () => { deleteCard(id); closeOverlay(); });
+  $('#cardEditSave', body).addEventListener('click', () => { const v = $('#cardEditInput').value.trim(); if (v){ editCardTitle(id, v); toast('Title updated', '#F59E0B'); } closeOverlay(); });
+}
+function renderBoard(){
+  const el = $('#priBoard');
+  const data = boardData();
+  const col = (key, label) => {
+    const items = data[key] || [];
+    const cards = items.map(c => cardHtml(c, key)).join('');
+    return `<div class="col"><div class="colhead">${label} <span class="count">${items.length}</span></div>${cards || '<div class="hint">Empty</div>'}</div>`;
+  };
+  const doneItems = data.done || [];
+  const doneBody = doneItems.map(c => cardHtml(c, 'done')).join('') || '<div class="hint">Nothing done yet</div>';
+  el.innerHTML = `<div class="board">
+    ${col('now','NOW')}
+    ${col('next','NEXT')}
+    ${col('later','LATER')}
+    <details class="donegroup"><summary>Done today (${doneItems.length})</summary><div class="col">${doneBody}</div></details>
+  </div>
+  <div class="addpri"><input id="priInput" placeholder="+ Add priority" aria-label="Add priority"><button id="priAdd">Add</button></div>`;
+  // wire cards: tap opens detail sheet; [ / ] moves column while focused; Enter/Space opens sheet
+  $$('.card', el).forEach(card => {
+    card.addEventListener('click', () => openCardSheet(card.dataset.card, card.dataset.col));
+    card.addEventListener('keydown', e => {
+      if (e.key === 'Enter' || e.key === ' '){ e.preventDefault(); openCardSheet(card.dataset.card, card.dataset.col); }
+      else if (e.key === '[' || e.key === ']'){
+        e.preventDefault();
+        if (isSample()){ toast('Sample mode: read-only', '#F59E0B'); return; }
+        const curKey = card.dataset.col;
+        if (curKey === 'done') return;
+        const order = ['now','next','later'];
+        const idx = order.indexOf(curKey);
+        const newIdx = e.key === ']' ? Math.min(order.length-1, idx+1) : Math.max(0, idx-1);
+        moveCardTo(card.dataset.card, order[newIdx]);
+      }
+    });
+  });
+  const addBtn = $('#priAdd');
+  if (addBtn){
+    addBtn.addEventListener('click', () => {
+      const inp = $('#priInput'); const v = inp.value.trim(); if (!v) return;
+      if (isSample()){ toast('Sample mode: read-only', '#F59E0B'); return; }
+      const d = boardData(); if (!d.next) d.next = [];
+      d.next.push({id: uid(), title: v, project:'', source:'Local', due:null, overdue:false});
+      saveBoard(d); inp.value=''; renderBoard(); toast('Priority added', '#F59E0B');
+    });
+    $('#priInput').addEventListener('keydown', e => { if (e.key === 'Enter'){ e.preventDefault(); addBtn.click(); } });
+  }
+}
+function renderProjects(){
+  const el = $('#priProjects');
+  if (isSample()){
+    el.innerHTML = SAMPLE_PROJECTS.map(p => `<div class="projrow"><span class="name">${esc(p.name)}</span><span class="counts">${esc(p.counts)}</span></div>`).join('') + `<div class="hint">+ New project (coming soon)</div>`;
+    return;
+  }
+  el.innerHTML = `<div class="empty">No projects yet. Projects appear when you label a capture or add one here.<br><button class="btn">+ New project</button></div>`;
+}
+function renderInbox(){
+  const el = $('#priInbox');
+  if (isSample()){
+    el.innerHTML = SAMPLE_INBOX.map(i => `<div class="inboxrow"><span class="src">${i.src}</span><span class="title">${esc(i.title)}</span><span class="sugg">${esc(i.sugg)}</span><button class="act">Make priority</button></div>`).join('');
+    return;
+  }
+  el.innerHTML = `<div class="empty">No Office feeds connected.<br><button class="btn" onclick="openConnect()">Connect</button></div>`;
+}
+function renderPriorities(){
+  renderPriTabs();
+  if (priTab === 'board') renderBoard();
+  else if (priTab === 'projects') renderProjects();
+  else renderInbox();
+}
+
+/* ---------- overlays (connect sheet, generic sheet) ---------- */
+function openOverlay(sheetEl){ $$('.sheet').forEach(s => s.classList.remove('on')); $('#scrim').classList.add('on'); sheetEl.classList.add('on'); }
+function closeOverlay(){ $('#scrim').classList.remove('on'); $$('.sheet').forEach(s => s.classList.remove('on')); }
+function showGenSheet(html){ $('#genSheetBody').innerHTML = html; openOverlay($('#genSheet')); }
+function openConnect(){ location.href = '/connectors'; }   // the Pi's Connect page: chats, Gmail, calendar, feeds
+function closeConnect(){ closeOverlay(); }
+function renderConnect(){
+  const el = $('#connectSources');
+  const srcs = [
+    {icon:'', name:'PC office (Coco)', status:'Unknown — no status endpoint yet', btn:'Connect PC office'},
+    {icon:'', name:'Calendar', status:'Not connected', btn:'Connect a calendar'},
+    {icon:'', name:'Mail feed', status:'Not connected', btn:'Connect mail'},
+  ];
+  el.innerHTML = srcs.map(s => `
+    <div class="srcrow"><span class="icon">${s.icon}</span><div class="info"><div class="name">${esc(s.name)}</div><div class="status">${esc(s.status)}</div></div>
+    <button>${esc(s.btn)}</button></div>`).join('');
+}
+
+/* ---------- render all ---------- */
+function renderAll(){
+  renderCocoThread();
+  renderJobs();
+  renderTop3();
+  renderTimeline();
+  renderNextUp();
+  renderPriorities();
+  // sync line
+  $('#syncText').textContent = cocoOffice.connected ? 'Office connected' : (cocoOffice.checked ? 'Office not reachable' : 'Checking…');
+  $('#syncLine').classList.toggle('connected', !!cocoOffice.connected);
+  // coco status
+  renderCocoStatusChip();
+  // today date
+  const d = new Date();
+  const dn = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+  const mn = ['January','February','March','April','May','June','July','August','September','October','November','December'];
+  $('#todayDate').textContent = `${dn[d.getDay()]}, ${d.getDate()} ${mn[d.getMonth()]}`;
+  $('#todaySub').textContent = `· ${dn[d.getDay()].slice(0,3)} ${d.getDate()} ${mn[d.getMonth()].slice(0,3)}`;
+  // day progress (08:00-18:00)
+  const start = 8*60, end = 18*60, now = d.getHours()*60 + d.getMinutes();
+  const pct = Math.max(0, Math.min(100, (now-start)/(end-start)*100));
+  $('#dayProgress').style.width = pct + '%';
+}
+
+/* ---------- events ---------- */
+// switcher
+$$('.switcher button').forEach(b => b.addEventListener('click', () => focusWin(b.dataset.win)));
+// expand
+$$('.expandbtn').forEach(b => b.addEventListener('click', () => expandWin(b.dataset.expand)));
+// coco tabs
+$$('[data-cocotab]').forEach(b => b.addEventListener('click', () => switchCocoTab(b.dataset.cocotab)));
+// coco send
+$('#cocoSend').addEventListener('click', sendCoco);
+$('#cocoInput').addEventListener('keydown', e => { if (e.key === 'Enter' && (e.ctrlKey||e.metaKey)){ e.preventDefault(); sendCoco(); } });
+$('#cocoThread').addEventListener('click', e => { const b = e.target.closest('[data-retry]'); if (b && b.dataset.retry) retryCoco(b.dataset.retry); });
+// chips
+$$('.chipbtn').forEach(b => b.addEventListener('click', () => fillChip(b.dataset.chip)));
+// timer
+$('#timerStart').addEventListener('click', () => timerRunning ? pauseTimer() : startTimer());
+$('#timerReset').addEventListener('click', resetTimer);
+$('#quickNoteBtn').addEventListener('click', () => toast('Quick Note', '#94A3B8', 'saved to Office'));
+// pri tabs
+$$('[data-pri]').forEach(b => b.addEventListener('click', () => switchPriTab(b.dataset.pri)));
+// connect
+$('#connectBtn').addEventListener('click', openConnect);
+$('#closeSheet').addEventListener('click', closeConnect);
+$('#closeGenSheet').addEventListener('click', closeOverlay);
+$('#scrim').addEventListener('click', closeOverlay);
+// overflow menu
+function toggleOverflowMenu(show){
+  const menu = $('#overflowMenu');
+  const willShow = show != null ? show : menu.hidden;
+  menu.hidden = !willShow;
+  $('#overflowBtn').setAttribute('aria-expanded', willShow);
+  if (willShow) $('#sampleToggle').checked = isSample();
+}
+$('#overflowBtn').addEventListener('click', e => { e.stopPropagation(); toggleOverflowMenu(); });
+document.addEventListener('click', e => { if (!e.target.closest('.menu') && !e.target.closest('#overflowBtn')) toggleOverflowMenu(false); });
+$('#sampleToggle').addEventListener('change', e => { setSample(e.target.checked); toast(e.target.checked ? 'Sample content on' : 'Sample content off', '#F59E0B'); });
+$('#resetLayoutBtn').addEventListener('click', () => {
+  layout = {expanded:null, prioritiesTab:'board', sample:layout.sample};
+  saveJSON(LKEY, layout);
+  $$('.win').forEach(w => w.classList.remove('expanded'));
+  $$('.expandbtn').forEach(b => { b.setAttribute('aria-expanded','false'); b.textContent = '⤢'; });
+  priTab = 'board'; renderPriTabs(); renderPriorities();
+  toggleOverflowMenu(false);
+  toast('Window layout reset', '#F59E0B');
+});
+$('#aboutOfficeBtn').addEventListener('click', () => {
+  toggleOverflowMenu(false);
+  showGenSheet(`<h3>About Office</h3><p class="desc">The Office desk holds three windows — Coco, Today and Priorities. Coco talks to the PC-side Kind Koala agent; Today and Priorities are local-first and work without any connection. Connect a calendar, mail feed or your PC office to fill them with real data.</p>`);
+});
+$('#sampleOff').addEventListener('click', () => { setSample(false); toast('Sample content off', '#F59E0B'); });
+$('#planDayBtn').addEventListener('click', () => toast('Second brain', '#64748B', 'context = Office · "Plan today"'));
+// back home
+$('#backHome').addEventListener('click', () => { window.location.href = 'pi-hub-home-v6.html'; });
+// dock
+$$('.dock .seg button').forEach(b => b.addEventListener('click', () => {
+  const d = b.dataset.d;
+  if (d === 'home'){ window.location.href = 'pi-hub-home-v6.html'; return; }
+  toast(d.charAt(0).toUpperCase()+d.slice(1) + ' not connected yet', '#64748B');
+}));
+$('#brainBtn').addEventListener('click', () => toast('Second brain', '#64748B', 'context = Office'));
+
+// keyboard
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape'){ if ($('.sheet.on')) closeOverlay(); else toggleOverflowMenu(false); }
+});
+
+// expose for inline handlers
+window.openConnect = openConnect;
+window.checkCocoStatus = () => checkCocoStatus().then(renderAll);
+// init
+if (isSample()) $('#sampleBanner').classList.add('on');
+renderAll();
+focusWin('coco');
+checkCocoStatus().then(() => renderAll());
+loadCalendar();
+// apply expanded
+if (layout.expanded) expandWin(layout.expanded);
+// apply sample expanded state for expandbtn labels already handled
+})();
+</script>
+<link rel="stylesheet" href="pihub-live.css">
+<script>document.body.dataset.plRealm = "office";</script>
+<script src="pihub-live.js"></script>
+</body>
+</html>

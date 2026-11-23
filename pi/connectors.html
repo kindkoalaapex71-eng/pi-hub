@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Connect · Pi Hub</title>
+<!-- One page to connect everything: chat tabs on your PC (one tap, no extension popup), then feeds,
+     mail, calendars, APIs and logins through a single "paste anything" box, then the basic settings. -->
+<style>
+  :root { --bg: #0d0f14; --card: #171b25; --line: #2a3142; --ink: #eef0f6; --muted: #a3abc2; --accent: #7aa2ff; --on: #0b1020; --ok: #53d69b; --bad: #ff7a8c; --warn: #ffc857; color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  body { margin: 0; background: radial-gradient(900px 500px at 15% -10%, #26304f 0%, transparent 60%), var(--bg); background-attachment: fixed; color: var(--ink); font: 17px/1.45 system-ui, "Segoe UI", Roboto, "Noto Sans", sans-serif; }
+  header { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; gap: 14px; padding: 12px 20px; background: #0d0f14ee; border-bottom: 1px solid var(--line); }
+  header h1 { font-size: 22px; margin: 0; flex: 1; }
+  main { max-width: 940px; margin: 0 auto; padding: 18px 20px 80px; display: flex; flex-direction: column; gap: 14px; }
+  h2 { font-size: 24px; margin: 22px 0 0; letter-spacing: -0.01em; } h2 + p { margin: 0; color: var(--muted); }
+  h3 { margin: 0; font-size: 17px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; display: flex; flex-direction: column; gap: 10px; }
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .grow { flex: 1; min-width: 0; }
+  .muted { color: var(--muted); font-size: 15px; } .bad { color: var(--bad); } .good { color: var(--ok); } .warn { color: var(--warn); }
+  .btn { min-height: 48px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--line); background: #1f2533; color: var(--ink); font: inherit; font-weight: 650; cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; justify-content: center; white-space: nowrap; transition: transform .15s; }
+  .btn:active { transform: scale(.96); } .btn:disabled { opacity: .5; }
+  .btn.main { background: var(--accent); border-color: var(--accent); color: var(--on); }
+  input { min-height: 48px; width: 100%; padding: 0 14px; border-radius: 12px; border: 1px solid var(--line); background: #0b0e15; color: var(--ink); font: inherit; outline: none; }
+  input:focus { border-color: var(--accent); } input::placeholder { color: #7f88a0; }
+  input[type=checkbox] { width: 26px; min-height: 26px; height: 26px; accent-color: var(--accent); }
+  label { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spacing: .07em; font-weight: 700; display: block; margin-bottom: 4px; }
+  .line { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--line); } .line:first-of-type { border-top: 0; }
+  .line .t { flex: 1; min-width: 0; } .line .t b { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .line input { width: 150px; flex: none; }
+  .tag { width: 40px; height: 40px; border-radius: 11px; display: grid; place-items: center; font-weight: 800; font-size: 17px; color: var(--on); background: var(--c, var(--accent)); flex: none; }
+  .dot { width: 11px; height: 11px; border-radius: 50%; background: #56607a; flex: none; } .dot.ok { background: var(--ok); } .dot.bad { background: var(--bad); }
+  .hero { border-color: #3d5fb8; background: linear-gradient(135deg, #1a2440, #171b25); }
+  .pills { display: flex; gap: 8px; flex-wrap: wrap; } .pills .btn { min-height: 42px; border-radius: 999px; font-size: 15px; font-weight: 600; } .pills .btn.on { background: var(--accent); color: var(--on); }
+  .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .tile { text-align: left; align-items: flex-start; flex-direction: column; gap: 6px; padding: 14px; min-height: 104px; white-space: normal; } .tile span { color: var(--muted); font-size: 14px; font-weight: 500; }
+  ol { margin: 0; padding-left: 22px; } ol li { margin: 3px 0; }
+  code { background: #0b0e15; border: 1px solid var(--line); border-radius: 8px; padding: 3px 7px; word-break: break-all; font-size: 14px; }
+  #msg { position: sticky; top: 70px; z-index: 2; }
+  .more { color: var(--accent); background: none; border: 0; font: inherit; font-weight: 650; padding: 8px 0; cursor: pointer; text-align: left; }
+  /* Shared Pi Hub polish, applied to the standalone setup page as well. */
+  :root { --bg:#0b1020; --card:#131d32; --line:#2b3a56; --ink:#f1f5fb; --muted:#9aa9c0; --accent:#7dd3fc; --on:#062038; --ok:#51d6a1; --bad:#fb7185; --warn:#f5b950; }
+  body { background:radial-gradient(700px 360px at 10% -15%,#7dd3fc20,transparent 70%),radial-gradient(620px 380px at 100% 110%,#5865a51c,transparent 72%),var(--bg); font-family:Inter,system-ui,"Segoe UI",sans-serif; }
+  header { background:#0b1220ed; border-color:#ffffff12; backdrop-filter:blur(14px); padding:14px max(20px,calc((100vw - 1000px)/2)); }
+  header h1 { font:650 22px "Space Grotesk",Inter,system-ui,sans-serif; }
+  main { max-width:1000px; gap:16px; padding-top:24px; }
+  h2 { margin-top:12px; font:650 20px "Space Grotesk",Inter,system-ui,sans-serif; }
+  .card { border-radius:18px; padding:18px 20px; background:#131d32ed; box-shadow:0 12px 30px #02061742; }
+  .hero { border-color:#315a79; background:linear-gradient(120deg,#163044,#131d32); }
+  .btn { min-height:44px; border-radius:12px; border-color:#2b3a56; background:#1a2740; font-size:14px; transition:transform .14s,border-color .18s,background .18s; }
+  .btn:hover { border-color:#7dd3fc; } .btn.main { background:#7dd3fc; border-color:#7dd3fc; color:#062038; }
+  input,select,textarea { border:1px solid #2b3a56; border-radius:12px; background:#10182b; color:#f1f5fb; font:14px Inter,system-ui,sans-serif; }
+  input:focus,select:focus,textarea:focus { outline:2px solid #7dd3fc; outline-offset:1px; }
+  label { color:#9aa9c0; font-size:11px; letter-spacing:.1em; }
+  code { border-color:#2b3a56; border-radius:7px; background:#0b1020; }
+  .tag { border-radius:12px; box-shadow:0 7px 15px #02061738; }
+  @media(max-width:640px) { header { padding:12px 16px; } main { padding:16px 14px 60px; } .row > .grow { flex-basis:100%; } }
+</style>
+</head>
+<body>
+<header><a class="btn" href="/">← Home</a><h1>Connect</h1></header>
+<main>
+  <div id="msg"></div>
+
+  <h2>Logins</h2><p>See which accounts Chrome on your PC is signed in to (Canvas, Google and any site you add), and sign in. No passwords are saved here.</p>
+  <div class="card"><div class="row"><a class="btn main" href="/#/logins">Open Logins</a><span class="muted">Sign in once in Chrome and School pages and your chats can use it.</span></div></div>
+
+  <h2>Chats on your PC</h2><p>Every tab open in your Chrome profiles. Tap Connect and Pi Hub can read its replies and send to it.</p>
+  <div id="chats"></div>
+
+  <h2>Everything else</h2><p>Feeds, mail, calendars, web pages, APIs and logins.</p>
+  <div class="card hero">
+    <h3>Paste anything</h3>
+    <div class="muted">A link (blog, journal, calendar, any page, an API), a Gmail address, a Telegram bot token, <code>owner/repo</code>, or just a topic. It works out the rest and asks only for what's missing, like a password.</div>
+    <div class="row"><input class="grow" id="paste" placeholder="https://…   you@gmail.com   brain imaging" autocomplete="off"><button class="btn main" id="pasteGo">Add</button></div>
+    <label>Or one tap</label>
+    <div class="pills" id="recipes"></div>
+    <div id="recipeAsk"></div>
+  </div>
+  <div id="form"></div>
+  <div id="mine"></div>
+  <button class="more" id="showTypes">Pick a type yourself</button>
+  <div class="grid" id="types" hidden></div>
+
+  <h2>Basics</h2><p>Set once. Saved passwords and keys are never shown again.</p>
+  <div id="basics" style="display:flex;flex-direction:column;gap:12px"></div>
+</main>
+<script>
+"use strict";
+const $ = (id) => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids.flat().filter((k) => k != null && k !== false)); return e; };
+const _rc = Element.prototype.replaceChildren;
+Element.prototype.replaceChildren = function (...k) { return _rc.apply(this, k.flat().filter((x) => x != null && x !== false)); };
+if (location.hash.startsWith("#token=")) { try { localStorage.setItem("piToken", decodeURIComponent(location.hash.slice(7))); } catch (e) {} history.replaceState(null, "", location.pathname); }
+async function api(path, body) {
+  const opt = { headers: {} };
+  if (body !== undefined) { opt.method = "POST"; opt.body = JSON.stringify(body); opt.headers["Content-Type"] = "application/json"; }
+  let tok = ""; try { tok = localStorage.getItem("piToken") || ""; } catch (e) {}
+  if (tok) opt.headers.Authorization = "Bearer " + tok;
+  const r = await fetch(path, opt); const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(String(data.error || "Something went wrong").replace(/\s*\([A-Za-z_.]*(Error|Exception)[^)]*\)/g, ""));
+  return data;
+}
+function say(text, kind) { $("msg").replaceChildren(text ? el("div", { className: "card " + (kind || ""), textContent: text }) : null); }
+const btn = (text, cls, fn) => { const b = el("button", { className: "btn " + (cls || ""), textContent: text }); b.onclick = async () => { b.disabled = true; try { await fn(b); } catch (e) { say(e.message, "bad"); } b.disabled = false; }; return b; };
+const ago = (t) => { if (!t) return "never"; const s = Date.now() / 1000 - t; return s < 90 ? "just now" : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`; };
+const COLORS = ["#7aa2ff", "#53d69b", "#ffc857", "#ff8fa3", "#c79bff", "#5ad1e6", "#ffa36c"];
+const tag = (text) => { let n = 0; for (const c of text) n += c.charCodeAt(0); const t = el("span", { className: "tag", textContent: (text[0] || "?").toUpperCase() }); t.style.setProperty("--c", COLORS[n % COLORS.length]); return t; };
+
+/* ---------- chats: tabs in your Chrome profiles ---------- */
+const showAll = {};
+async function loadChats() {
+  let data;
+  try { data = await api("/api/chats"); }
+  catch (e) { return $("chats").replaceChildren(el("div", { className: "card" }, el("div", { className: "bad", textContent: e.message }), el("div", { className: "muted", textContent: "Chats live on your PC. Check the PC is on, then fill in the PC hub address and token under Basics below." }))); }
+  if (!data.profiles.length) return $("chats").replaceChildren(el("div", { className: "card" }, el("h3", { textContent: "No Chrome profile is connected yet" }),
+    el("ol", {}, el("li", { textContent: "On the PC, open chrome://extensions and turn on Developer mode." }), el("li", { textContent: "Click Load unpacked and pick the pi-hub/extension folder." }),
+      el("li", { textContent: "Click the extension, type a name for this Chrome profile and paste the hub token once. After that, everything is done from this page." }))));
+  $("chats").replaceChildren(...data.profiles.map((p) => {
+    const c = el("div", { className: "card" }, el("div", { className: "row" }, tag(p.profile), el("h3", { className: "grow", textContent: `Chrome profile: ${p.profile}` })));
+    for (const t of p.connected) c.append(el("div", { className: "line" }, el("span", { className: "dot " + (t.open ? "ok" : "bad") }),
+      el("div", { className: "t" }, el("b", { textContent: t.name }), el("span", { className: "muted", textContent: `${t.host}${t.open ? "" : " · tab is closed"}` })),
+      btn("Test", "", async () => say((await api("/api/chats/test", { target: `${p.profile}/${t.name}` })).message, "good")),
+      btn("Disconnect", "", async () => { await api("/api/chats/disconnect", { target: `${p.profile}/${t.name}` }); say(`${t.name} disconnected.`, "good"); setTimeout(loadChats, 400); })));
+    if (p.old_extension) c.append(el("div", { className: "warn", textContent: "To connect more tabs from here, update the extension in this Chrome profile: open chrome://extensions and click the reload arrow on Research Hub Relay." }));
+    const chatTabs = p.open.filter((t) => t.chat), others = p.open.filter((t) => !t.chat), list = showAll[p.profile] ? p.open : chatTabs;
+    if (!p.old_extension && !p.open.length) c.append(el("div", { className: "muted", textContent: "No other tabs are open in this profile." }));
+    if (list.length) c.append(el("label", { textContent: showAll[p.profile] ? "Open tabs" : "AI chats open right now" }));
+    for (const t of list) {
+      const name = el("input", { value: t.suggest, ariaLabel: "Name" });
+      c.append(el("div", { className: "line" }, el("div", { className: "t" }, el("b", { textContent: t.title }), el("span", { className: "muted", textContent: t.host })), name,
+        btn("Connect", "main", async () => { await api("/api/chats/connect", { profile: p.profile, tab_id: t.id, name: name.value.trim() }); say(`Connected as ${name.value.trim()}.`, "good"); setTimeout(loadChats, 500); })));
+    }
+    if (others.length) { const m = el("button", { className: "more", textContent: showAll[p.profile] ? "Show only AI chats" : `Show ${others.length} other open tab${others.length > 1 ? "s" : ""}` }); m.onclick = () => { showAll[p.profile] = !showAll[p.profile]; loadChats(); }; c.append(m); }
+    return c;
+  }), el("div", { className: "muted", textContent: "Another Chrome profile? Load the extension there and paste the hub token once. Its tabs then show up here." }));
+}
+
+/* ---------- everything else ---------- */
+let TYPES = [];
+async function load() {
+  let data; try { data = await api("/api/connectors"); } catch (e) { return say(e.message, "bad"); }
+  TYPES = data.types;
+  if (!$("recipes").children.length) $("recipes").replaceChildren(...(data.recipes || []).map(recipePill));
+  $("types").replaceChildren(...TYPES.map((t) => { const b = el("button", { className: "btn tile" }, el("b", { textContent: t.title }), el("span", { textContent: t.blurb })); b.onclick = () => openForm(t); return b; }));
+  $("mine").replaceChildren(data.connectors.length ? el("div", { className: "card" }, el("h3", { textContent: "Connected" }), data.connectors.map(row)) : null);
+}
+function row(c) {
+  const t = TYPES.find((x) => x.type === c.type) || {};
+  const state = !c.enabled ? "" : c.last_error ? "bad" : c.last_ok ? "ok" : "";
+  const extra = [];
+  if (c.last_error && c.enabled) extra.push(el("div", { className: "bad", textContent: c.last_error }));
+  if (c.type === "webhook") { const url = location.origin + c.path; extra.push(el("div", {}, el("code", { textContent: url })), btn("Copy link", "", async () => { await navigator.clipboard.writeText(url); say("Link copied. Keep it private.", "good"); })); }
+  if (c.type === "telegram") {
+    if (c.chat) extra.push(el("div", { className: "good", textContent: `Only talks to ${c.chat}` }));
+    else if (c.waiting_chat) extra.push(btn(`Approve chat from ${c.waiting_chat.name}`, "main", async () => { await api(`/api/connectors/${c.id}/approve`, {}); say("Approved.", "good"); load(); }));
+    else extra.push(el("div", { className: "warn", textContent: "Send your bot a message in Telegram; it will show up here to approve." }));
+  }
+  return el("div", { className: "line", style: "flex-wrap:wrap" }, tag(t.title || c.type), el("span", { className: "dot " + state }),
+    el("div", { className: "t" }, el("b", { textContent: c.name }), el("span", { className: "muted", textContent: !c.enabled ? "Paused" : `${t.title || ""} · checked ${ago(c.last_run)}` }), extra),
+    btn("Test", "", async () => { say((await api(`/api/connectors/${c.id}/test`, {})).message, "good"); load(); }),
+    (t.fields || []).length ? btn("Edit", "", async () => openForm(t, c)) : null,
+    btn(c.enabled ? "Pause" : "Resume", "", async () => { await api(`/api/connectors/${c.id}/toggle`, {}); load(); }),
+    btn("Remove", "", async () => { if (confirm(`Remove ${c.name}?`)) { await api(`/api/connectors/${c.id}/delete`, {}); load(); } }));
+}
+function openForm(t, existing, prefill) {
+  const inputs = {};
+  const f = el("div", { className: "card hero" }, el("h3", { textContent: (existing ? "Edit " : "Add ") + t.title }), el("div", { className: "muted", textContent: t.blurb }),
+    prefill && prefill.why ? el("div", { className: "good", textContent: prefill.why }) : null, el("ol", {}, t.steps.map((s) => el("li", { textContent: s }))));
+  for (const fld of t.fields) {
+    const isSet = existing && existing.secrets_set.includes(fld.key);
+    const inp = inputs[fld.key] = el("input", { type: fld.secret ? "password" : "text", autocomplete: "off", placeholder: isSet ? "Saved. Leave blank to keep it." : (fld.placeholder || ""),
+      value: existing && !fld.secret ? (existing.config[fld.key] || "") : ((prefill && prefill.config[fld.key]) || "") });
+    f.append(el("div", {}, el("label", { textContent: fld.label }), inp));
+  }
+  const name = el("input", { placeholder: t.title, value: existing ? existing.name : ((prefill && prefill.name) || "") });
+  f.append(el("div", {}, el("label", { textContent: "Name (optional)" }), name), el("div", { className: "row" },
+    btn(existing ? "Save and test" : "Connect", "main grow", async () => {
+      const r = await api("/api/connectors", { id: existing ? existing.id : undefined, type: t.type, name: name.value, config: Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.value])) });
+      $("form").replaceChildren(); say(r.message, r.message.startsWith("Saved, but") ? "bad" : "good"); load();
+    }), btn("Cancel", "", async () => $("form").replaceChildren())));
+  $("form").replaceChildren(f); say(""); f.scrollIntoView({ behavior: "smooth", block: "center" });
+  const empty = Object.values(inputs).find((i) => !i.value); if (empty) empty.focus();
+}
+async function pasteGo() {
+  const text = $("paste").value.trim(); if (!text) return say("Paste a link, an address or a topic first.", "bad");
+  $("pasteGo").disabled = true; $("pasteGo").textContent = "Looking…";
+  try { const s = await api("/api/connectors/detect", { text }); openForm(TYPES.find((x) => x.type === s.type), null, s); $("paste").value = ""; } catch (e) { say(e.message, "bad"); }
+  $("pasteGo").disabled = false; $("pasteGo").textContent = "Add";
+}
+$("pasteGo").onclick = pasteGo; $("paste").onkeydown = (e) => { if (e.key === "Enter") pasteGo(); };
+function recipePill(r) {
+  const b = el("button", { className: "btn", textContent: r.title });
+  b.onclick = () => {
+    [...$("recipes").children].forEach((x) => x.classList.toggle("on", x === b));
+    const inp = el("input", { className: "grow", placeholder: `${r.ask}${r.example ? ", e.g. " + r.example : ""}` });
+    const go = btn("Connect", "main", async () => { const out = await api("/api/connectors/recipe", { recipe: r.id, value: inp.value }); say(out.message, out.message.startsWith("Saved, but") ? "bad" : "good"); $("recipeAsk").replaceChildren(); b.classList.remove("on"); load(); });
+    inp.onkeydown = (e) => { if (e.key === "Enter") go.click(); };
+    $("recipeAsk").replaceChildren(el("div", { className: "row" }, inp, go)); inp.focus();
+  };
+  return b;
+}
+$("showTypes").onclick = () => { $("types").hidden = !$("types").hidden; $("showTypes").textContent = $("types").hidden ? "Pick a type yourself" : "Hide the list"; };
+
+/* ---------- basics ---------- */
+async function loadBasics() {
+  let s; try { s = (await api("/api/settings")).settings; } catch (e) { return; }
+  $("basics").replaceChildren(...[...new Set(s.map((x) => x.group))].map((g) => {
+    const inputs = {}, d = el("div", { className: "card" }, el("h3", { textContent: g }));
+    for (const x of s.filter((x) => x.group === g)) {
+      const inp = inputs[x.key] = x.type === "bool" ? el("input", { type: "checkbox", checked: !!x.value })
+        : el("input", { type: x.secret ? "password" : "text", autocomplete: "off", value: x.secret ? "" : (x.value || ""), placeholder: x.secret && x.set ? "Saved. Leave blank to keep it." : "" });
+      d.append(x.type === "bool" ? el("div", { className: "row" }, inp, el("span", { textContent: x.label })) : el("div", {}, el("label", { textContent: x.label }), inp), x.help ? el("div", { className: "muted", textContent: x.help }) : null);
+    }
+    d.append(el("div", { className: "row" }, btn("Save", "main", async () => { await api("/api/settings", Object.fromEntries(Object.entries(inputs).map(([k, i]) => [k, i.type === "checkbox" ? i.checked : i.value]))); say(`${g} saved.`, "good"); loadBasics(); loadChats(); }),
+      btn("Test", "", async () => say((await api("/api/settings/test", { group: g })).message, "good"))));
+    return d;
+  }), el("div", { className: "card" }, el("h3", { textContent: "Backups" }), el("div", { className: "muted", textContent: "Everything is copied to the backups folder once a day; the last 7 are kept." }),
+    el("div", { className: "row" }, btn("Back up now", "main", async () => { const r = await api("/api/backup", {}); say(`Saved ${r.saved}.`, "good"); }))));
+}
+
+loadChats(); load(); loadBasics();
+setInterval(() => { if (!document.activeElement || document.activeElement.tagName !== "INPUT") loadChats(); }, 6000);
+setInterval(load, 20000);
+</script>
+</body>
+</html>

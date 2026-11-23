@@ -1,0 +1,15 @@
+/* Accessibility fixes from an axe scan (2026-11-22, Front-End-Checklist pass). Loaded last, so it wins without editing the other style files.
+   Every colour here was checked to reach at least 4.5:1 against the background it sits on. */
+.tab .on > b, .tab b, .tab.on b { color: #3b0c04; }
+/* keyboard focus you can actually see */
+:focus-visible { outline: 3px solid var(--acc); outline-offset: 3px; }
+.realm2:focus-within { outline: 3px solid var(--acc); outline-offset: 4px; }
+/* people who ask their system for less motion get less motion */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }
+}
+/* a calm shimmer for "loading" (30-seconds-of-css style), used by .skel */
+.skel { position: relative; overflow: hidden; border-radius: 16px; background: color-mix(in srgb, var(--ink) 7%, transparent); min-height: 64px; }
+.skel::after { content: ""; position: absolute; inset: 0; transform: translateX(-100%); background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--ink) 9%, transparent), transparent); animation: shimmer 1.3s ease-in-out infinite; }
+@keyframes shimmer { to { transform: translateX(100%); } }
+body[data-realm="school"] { --mute: #5a6375; }

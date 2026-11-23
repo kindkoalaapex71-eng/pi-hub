@@ -1,0 +1,251 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Research Hub</title>
+<style>
+  :root { --bg:#f4f5f2; --card:#fff; --ink:#1c211d; --muted:#667068; --line:#d9ddd6; --accent:#2f6b4f; --warn:#9a5b00; --bad:#a3312b; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#141714; --card:#1d221e; --ink:#e7ebe6; --muted:#98a39a; --line:#323a33; --accent:#6fbf96; --warn:#e0a84a; --bad:#ef8f88; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui, sans-serif; }
+  main { max-width:720px; margin:0 auto; padding:16px; }
+  h1 { font-size:20px; margin:4px 0 12px; }
+  h2 { font-size:13px; text-transform:uppercase; letter-spacing:.06em; color:var(--muted); margin:0 0 8px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:14px; margin-bottom:14px; }
+  label { display:block; font-size:13px; color:var(--muted); margin:10px 0 4px; }
+  select, textarea, input[type=text], input[type=password] { width:100%; padding:12px; font:inherit; color:var(--ink); background:var(--bg); border:1px solid var(--line); border-radius:8px; }
+  textarea { min-height:70px; resize:vertical; }
+  button { font:inherit; font-weight:600; padding:13px 16px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--ink); cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:var(--card); }
+  button:disabled { opacity:.5; cursor:default; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:12px; align-items:center; }
+  .check { display:flex; gap:8px; align-items:center; color:var(--ink); font-size:15px; margin:12px 0 0; }
+  .check input { width:20px; height:20px; }
+  .tab { display:flex; justify-content:space-between; gap:10px; padding:6px 0; border-top:1px solid var(--line); font-size:14px; }
+  .tab:first-of-type { border-top:0; }
+  .dim { color:var(--muted); }
+  .closed { color:var(--warn); }
+  pre { white-space:pre-wrap; word-break:break-word; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; max-height:260px; overflow:auto; font:13px/1.4 ui-monospace, monospace; margin:8px 0 0; }
+  #msg { min-height:22px; font-size:14px; margin-top:10px; }
+  #msg.bad { color:var(--bad); } #msg.good { color:var(--accent); }
+  .warn { color:var(--warn); font-size:14px; }
+  .dests { display:flex; flex-wrap:wrap; gap:8px; }
+  .dests label { display:flex; gap:8px; align-items:center; margin:0; padding:10px 12px; border:1px solid var(--line); border-radius:8px; color:var(--ink); font-size:15px; cursor:pointer; }
+  .dests input { width:18px; height:18px; }
+  .presets { display:flex; flex-wrap:wrap; gap:6px; margin-top:8px; }
+  .presets button { padding:6px 10px; font-size:13px; font-weight:500; }
+  .watch { border-top:1px solid var(--line); padding:10px 0; }
+  .watch:first-of-type { border-top:0; }
+  .watch .head { display:flex; justify-content:space-between; gap:10px; font-size:14px; }
+  .st-waiting { color:var(--warn); } .st-done { color:var(--accent); } .st-error, .st-timeout { color:var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <h1>Research Hub</h1>
+
+  <section id="tokenBox" hidden>
+    <h2>Hub token</h2>
+    <input type="password" id="tokenInput" placeholder="Paste the token hub.py printed">
+    <div class="row"><button class="primary" id="tokenSave">Save</button></div>
+  </section>
+
+  <section>
+    <h2>Relay</h2>
+    <label for="from">Take the latest reply from</label>
+    <select id="from"></select>
+    <label>Send it to (pick one, or several for an audit)</label>
+    <div class="dests" id="to"><span class="dim">No tabs yet.</span></div>
+    <label for="prefix">Text to put above it (optional)</label>
+    <textarea id="prefix" placeholder="e.g. Audit this for methodology problems and unsupported claims:"></textarea>
+    <div class="presets" id="presets"></div>
+    <label class="check"><input type="checkbox" id="submit" checked> Press send in the destination chat</label>
+    <div class="row"><button class="primary" id="relay">Preview relay</button></div>
+    <div id="msg"></div>
+  </section>
+
+  <section id="pendingBox" hidden>
+    <h2>Waiting for you to confirm</h2>
+    <div id="pending"></div>
+  </section>
+
+  <section id="watchBox" hidden>
+    <h2>Replies</h2>
+    <div id="watches"></div>
+  </section>
+
+  <section>
+    <h2>Watch a tab</h2>
+    <div class="dim" style="font-size:14px">Started a chat yourself? Pick it and the hub tells you when its reply is finished.</div>
+    <div class="row"><select id="watchTarget" style="flex:1"></select><button id="watchGo">Watch</button></div>
+  </section>
+
+  <section>
+    <h2>Connected tabs</h2>
+    <div id="tabs" class="dim">Loading…</div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+let token = "";
+try { token = localStorage.getItem("hubToken") || ""; } catch (e) {}
+const fromHash = new URLSearchParams(location.hash.slice(1)).get("token");
+if (fromHash) { token = fromHash; try { localStorage.setItem("hubToken", token); } catch (e) {} history.replaceState(null, "", location.pathname); }
+
+function say(text, kind) { $("msg").textContent = text; $("msg").className = kind || ""; }
+
+async function api(path, body) {
+  const res = await fetch(path, {
+    method: body ? "POST" : "GET",
+    headers: { "Authorization": "Bearer " + token, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  if (res.status === 401) { $("tokenBox").hidden = false; throw new Error("The hub rejected the token."); }
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || "Request failed");
+  return data;
+}
+
+function fillSelect(sel, options) {
+  const keep = sel.value;
+  sel.replaceChildren(...options.map(o => { const el = document.createElement("option"); el.value = o; el.textContent = o; return el; }));
+  if (options.includes(keep)) sel.value = keep;
+}
+
+const PRESETS = {
+  "Audit": "Audit this for factual errors, weak methodology and unsupported claims. List each problem with a fix:",
+  "Fact-check": "Fact-check every claim below. Mark each as supported, unsupported or wrong, with a source:",
+  "Simplify": "Rewrite this so a high school student can follow it, keeping every key point:",
+  "Continue": "Here is another model's answer. Build on it and fill any gaps:",
+};
+$("presets").replaceChildren(...Object.entries(PRESETS).map(([name, text]) => {
+  const b = document.createElement("button"); b.type = "button"; b.textContent = name;
+  b.onclick = () => { $("prefix").value = text; };
+  return b;
+}));
+
+function fillDests(targets) {
+  const box = $("to");
+  const keep = new Set([...box.querySelectorAll("input:checked")].map(i => i.value));
+  const now = [...box.querySelectorAll("input")].map(i => i.value).join("|");
+  if (now === targets.join("|") && targets.length) return;   // unchanged: don't disturb the ticks
+  if (!targets.length) { box.innerHTML = '<span class="dim">No tabs yet.</span>'; return; }
+  box.replaceChildren(...targets.map(t => {
+    const l = document.createElement("label"); const i = document.createElement("input");
+    i.type = "checkbox"; i.value = t; i.checked = keep.has(t);
+    l.append(i, document.createTextNode(t)); return l;
+  }));
+}
+
+// ---------- finished replies ----------
+const seenDone = new Set(JSON.parse(sessionStorage.getItem("seenDone") || "[]"));
+let firstPaint = true;
+function notifyDone(w) {
+  const text = `${w.target} finished replying`;
+  document.title = "\u2713 " + text;
+  try { if (Notification.permission === "granted") new Notification("Research Hub", { body: text }); } catch (e) {}
+}
+function renderWatches(list) {
+  $("watchBox").hidden = list.length === 0;
+  $("watches").replaceChildren(...list.slice().reverse().map(w => {
+    if (w.status === "done" && !seenDone.has(w.id)) {
+      seenDone.add(w.id); sessionStorage.setItem("seenDone", JSON.stringify([...seenDone]));
+      if (!firstPaint) notifyDone(w);
+    }
+    const box = document.createElement("div"); box.className = "watch";
+    const head = document.createElement("div"); head.className = "head";
+    const name = document.createElement("span"); name.textContent = w.target + (w.project ? ` \u00b7 ${w.project}` : "");
+    const st = document.createElement("span"); st.className = "st-" + w.status;
+    st.textContent = { waiting: "writing\u2026", done: "finished", timeout: "gave up waiting", error: "problem" }[w.status] || w.status;
+    head.append(name, st); box.append(head);
+    if (w.error) { const e = document.createElement("div"); e.className = "warn"; e.textContent = w.error; box.append(e); }
+    if (w.reply) { const pre = document.createElement("pre"); pre.textContent = w.reply; box.append(pre); }
+    const row = document.createElement("div"); row.className = "row";
+    if (w.reply) {
+      const copy = document.createElement("button"); copy.textContent = "Copy";
+      copy.onclick = async () => { try { await navigator.clipboard.writeText(w.reply); say("Copied.", "good"); } catch (e) { say("Couldn't copy.", "bad"); } };
+      row.append(copy);
+    }
+    const x = document.createElement("button"); x.textContent = "Dismiss";
+    x.onclick = async () => { await api(`/api/watches/${w.id}/dismiss`, {}); refresh(); };
+    row.append(x); box.append(row);
+    return box;
+  }));
+  firstPaint = false;
+}
+
+function renderPending(list) {
+  $("pendingBox").hidden = list.length === 0;
+  $("pending").replaceChildren(...list.map(item => {
+    const box = document.createElement("div");
+    const head = document.createElement("div");
+    head.textContent = `${item.from} → ${[].concat(item.to).join(", ")}` + (item.submit ? "" : " (typed in, not sent)");
+    box.append(head);
+    if (item.busy) { const w = document.createElement("div"); w.className = "warn"; w.textContent = "The source chat was still writing when this was grabbed. It may be incomplete."; box.append(w); }
+    const pre = document.createElement("pre"); pre.textContent = item.text; box.append(pre);
+    const row = document.createElement("div"); row.className = "row";
+    const ok = document.createElement("button"); ok.className = "primary"; ok.textContent = "Send";
+    const no = document.createElement("button"); no.textContent = "Cancel";
+    ok.onclick = async () => {
+      ok.disabled = true;
+      try {
+        const r = await api(`/api/pending/${item.id}/confirm`, {});
+        const bad = (r.results || []).filter(x => !x.ok);
+        say(bad.length ? "Sent, but not to: " + bad.map(x => `${x.to} (${x.error})`).join("; ") : "Sent. Replies will show up below when they finish.", bad.length ? "bad" : "good");
+      } catch (e) { say(e.message, "bad"); }
+      refresh();
+    };
+    no.onclick = async () => { await api(`/api/pending/${item.id}/cancel`, {}); say("Cancelled."); refresh(); };
+    row.append(ok, no); box.append(row);
+    return box;
+  }));
+}
+
+async function refresh() {
+  if (!token) { $("tokenBox").hidden = false; return; }
+  let state;
+  try { state = await api("/api/state"); } catch (e) { $("tabs").textContent = e.message; return; }
+  $("tokenBox").hidden = true;
+  const targets = [], rows = [];
+  for (const [profile, tabs] of Object.entries(state.profiles)) {
+    for (const t of tabs) {
+      targets.push(`${profile}/${t.name}`);
+      const row = document.createElement("div"); row.className = "tab";
+      const a = document.createElement("span"); a.textContent = `${profile} / ${t.name}`;
+      const b = document.createElement("span"); b.className = t.open ? "dim" : "closed"; b.textContent = t.open ? (t.host || "") : "tab closed";
+      row.append(a, b); rows.push(row);
+    }
+  }
+  if (rows.length) $("tabs").replaceChildren(...rows);
+  else $("tabs").textContent = Object.keys(state.profiles).length ? "Profiles are connected but no tabs are registered yet." : "No Chrome profile is connected yet.";
+  fillSelect($("from"), targets); fillDests(targets); fillSelect($("watchTarget"), targets);
+  renderPending(state.pending);
+  renderWatches(state.watches || []);
+}
+
+$("tokenSave").onclick = () => { token = $("tokenInput").value.trim(); try { localStorage.setItem("hubToken", token); } catch (e) {} refresh(); };
+$("relay").onclick = async () => {
+  const from = $("from").value, to = [...$("to").querySelectorAll("input:checked")].map(i => i.value);
+  if (!from || !to.length) return say("Pick a source and at least one destination.", "bad");
+  if (to.includes(from)) return say("The source tab can't also be a destination.", "bad");
+  try { if (Notification.permission === "default") Notification.requestPermission(); } catch (e) {}
+  $("relay").disabled = true; say("Grabbing the latest reply…");
+  try { await api("/api/relay", { from, to, prefix: $("prefix").value, submit: $("submit").checked, confirm: true }); say("Check the preview below, then send."); }
+  catch (e) { say(e.message, "bad"); }
+  $("relay").disabled = false; refresh();
+};
+$("watchGo").onclick = async () => {
+  const target = $("watchTarget").value;
+  if (!target) return say("Pick a tab to watch.", "bad");
+  try { if (Notification.permission === "default") Notification.requestPermission(); } catch (e) {}
+  try { await api("/api/watch", { target }); say(`Watching ${target}.`, "good"); } catch (e) { say(e.message, "bad"); }
+  refresh();
+};
+document.addEventListener("visibilitychange", () => { if (!document.hidden) document.title = "Research Hub"; });
+refresh(); setInterval(refresh, 4000);
+</script>
+</body>
+</html>

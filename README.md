@@ -1,0 +1,508 @@
+# Pi Hub / Research Hub
+
+## Research apps
+
+The Apps shelf includes **Resource Vault** for searchable, project-tagged links;
+**Project Notebook** for persistent Markdown pages with a live preview; and
+**Page Watch** for scheduled snapshots and change history on public HTML, text,
+and JSON pages. Page Watch checks run while the Pi Hub server is running and
+reject private/local network addresses, non-standard ports, and redirects.
+These tools use Pi Hub's existing SQLite database. They do not import or run
+the upstream GitHub projects themselves.
+
+See [`docs/github-app-ideas-50.md`](docs/github-app-ideas-50.md) for 62
+GitHub repositories and Pi Hub-native app concepts inspired by them. Repo
+Worlds puts each one in the Apps shelf with category filters, search, a link
+to its upstream repository, and a local interactive sketch.
+
+Relays chat replies between Chrome profiles (hub + extension, on the PC) and a
+Raspberry Pi touch panel (`pi/`). Full background, decisions and open items:
+`HANDOFF.md` (written 2026-11-09).
+
+## The touchscreen (redesigned 2026-11-20)
+
+Spec: `docs/redesign-spec.md`. One app (`pi/ui/hub.html`, `hub.css`, `hub.js`, `hub-realms.js`) with five looks.
+Every realm works the same way: big cards to pick from, then a short row of pages. Each tool lives in one place.
+
+| Where | Opens on | Pages |
+|---|---|---|
+| Home | what needs you now, the assistant box, the four realm tiles | |
+| School (notebook paper) | deadlines across classes + class cards | Due · Notes · Study · Ask |
+| Research (green console) | project cards | Ask · Team · Notebook · Memory |
+| Office (amber desk) | straight in | Coco · Today · Inbox · Tasks |
+| Coding (violet studio) | repo cards + My PC | Agent · Changes · Run |
+
+Dock on every screen: Home · Back · Assistant · Apps.
+
+**LearnHarness** (added 2026-11-20). An open-source AI tutor (`../learnharness`, AGPL, run as its own app; its
+code is not copied in here). It opens full screen from **School > Study** ("Learn it with LearnHarness") and from
+**Apps**. On the PC, start it with `learnharness\start-learnharness.cmd`. It is shared on the tailnet with
+`tailscale serve --bg --http=3000 "http://[::1]:3000"` (Next listens on IPv6 only); undo with
+`tailscale serve --http=3000 off`. The Pi finds it at the hub's PC on port 3000, or at the **LearnHarness address**
+setting. It has no login, so any device on the tailnet can open it.
+
+**The cartoon layer (2026-11-20, later the same day).** `pi/ui/hub-x.css` and `hub-x.js` load last and hold the
+illustrated look and the newer features; `hub-x.js` also starts the app. The pictures are `pi/ui/art-*.webp|jpg`
+(four realm scenes, the robot mascot, the idle-clock backdrop); `pack_pi.py` puts them in the Pi zip.
+
+- Home: tall illustrated realm cards that tilt toward your finger, show one live fact, carry shortcuts
+  (your two most pressing classes, your two freshest projects, Coco / Today / Tasks, your repos) and open with a zoom.
+- Each realm's first page has a banner with its picture. Swipe in from the left edge to go back.
+- Apps: Idea Lab, Timer (keeps counting in the top bar, always rings), Whiteboard (Send to inbox files the sketch as a
+  photo), Habits (`/api/habits`, tables `habits` and `habit_days`), Quick note, Focus sounds (made in the browser, no
+  files), Calculator, Converter, Breathe, Pick for me, This week, Connect.
+- Fonts come from Google Fonts; with no internet the screen falls back to system fonts and still works.
+
+**Open-source pieces added 2026-11-20** (picked from `docs/useful-repos-2026-11-20.md`):
+
+- **py-fsrs** (MIT, `pip install fsrs`, in `install.sh` and `update.sh`): spaced review of flashcards. Rate a card Again / Hard / Good / Easy and it comes back when you're about to forget it (`pi/study.py`, table `card_reviews`, `/api/study/item/{id}/rate`, `/api/study/due`). Due cards show on the Study page and on Home.
+- **KaTeX 0.19.1** (MIT, `pi/ui/vendor/katex/`): maths written as `$...$`, `\(...\)` or `\[...\]` in answers, notes and cards is drawn as a formula. Loaded only when a page has maths.
+- **diff2html 3.4.56** (MIT, `pi/ui/vendor/diff2html/`): Coding > Changes, tap a commit (or "See uncommitted changes") to read the diff. The PC hub serves it at `/api/code/repos/{name}/diff`.
+- The two browser libraries are copied unchanged from the npm registry and checked against its sha512; `pi/ui/vendor/README.md` lists versions. They are files in the zip, so the Pi needs no internet for them.
+
+**Research flows** (`pi/flows.py`). Ask a question, pick a flow (Everyone answers, Boss to worker, Answer then
+audit, Chain, Custom; one is suggested from the wording), check the exact first message, tap Go. It runs its
+steps once and stops; Stop is always there. Each teammate gets its own rules + the flow's rules. When it ends a
+brain writes a summary (agree / disagree / still unknown / hard words). Answers have Explain simpler and a
+big-text Reading mode.
+
+**Planner** (`pi/planner.py`): deadlines per class, the Office task board, Home's "needs you now", search
+across everything, and the weekly recap.
+
+**Mission Control** (Apps): give any existing or new project a goal, add milestones and tasks, flag blockers
+with a reason, and keep decisions and progress in a dated activity trail. Milestones show a live completion
+bar. From a mission, you can also run tasks already allowlisted in `hub/tasks.json` on the PC; tasks marked
+for confirmation ask before they start, and the result is filed in that mission's activity. Data lives in
+`memory.db` (`missions`, `mission_items`, `mission_events`) and uses `/api/missions` and `/api/mission/...`.
+
+**Project Briefings** (Apps) brings the saved AI project brief together with the latest notes, research,
+mission blockers and milestones, and open deadlines. It recommends a next step from the live project state
+and can queue a fresh AI brief. Data is served by `/api/project-briefing`; AI refresh uses the existing
+Organizer brief job.
+
+**World design and interaction refresh** (`pi/ui/hub-polish.css`, `pi/ui/hub-x.js`): School keeps ruled paper,
+Research keeps its live green lab console, Office uses a warm desktop-window feel, and Coding keeps its violet
+studio. The illustrated Home has world-specific portal entries, subtle ambient motion, drag-to-reorder worlds
+and live-action chips (saved locally), an optional Worldwalker discovery badge and constellation glow, and
+small milestone celebrations. Each realm has live Home shortcuts and its own deeper tools. The standalone
+Connect page uses the refreshed control styling too.
+
+**New mini apps** (Apps): Focus Sprint starts a 15, 25, or 50 minute work block on the shared timer and can
+start rain audio; Daily Journal keeps dated entries on this device; Flashcards lets you build a personal deck,
+flip cards, and sort what you know from what you want to practice again. Journal entries and flashcards are
+stored locally in the browser.
+
+**Video Portal** adds a mood-based YouTube discovery doorway and a saved local video/playlist queue. Paste a
+YouTube link to play it inside Pi Hub; the player uses YouTube's privacy-enhanced embed domain and needs no
+Data API key. Search shortcuts open YouTube in a new tab, where a chosen link can be copied back into the queue.
+
+**Star Forge** is a tiny creative sky: tap to place up to 30 named stars, connect them into a constellation,
+and return to the same locally saved map later.
+
+**Arcade shelf** (`pi/ui/hub-arcade.js`) adds ten more apps: Mood Room, Pixel Pet, Memory Match, Reaction Lab,
+Color Lab, Story Portal, Word Sprint, Dungeon Dive, World Clock, and Beat Machine. Their scenes, scores,
+palettes, pet, clock list, and rhythm pattern are stored locally. The Apps screen now has a search field so the
+growing collection stays easy to browse.
+
+**Arcade shelf, round two** (`pi/ui/hub-arcade2.js`) adds ten new apps: Living Garden (an evolving weather and
+plant simulation), Shadow Maze, Codebreaker, Starbreaker, Pixel Studio, Idea Board, Prompt Radar, Contrast Lab,
+Morse Terminal, and Badge Forge. The garden changes as you tend it; each new maze is procedurally generated.
+Pixel Studio exports PNG sprites and Badge Forge exports SVG emblems.
+
+**Coding** (`hub/coding.py`, on the PC). Repos are git folders under the roots in `hub/repos.json` (default:
+the folder above `pi-hub`). Only commands listed there can be run. The Agent page hands a task to Claude Code
+or Codex inside that repo with full access (edits, commands, commits, push); every task is started by a tap,
+confirmed, and logged to `hub/code_runs.jsonl`.
+
+```json
+{"roots": ["C:/Users/you/code"], "commands": {"*": {"Tests": ["pytest", "-q"]}, "site": {"Build": ["npm", "run", "build"]}}}
+```
+
+Also: an idle clock after 3 minutes (dims 22:00-06:00), a chime when answers land, and it scales to any
+screen from the 1280×720 design. Older screens are still at `/v6` and `/classic`.
+
+### School pages (added 2026-11-21)
+
+School > School pages reads the places your school posts things. You add one link (your Canvas, a Google Doc with the schedule, or a class web page) and it finds the rest by itself: every class, what's due and whether it's handed in, announcements, the syllabus, modules, and the docs and pages your teachers link to.
+
+- **How it reads.** Chrome on the PC fetches each page with the sign-in it already has, through the Relay extension (version 0.3.0 or newer). No school password or key is stored. It only reads: it never clicks, types, hands anything in or marks anything.
+- **When it reads.** When you tap Check now, and when you open School and the last check is more than 3 hours old. Never on a timer. One check reads at most 90 pages and follows the 14 most useful links.
+- **Where it shows up.** Found work is in School's Coming up list next to your own deadlines, as a chip on Home, in Find, and in School pages > Ask ("what's due this week?").
+- **What Ask sends.** The due list and the closest pages go to the brain that answers: Claude on the PC, or the model on this Pi when the PC is off. Announcements can contain other people's names.
+- **Files.** `pi/pages.py` (the reader and what it saves), `pi/ui/hub-plus.js` (the screen), `hub/hub.py` `/api/read` and `extension/background.js` `readUrl` / `readTab` (the fetch).
+
+### Kind Koalas HQ (Office rebuilt 2026-11-22)
+
+The Office realm is now the nonprofit office: **HQ** (the team's questions answered with one tap, actions waiting for your OK with Approve / Not this one, give the team a job, outreach rings, who's working, this year's impact, pause or resume the office), **Coco**, **Today** (the office's own list), **Team** (all agents, what just happened), **Grants** (deadlines, fit, set interested / applied / not a fit) and **Volunteers** (confirm logged hours, award progress). Your personal **Inbox** and **Tasks** stay at the end. Home shows a chip when the team has questions.
+
+It goes through `/api/office/...` in `pi/app.py`, which allows a fixed list of office routes only (`OFFICE_GET`, `OFFICE_POST`); everything else is refused before it reaches the office. It needs the office's main key as the office token (Connect > Basics); a chat-only key shows the steps to fix it. Screen: `pi/ui/hub-office.js`.
+
+**Full office** (added 2026-11-22) shows the office's own page inside HQ, signed in with the office key. `/api/office-link` gives that link to the Pi's own screen only, never to a phone. The office must trust the screen: set `KK_FRAME_ANCESTORS` on the PC (for example `http://127.0.0.1:8800,http://localhost:8800`) and restart the office; without it the office keeps refusing to be shown inside other pages.
+
+**Inbox and Reading** (2026-11-22): posts from feeds (RSS and JSON connectors) go to Reading, next to Inbox, not into Inbox. Unfiled Reading items clear themselves after two weeks; Clear all empties it.
+
+### Four worlds look (2026-11-22)
+
+`pi/ui/hub-worlds.css` combines the two looks Hari liked: the backgrounds and type of the first design (cream dotted notebook for School, green lab console for Research, light desk for Office, dark dev studio for Coding) with the cartoon version's art, tilt cards, live chips and apps. It sets colours, type and card skins only. `hub-polish.css` (another per-realm restyle) is still in the folder but no longer loaded from `hub.html`.
+
+### Polish pass (2026-11-22)
+
+- **HQ layout from Google Stitch.** A Stitch design of HQ (project "Pi Hub" in Stitch) gave the current layout: no banner, answer buttons side by side with a Suggested tag, compact outreach rings with the percentage inside, impact as 2×2 tiles with icons, and a shimmer while loading.
+- **Accessibility (Front-End-Checklist, axe).** `pi/ui/hub-a11y.css` and `hub-a11y.js` load last and fix what an axe scan found: text colours below 4.5:1, a closed sheet still reachable, unnamed buttons and regions, buttons inside buttons on the realm cards, a missing main heading. They also add visible keyboard focus and respect "reduce motion". The one rule left on purpose: the page blocks pinch-zoom, because it is a touchscreen kiosk.
+- UI file names may now contain digits (`hub-a11y.js`, `hub-arcade2.js` were not being served).
+
+### World map (added 2026-11-22)
+
+The Map button in the top bar (also the first tile in Apps) opens a game-style map: one illustrated island (`art-island.webp`, an original picture) with a biome per realm, bold place names, a lettered grid, drag to move and pinch or scroll to zoom. The busiest places are named when you see the whole island; the rest show as small pins until you zoom in. Every class, research project, repo, office area and course found by School pages is a town, and tapping it lists the files that live there (notes, study material, research answers, deadlines, docs, commits); tapping a file goes to it. Islands grow with each town, a town you haven't seen yet shows a NEW flag, and a realm you haven't opened stays fogged. `GET /api/map` (`pi/worldmap.py`) builds the School and Research towns from what is saved; the screen (`pi/ui/hub-map.js`) adds Coding from the PC and Office from the office. Nothing is invented: no data, no town.
+
+The Stitch pieces (count chips, icon tiles, compact rings, shimmer while loading) are now also on School's front page and on Today, Team, Grants and Volunteers.
+
+### Logins (added 2026-11-21)
+
+Apps > Logins (also linked from the Connect page) shows which accounts Chrome on the PC is signed in to: Google, GitHub, a Canvas for each school page on Canvas, and any site you add by name and link. Sign in opens the real sign-in page in Chrome on the PC; you type the password there and Chrome keeps it. Pi Hub never sees, types or saves a password: the `logins` table holds a name and a link only, and the last check's results are kept in memory. Needs the Relay extension 0.3.1 or newer. Files: `pi/logins.py`, `openLogins` in `pi/ui/hub-plus.js`, `/api/open` in `hub/hub.py`.
+
+### More from the repos list (added 2026-11-21)
+
+`pi/ui/hub-plus.js` also adds: an **on-screen keyboard** (simple-keyboard; pops up when you tap a text box on a touchscreen, switch in Apps), a **Graph** app (JSXGraph; type equations, drag a point along the curve, pinch to zoom), **confetti** (canvas-confetti; an Easy card, a finished timer, every habit ticked) and a **smooth pen** on the Whiteboard (perfect-freehand). All four are in `pi/ui/vendor/`, copied unchanged.
+
+The assistant no longer moves. It has a round portrait on Home with a ring in the colour of the realm you're in, and a banner at the top of its sheet (`art-assistant.webp`, `art-face.webp`).
+
+## Layout
+
+| Folder | Runs on | What |
+|---|---|---|
+| `hub/` | PC, `127.0.0.1:8794` | Relay server and control page. Token in `hub/hub_token.txt`. |
+| `extension/` | Each Chrome profile | Load unpacked at `chrome://extensions`. |
+| `pi/` | Raspberry Pi | Touch app; `install.sh` sets it up. |
+| `tests/` | PC | `hub\.venv\Scripts\python -m unittest discover -s tests` (stand-in profiles, no real sites). |
+
+## Putting it on your Raspberry Pi 5
+
+**What you need**
+- A Raspberry Pi 5. 8 GB is best: it runs the 3B model. 4 GB works and picks
+  the 1.5B model automatically.
+- The official 27 W USB-C power supply and the Active Cooler. The local AI runs
+  the processor hard, and a weak supply makes the Pi slow itself down.
+- A 32 GB+ microSD card (an A2 card or a USB SSD is faster).
+- A touchscreen: the Pi Touch Display 2 or the original 7" (layout checked at
+  800×480, 1280×720 and 720×1280 portrait).
+- A USB mic. A Bluetooth speaker is optional.
+
+**Steps**
+1. **Flash the card (on the PC).** Use Raspberry Pi Imager and pick Raspberry
+   Pi OS (64-bit, with desktop). In its settings, set your Wi-Fi, a username,
+   and turn on SSH.
+2. **Build the zip (on the PC):** `hub\.venv\Scripts\python pack_pi.py`. That
+   makes `dist\pi-hub-pi-<date>.zip` (code only, never your settings or notes).
+3. **Copy it over.** Use a USB stick, or
+   `scp dist\pi-hub-pi-*.zip <user>@<pi-name>.local:~`.
+4. **Install (on the Pi, in a terminal or over SSH):**
+   - `unzip pi-hub-pi-*.zip -d ~`
+   - `bash ~/pi-hub/pi/install.sh`
+
+   It installs everything:
+   - the app;
+   - Tailscale (when it says so, run `sudo tailscale up` once);
+   - llama.cpp (ready-made on current Raspberry Pi OS; compiled on older
+     Bookworm, adding about 15 min);
+   - the model, a 1–2 GB download;
+   - autostart.
+5. **Reboot.** The Research Hub opens full screen. The **Brain** dot turns
+   green about a minute after boot, once the model has loaded.
+6. **Fill in the settings.** Tap **⚙ Connectors**. Under Basics, add the PC hub
+   address and token (from `hub\hub_token.txt`) and the Groq key. Then add any
+   connectors you want.
+7. **Check it:** `bash ~/pi-hub/pi/doctor.sh` gives OK/WARN/FAIL lines with
+   fixes. It never prints passwords.
+
+**Updating later:** build a new zip on the PC, copy it over, and run
+`bash ~/pi-hub/pi/update.sh pi-hub-pi-*.zip`. It backs up first, replaces only
+the code, restarts, and runs the doctor.
+
+**Your data on the Pi** (`~/pi-hub/pi/`):
+- `memory.db`: everything;
+- `brain/`: markdown copies;
+- `backups/`: automatic daily copies, last 7 kept. There's also "Back up now"
+  on the Connectors page.
+
+Copy `backups/` to a USB stick now and then; SD cards do fail.
+
+**Tuned for the Pi 5:**
+- The model keeps the Organizer's long, fixed instructions cached
+  (`-np 1`, with the parts that change sent separately), and is warmed up at
+  boot, so requests skip re-reading them.
+- The database uses WAL mode: fewer SD-card writes, and safe through a power cut.
+- The header shows the Pi's temperature and warns about under-voltage,
+  overheating and low disk space.
+- Screen blanking is off, and the kiosk waits for the app before opening.
+
+## Running on the PC
+
+- Starts at Windows login through the Startup shortcut "Research Hub"
+  (`pythonw hub.py` in `hub/`, output to `hub/hub.log`). To stop it starting,
+  delete `%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup\Research Hub.lnk`.
+- Start by hand: `hub\.venv\Scripts\python hub\hub.py`.
+- Control page: `http://127.0.0.1:8794/#token=<hub token>`.
+
+## Added 2026-11-10
+
+- **Audit fan-out.** A relay can go to several chats at once (`"to": [..]`).
+  One failing destination doesn't stop the others; each result is reported.
+  Preset prefixes: Audit, Fact-check, Simplify, Continue.
+- **Reply-finished alerts.** After a relay is sent, the hub watches each
+  destination until a new reply has stopped changing (not busy, different from
+  before, same on two checks in a row; every 4 s, gives up after 10 min).
+  `GET /api/state` lists `watches`. The control page shows the replies with Copy
+  and pops a browser notification.
+- **Watch a tab.** `POST /api/watch {target}` for a chat you started yourself.
+  `POST /api/watches/{id}/dismiss` to clear one.
+- **Pi:** pick several destinations, preset chips, a Replies list on the
+  Command screen, a popup and a spoken line (Bluetooth only) when replies
+  finish. Each finished reply is saved to the project's memory once. Voice:
+  "send Gemini to Claude and Perplexity", "tell me when Claude is done".
+  New project has its own box. SQLite connections are now closed after each use.
+- **Extension 0.1.1 (same day):** the popup now sends the id of the tab it sits
+  on (registering no longer depends on which window Chrome thinks was last
+  focused), says plainly when the background part doesn't answer, and when not
+  connected explains why: settings missing, token refused, or hub unreachable.
+  Watching still uses the existing `grab` command.
+
+## Second brain (added 2026-11-11, local AI + connectors same day)
+
+The Pi is the controller and the brain. Projects, teams, playbooks, memory
+**and the AI** all run on the Pi. Data lives in `memory.db`, plus a markdown copy
+in `pi/brain/`. The PC only runs the chat tabs (hub + extension). Code:
+- `pi/brain.py`: notebook, brief and job logic;
+- `pi/connectors.py`: outside feeds;
+- `pi/app.py`: routes and the tool-calling assistant.
+
+- **Local brain.** `llama-server` from llama.cpp runs on the Pi
+  (`brain-llm.service`, `127.0.0.1:8080`, OpenAI-style API, tool calling on).
+  - The default model is Qwen2.5-3B-Instruct Q4 (2.1 GB). Install with
+    `BRAIN=small` for 1.5B (1.1 GB).
+  - `install.sh` uses the ready-made ARM64 llama.cpp build and compiles it only
+    if that build won't run.
+  - Nothing goes to a PC or the cloud for thinking.
+- **Commands.**
+  - Clear-cut commands use strict word rules and are instant: "send Gemini to
+    Claude and Perplexity", "get Claude to audit what Gemini said", "note …",
+    "ask Coco …", "tell me when Claude is done".
+  - Anything else goes to the **Organizer**, which calls tools: search memory,
+    save note, create project, get brief, list chats/team, prepare a relay or
+    message, watch a chat, list/file inbox, today's calendar.
+  - It stops as soon as it has prepared one send, and nothing goes out until
+    you tap Send.
+  - Its reply is written from what the tools actually did, not the model's
+    wording.
+- **Project types.** Each project is general, research or school (Brain tab).
+  Research and school projects keep a **notebook** with key findings, open
+  questions, disagreements and sources. It's append-only, so nothing the
+  Organizer wrote earlier is lost.
+- **Teams (Team tab).** Each project has members:
+  - a chat tab, e.g. `main/gemini`;
+  - the **Organizer**;
+  - or a person (listed with a role; nothing is ever sent to people).
+
+  Each member has a role and standing orders. Relaying to members puts each
+  one's orders on top of its own copy. The hub's `prefixes` field (per
+  destination) carries them.
+- **Playbooks.** Saved chains, e.g. Gemini researches → Claude audits. Each step
+  is a pending item you check and Send. "Prepare next step" uses the previous
+  step's reply. Cancelling a step rewinds the run.
+- **Background jobs** (one at a time, queued; if the model is busy or still
+  loading they retry later):
+  - refresh the project **brief**;
+  - update the **notebook**;
+  - flag **disagreements** between fan-out replies;
+  - play agent members;
+  - read photos (only with `llm_vision` on and a vision model loaded);
+  - suggest a project for inbox items.
+- **Connectors page** (`/connectors`, the ⚙ button). Tap a tile, follow the
+  2-3 steps shown, and Connect. Each one is tested straight away, and the card
+  shows a green or red dot with the last problem in plain words.
+  - **Gmail:** starred mail, read-only, using an app password.
+  - **News/blog feed:** RSS or Atom.
+  - **Calendar:** a secret iCal link; events go on the morning card.
+  - **Phone shortcut / webhook:** a private `POST /in/<key>` link.
+  - **Telegram:** your own bot. It only talks to the chat you approve, and
+    "ask …" answers from your notes.
+
+  New items land in the **Inbox** to file. **Basics** on the same page sets the
+  PC hub, office, Groq and local-brain settings. Secrets are never shown again;
+  leave a box blank to keep the saved one. To add a connector type, add an
+  entry to `TYPES` in `connectors.py` plus a `test_` and a `poll_` function.
+- **Readable brain.** `brain/<project>/` has `brief.md`, `notebook.md`,
+  `team.md` and `notes/*.md`. You can open it as an Obsidian vault.
+- **Morning card** shows today's events, plus what changed per project since
+  "Got it".
+- **Control from anywhere.** `tailscale serve --bg 8800` (tailnet only).
+  Remote requests need `pi_token` (`#token=` in the link). The Pi's own screen
+  needs no token.
+
+**Easy connectors and a new look (added 2026-11-11).**
+- **Add anything.** The box at the top of the Connectors page takes whatever you
+  paste and works out the connector, then shows it filled in for you to check:
+  - a feed or a page that has a feed;
+  - a calendar link;
+  - a JSON API;
+  - any other page (watched for changes);
+  - a Gmail address or a Telegram bot token;
+  - `owner/repo` (GitHub releases);
+  - plain words (a news search).
+- **One-tap recipes:** arXiv, bioRxiv, news, YouTube, GitHub releases, a
+  subreddit, Hacker News.
+- **New types:**
+  - **Watch a web page.** Reports what's new and what's gone, and can be limited
+    to the part near a word.
+  - **Any web API (JSON).** Finds the list of items by itself, nested too.
+- To add a recipe, add a line to `RECIPES` in `connectors.py`.
+- **Shared dark "aurora" theme** (`pi/theme.css`) for both pages: an icon nav
+  bar, glowing status lights and a gradient mic button. No blur effects, so it
+  stays smooth on the Pi 5.
+- **Chat tabs by their first word.** "claude" finds "Claude Science Brain
+  Imaging". A tab can also be named by its site; if a word fits two tabs, the
+  name match wins.
+
+**Live test run, 2026-11-11** (Pi app on the PC, real llama-server with
+Qwen2.5-3B, the real hub through the Tailscale share, real Chrome tabs):
+- The hub, office and local brain were all green.
+- "Get Claude to audit what Gemini said": instant and correct.
+- "How much disk space is free on my PC": 1 s, real numbers.
+- "Make a research project called Brain Imaging": 12 s.
+- The arXiv recipe found 20 papers.
+- Pasting a Nature Neuroscience link was recognised as a feed.
+
+Problems the test found, now fixed:
+- Long tab names weren't matched.
+- The Organizer once prepared a message instead of a relay, with an internal
+  context line in it. It was cancelled, never sent; that line is now stripped.
+- It guessed a PC task name that doesn't exist; common PC questions now use a
+  rule.
+
+The hub is shared on the tailnet: `tailscale serve --bg --http=8794 http://127.0.0.1:8794`
+(tailnet only; the token is still required). To undo it: `tailscale serve --http=8794 off`.
+
+**Three worlds and a new Connect page (2026-11-12).**
+- **Main screen.** `pi/index.html` is now a home screen with three worlds, each
+  with its own look: School ("Notebook OS"), Research ("Lab Console") and
+  Office ("Desk"). Each world shows only its own kind of project.
+- **Agents.** Every tab has a small generated agent (eyes, legs, a name), and
+  "New look" re-rolls it. There are no emojis anywhere.
+- **Team editing.** Members and playbooks are edited inside the Team tab. The
+  older `/classic` screen and `theme.css` are gone.
+- **Connect page** (`/connectors`), in three parts:
+  - **Chats on your PC.** Every tab open in each connected Chrome profile is
+    listed, AI chat sites first, with a suggested name. One tap connects it,
+    and Test and Disconnect sit beside each. No extension popup is needed.
+  - **Everything else.** One paste box for feeds, mail, calendars, pages, APIs
+    and logins, plus one-tap recipes.
+  - **Basics.**
+- **Extension 0.2.0** is needed for tap-to-connect. In each Chrome profile,
+  open `chrome://extensions` and click the reload arrow on Research Hub Relay.
+  It sends only tab titles and sites, never page contents. A new Chrome profile
+  still needs the extension loaded and the hub token pasted once.
+- **Hub routes:** `POST /api/tabs/connect {profile, tab_id, name}` and
+  `/api/tabs/disconnect {target}`.
+
+**Study (2026-11-12): a notebook-style study helper in every world.** Code: `pi/study.py`.
+- **Sources** are the project's own material: notes, photos, filed mail and
+  links, replies, plus anything pasted in as a source. A pasted link is fetched
+  once and its page text is saved.
+- **It makes** a study guide, flashcards (flip, "again later", "got it"), a
+  multiple-choice quiz (scored, with the reason and the source), and answers
+  to questions. Everything is told to use only the numbered sources and to
+  cite them like [S1].
+- **Two brains:**
+  - **This Pi:** the local model, as a background job. Flashcards come out
+    well. Quizzes are written one question at a time, because the small model
+    won't write several at once, so they come out short.
+  - **A connected chat tab** (Claude, Gemini…): the stronger model. The request
+    is prepared like any relay, so you see it and tap Send. When that chat
+    finishes, its reply becomes the study material. The reply is not filed as a
+    note or reused as a source.
+- **No PDF reading yet.** Paste the text, or use a link.
+
+Real run 2026-11-12 with Qwen2.5-3B on the PC's CPU: 8 flashcards plus a quiz
+took about 3 minutes, and the flashcards were correct and cited. The first quiz
+came back with "a/b/c/d" as the choices (now rejected, and the prompt is fixed).
+After the fix, a 5-question request produced 2 good questions in about 100 s.
+For real studying, use the chat-tab brain.
+
+**Study with your own subscriptions (2026-11-12).** Code: `hub/brains.py`.
+- **How it signs in.** The hub can ask the official command-line apps on the
+  PC, which sign in with your normal accounts. There are no API keys and no
+  per-use cost:
+  - Claude Code = your Claude plan;
+  - Codex = your ChatGPT plan;
+  - Gemini CLI = your Google account.
+
+  Sign in once in a terminal (`claude`, `codex login`, `gemini`). Pi Hub never
+  sees a password.
+- **How they run.** Each runs with no tools, in an empty folder, with the prompt
+  on stdin (`POST /api/brains/ask`).
+- **In Study** they appear first in "Who does the thinking" and need no Send
+  tap. They get up to about 90,000 characters of sources. A usage limit or a
+  sign-in problem is shown in plain words.
+- **New source types:** upload a PDF, Word (.docx), PowerPoint (.pptx) or text
+  file; only the text is kept. PDFs need `pypdf`, which the installer now adds.
+  Scanned PDFs have no text to read.
+- **New output:** mind maps.
+
+Real run 2026-11-12, Claude Code on the subscription: a 10-question quiz plus a
+5-branch mind map in 25 s, all correct and cited. Codex was signed in, but the
+account was at its usage limit (free plan), and the screen says so. Gemini CLI
+is not installed; its wiring is untested.
+
+**Idea Lab (2026-11-13): the idea board as a mini game.** It opens from the strip under the three worlds on the home screen and is not a tab inside them. Each idea is a generated creature, bigger with a better score and glowing with its medal. Hatch = add an idea, Breed = cross two, Mutate = branch, Release = remove. Stats show medals, generation and best score, and each project has its own board. Code: `pi/ideas.py` (logic) and the Idea Lab section of `pi/index.html`.
+- Each project's board has a **goal**. You seed ideas, then a brain:
+  - **branches** one into 3 different takes;
+  - **crosses** two into a new one;
+  - writes a **brief** for a strong one.
+- **The jury.** Every idea is scored 1-5 on originality, feasibility and impact,
+  with a reason and keywords. The medal is computed in code: bronze from 9/15,
+  silver from 11, gold from 13.
+- **Evolve one step** picks two parents by tournament on score and breeds once.
+  There is no autopilot on purpose: every step is a tap.
+- **Brains:** your subscriptions through the PC, or the Pi's own model.
+
+Real run 2026-11-13 with Claude on the subscription: two seeds judged in 35 s
+(both 8/15, no medal), a cross in 12 s (bronze), a branch in 15 s (one silver,
+one 7/15), and a useful brief. The first evolve failed because the reply came
+back in a different shape; the parser now accepts a bare list, a single
+object, and fenced JSON.
+
+**PC tasks (PC tab on the Pi; added 2026-11-11).** The Pi can ask the PC to do
+things, but only the tasks listed in `hub/tasks.json` on the PC. There is no
+"run any command" route, and changing the list needs the PC itself.
+- **Built in:** PC status (battery, memory, disk, uptime), open a web page,
+  screenshot (shown on the Pi, can be saved to the inbox), lock 🔒 and sleep 🔒.
+- **Your own tasks:** add an entry with `"type": "command"`, the program and its
+  arguments as a list, and optional `inputs` with a `pattern`. The values you
+  type are checked against the pattern and passed straight to the program,
+  never through a shell. There's a switched-off example (`git pull`) in the file.
+- **🔒 tasks** (`"confirm": true`) only run when tapped on screen. If the
+  Organizer asks for one ("put my PC to sleep"), it waits on the Command screen
+  for your Run tap.
+- **Every run** is logged to `hub/task_runs.jsonl`.
+- **Wake the PC:** Wake-on-LAN from the Pi. Set the PC's network card address in
+  Connectors > Basics. It works best wired; many laptops can't be woken over
+  Wi-Fi.
+- **Reaching the PC from the Pi** uses the hub's tailnet share (set up 2026-11-11).
+
+**Tested 2026-11-11.** 84 unit tests (`tests/`, with a fake model, chats,
+feed, calendar and Telegram) passed. I also ran the real Pi app against real
+`llama-server` b12284 with Qwen2.5-3B Q4 on the PC's CPU (no GPU):
+- quick commands: instant;
+- "create a research project … and save a note": correct, 65 s;
+- "pass the newest Gemini answer to Claude": correct single relay, 53 s;
+- the brief and notebook filled correctly.
+
+`llama3.2:3b` did noticeably worse at tool calling (extra and backwards
+relays), which is why the default is Qwen. Expect a Pi 5 to be slower than
+this PC for multi-step requests (roughly 1-3 minutes).
+
+Also checked: the Pi code parses as Python 3.11 (Bookworm); the ready-made llama.cpp ARM64 build needs glibc 2.38, so it
+runs on Trixie and is compiled on Bookworm (install.sh does this by itself).
+
+Still untested against the real Gemini / Perplexity / Claude pages and on a real
+Raspberry Pi 5 (see HANDOFF.md section 6).

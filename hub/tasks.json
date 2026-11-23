@@ -1,0 +1,61 @@
+[
+  {
+    "id": "status",
+    "name": "PC status",
+    "type": "builtin",
+    "action": "status",
+    "description": "Battery, memory, disk space and how long the PC has been on."
+  },
+  {
+    "id": "open_url",
+    "name": "Open a web page",
+    "type": "builtin",
+    "action": "open_url",
+    "description": "Opens a link in the PC's browser.",
+    "inputs": [
+      {
+        "name": "url",
+        "label": "Web address",
+        "pattern": "^https?://\\S+$"
+      }
+    ]
+  },
+  {
+    "id": "screenshot",
+    "name": "Screenshot",
+    "type": "builtin",
+    "action": "screenshot",
+    "description": "See what's on the PC screen right now."
+  },
+  {
+    "id": "lock",
+    "name": "Lock the PC",
+    "type": "builtin",
+    "action": "lock",
+    "confirm": true,
+    "description": "Locks the screen (you'll need your PC password to get back in)."
+  },
+  {
+    "id": "sleep",
+    "name": "Put the PC to sleep",
+    "type": "builtin",
+    "action": "sleep",
+    "confirm": true,
+    "description": "Sleeps the PC. The chat tabs stop until it wakes."
+  },
+  {
+    "id": "git_pull_example",
+    "name": "Example: update a code folder",
+    "type": "command",
+    "enabled": false,
+    "command": [
+      "git",
+      "-C",
+      "C:/path/to/your/repo",
+      "pull"
+    ],
+    "timeout": 120,
+    "confirm": true,
+    "description": "Turn this on and change the folder in hub/tasks.json to use it."
+  }
+]

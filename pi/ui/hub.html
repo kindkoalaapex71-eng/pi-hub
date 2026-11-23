@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Pi Hub</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Fredoka:wght@400;500;600;700&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;600;700&family=Space+Grotesk:wght@300;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="hub.css">
+<link rel="stylesheet" href="hub-x.css">
+<!-- hub-polish.css (the per-realm restyle) is switched off: Hari asked for the cartoon look back, 2026-11-22. The file is still here. -->
+<link rel="stylesheet" href="hub-worlds.css">
+<link rel="stylesheet" href="hub-a11y.css">
+</head>
+<body data-realm="home">
+<div id="stage">
+  <div id="backdrop"></div>
+  <header id="top">
+    <button id="brand" type="button" aria-label="Home"><i></i>PI HUB</button>
+    <nav id="crumbs" aria-label="Where you are"></nav>
+    <span class="grow"></span>
+    <span class="light off" id="lPc"><i></i>PC</span>
+    <span class="light off" id="lBrain"><i></i>BRAIN</span>
+    <span id="clock"></span>
+  </header>
+  <div id="tabs"></div>
+  <main id="view"></main>
+  <nav id="dock" aria-label="Dock">
+    <div class="pill">
+      <button class="dk" id="dkHome" type="button"><svg viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg>Home</button>
+      <button class="dk" id="dkBack" type="button"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg>Back</button>
+      <button class="dk wide" id="dkAsk" type="button"><svg viewBox="0 0 24 24"><path d="M12 3l2.2 5.8L20 11l-5.8 2.2L12 19l-2.2-5.8L4 11l5.8-2.2z"/></svg>Assistant</button>
+      <button class="dk" id="dkApps" type="button"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="6" height="6" rx="1.5"/><rect x="14" y="4" width="6" height="6" rx="1.5"/><rect x="4" y="14" width="6" height="6" rx="1.5"/><rect x="14" y="14" width="6" height="6" rx="1.5"/></svg>Apps</button>
+    </div>
+  </nav>
+  <button id="banner" type="button"></button>
+  <div id="shade"></div>
+  <section id="sheet" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <header><h2 id="sheetTitle"></h2><span id="sheetTools" class="row"></span><button class="btn sm" id="sheetClose" type="button">Close</button></header>
+    <div id="sheetBody"></div>
+  </section>
+  <section id="reader" role="dialog" aria-modal="true" aria-label="Reading mode"></section>
+  <div id="toast" role="status"></div>
+  <div id="idle" role="button" aria-label="Wake the screen"><div class="big" id="idleTime"></div><div class="day" id="idleDay"></div><div class="next" id="idleNext"></div></div>
+</div>
+<script src="hub.js"></script>
+<script src="hub-realms.js"></script>
+<script src="hub-plus.js"></script>
+<script src="hub-office.js"></script>
+<script src="hub-x.js"></script>
+<script src="hub-arcade.js"></script>
+<script src="hub-arcade2.js"></script>
+<script src="hub-story.js"></script>
+<script src="hub-vault-apps.js"></script>
+<script src="hub-repo-worlds.js"></script>
+<script src="hub-map.js"></script>
+<script src="hub-app-library.js"></script>
+<script src="hub-a11y.js"></script>
+<script src="hub-worlds.js"></script>
+</body>
+</html>

@@ -24,6 +24,7 @@ from aiohttp import WSMsgType, web
 import brains
 import coding
 import pctasks
+import t3code
 
 HERE = Path(__file__).parent
 if sys.stdout is None:
@@ -77,7 +78,7 @@ async def auth_middleware(request, handler):
         return await handler(request)
     except HubError as e:
         return web.json_response({"error": str(e)}, status=502)
-    except (pctasks.TaskError, brains.BrainError, coding.CodeError) as e:
+    except (pctasks.TaskError, brains.BrainError, coding.CodeError, t3code.T3Error) as e:
         return web.json_response({"error": str(e)}, status=400)
     except (KeyError, json.JSONDecodeError) as e:
         return web.json_response({"error": f"bad request: {e}"}, status=400)
@@ -388,6 +389,40 @@ async def api_code_agent(request):
     return web.json_response(run)
 
 
+# ---------------- T3 Code: read its threads and send them messages (hub/t3code.py) ----------------
+
+async def api_t3(request):
+    st = t3code.status()
+    if not st["paired"]:
+        return web.json_response({**st, "projects": [], "threads": []})
+    return web.json_response({**st, **await t3code.shell()})
+
+
+async def api_t3_pair(request):
+    body = await request.json()
+    st = t3code.unpair() if body.get("unpair") else await t3code.pair(body.get("link"))
+    write_log({"kind": "t3_pair", "paired": st["paired"], "at": time.time()})
+    return web.json_response(st)
+
+
+async def api_t3_thread(request):
+    return web.json_response(await t3code.thread(request.match_info["id"]))
+
+
+async def api_t3_send(request):
+    """Only ever called from a Send tap on the touchscreen. Every send is written to the log."""
+    body = await request.json()
+    text = str(body.get("text") or "")
+    if body.get("stop"):
+        out = await t3code.stop(str(body["thread"]))
+    elif body.get("thread"):
+        out = await t3code.send(str(body["thread"]), text)
+    else:
+        out = await t3code.start(str(body.get("project") or ""), text)
+    write_log({"kind": "t3_stop" if body.get("stop") else "t3_send", "thread": out.get("thread") or body.get("thread"), "text": text[:400], "at": time.time()})
+    return web.json_response(out)
+
+
 async def api_code_runs(request):
     return web.json_response({"runs": coding.list_runs(request.query.get("repo"))})
 
@@ -517,6 +552,8 @@ def make_app():
         web.get("/api/code/repos/{name}/commands", api_code_commands),
         web.post("/api/code/repos/{name}/run", api_code_run),
         web.post("/api/code/repos/{name}/agent", api_code_agent),
+        web.get("/api/code/t3", api_t3), web.post("/api/code/t3/pair", api_t3_pair),
+        web.get("/api/code/t3/threads/{id}", api_t3_thread), web.post("/api/code/t3/send", api_t3_send),
         web.get("/api/code/runs", api_code_runs),
         web.post("/api/code/runs/{id}/stop", api_code_stop),
         web.post("/api/tasks/{id}/run", api_task_run),

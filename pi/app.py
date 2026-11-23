@@ -433,7 +433,7 @@ async def errors(request, handler):
 
 
 UI = HERE / "ui"          # the touchscreen: Home plus the School, Research, Office and Coding realms
-UI_FILE = re.compile(r"(pi-hub-[a-z0-9-]+\.html|pihub-live\.(js|css)|hub(-[a-z0-9]+)?\.(js|css)|art-[a-z]+\.(webp|jpg|png))")
+UI_FILE = re.compile(r"(pi-hub-[a-z0-9-]+\.html|pihub-live\.(js|css)|hub(?:-[a-z0-9]+)*\.(js|css)|art-[a-z]+\.(webp|jpg|png))")
 
 
 async def index(request):

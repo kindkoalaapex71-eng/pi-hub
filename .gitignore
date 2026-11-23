@@ -21,3 +21,4 @@ pi/backups/
 pi/models/
 pi/.venv/
 hub/tasks.json
+hub/t3code.json

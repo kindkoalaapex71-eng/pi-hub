@@ -152,6 +152,10 @@ It goes through `/api/office/...` in `pi/app.py`, which allows a fixed list of o
 - **Counts and shimmer everywhere.** Headings over a list of cards show how many there are, and "Loading…" is a shimmer, on Research, Coding and the rest.
 - **Git.** The project is a git repository; `.gitignore` keeps tokens, config, databases and logs out.
 
+### T3 Code in Coding (added 2026-11-22)
+
+Coding has a T3 Code page (also a tile in Apps): the threads in T3 Code on the PC with their state, the last messages of a thread, Send to a thread, New thread in a project, and Stop. It uses T3 Code's own pairing: create a one-time link in T3 Code (Settings, Authorized clients, Create link) and paste it once. The hub swaps it for a token limited to reading threads and sending messages (no terminal, no settings), kept in `hub/t3code.json` on the PC (git-ignored, never sent to the Pi). A send needs two taps and is written to the hub's log. Revoke it in T3 Code under Authorized clients. Files: `hub/t3code.py`, `pi/ui/hub-t3.js`. The request shapes were read from T3 Code 0.0.45; a T3 Code update could change them.
+
 ### Polish pass (2026-11-22)
 
 - **HQ layout from Google Stitch.** A Stitch design of HQ (project "Pi Hub" in Stitch) gave the current layout: no banner, answer buttons side by side with a Suggested tag, compact outreach rings with the percentage inside, impact as 2×2 tiles with icons, and a shimmer while loading.

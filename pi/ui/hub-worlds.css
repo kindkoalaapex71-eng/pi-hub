@@ -141,3 +141,9 @@ body[data-realm="school"] #top #crumbs button:last-child { color: #ffb59c; }
 .countchip.inline { float: right; margin: 4px 0 0 12px; }
 #dock .dk { white-space: nowrap; }
 .framehint { opacity: .7; }
+
+/* ---------- T3 Code ---------- */
+.t3strip { display: flex; flex-direction: row; align-items: center; gap: 14px; width: 100%; flex: none; padding: 12px 16px; text-align: left; } .t3strip b { font: 700 16px var(--mono); flex: none; } .t3strip .muted { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.t3line { width: 100%; text-align: left; font: inherit; color: inherit; cursor: pointer; } .t3line.on { border-color: var(--acc); background: var(--hi); }
+.t3detail { gap: 10px; min-height: 0; } .t3log { display: flex; flex-direction: column; gap: 8px; flex: 1; min-height: 0; }
+.t3log .msg { max-width: 92%; font-size: 14px; }

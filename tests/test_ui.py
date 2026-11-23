@@ -40,7 +40,7 @@ class UiFiles(unittest.IsolatedAsyncioTestCase):
     async def test_home_is_the_new_screen_and_classic_still_works(self):
         st, text = await self.get("/")
         self.assertEqual(st, 200); self.assertIn("hub-realms.js", text)                # the one-app hub: Home plus the four realms
-        for name in ("hub.js", "hub-realms.js", "hub.css", "hub-plus.js", "hub-office.js", "hub-x.js", "hub-a11y.js", "hub-a11y.css", "hub-map.js", "hub-worlds.css", "hub-worlds.js", "hub-x.css"):
+        for name in ("hub.js", "hub-realms.js", "hub.css", "hub-plus.js", "hub-office.js", "hub-x.js", "hub-a11y.js", "hub-a11y.css", "hub-map.js", "hub-worlds.css", "hub-worlds.js", "hub-t3.js", "hub-x.css"):
             st, _ = await self.get("/" + name)
             self.assertEqual(st, 200, name)
         self.assertIn("hub-x.js", text)                                                # the cartoon layer, which also starts the app

@@ -239,6 +239,7 @@ function openLogins() {
   openSheet("logins", "Logins", async (body, tools) => {
     const list = h("div", { className: "col", style: "gap:10px" }), note = h("div", { className: "muted" }), name = h("input", { className: "field", placeholder: "Name, e.g. PowerSchool", maxLength: 40, autocomplete: "off", style: "width:220px" }),
       link = h("input", { className: "field grow", placeholder: "Its link, e.g. school.powerschool.com", autocomplete: "off", inputMode: "url" });
+    const saved = {};
     const paint = (v) => {
       note.textContent = v.problem || (!v.profiles.length ? "Chrome on your PC isn't connected right now, so it can't check." : v.checked ? `Checked ${ago(v.checked)}` : "Checking…");
       note.className = v.problem ? "warnline" : "muted";
@@ -247,6 +248,7 @@ function openLogins() {
           h("div", { className: "row tight" }, states.map(([p, s]) => s ? tag((many ? p + ": " : "") + LOGIN_WORD[s][0], LOGIN_WORD[s][1]) : null)),
           h("div", { className: "row tight" }, (out.length ? out : states.slice(0, 1)).map(([p]) => btn(many ? `Sign in on ${p}` : out.length ? "Sign in" : "Open", out.length ? "sm main" : "sm", async () => {
             await api("/api/logins/open", { key: l.key, profile: p }); toast("Opened in Chrome on your PC. Sign in there, then tap Check again.", "good", 7000); })),
+            btn(saved[l.key] ? "Password saved" : "Save password", "sm", async () => openSecret(l)),
             l.custom ? btn("Remove", "sm ghost", async (b) => { if (!b.dataset.sure) { b.dataset.sure = "1"; b.textContent = "Tap again"; return; } await api(`/api/logins/${l.id}/delete`, {}); paint(await api("/api/logins")); }) : null));
       }));
     };
@@ -254,13 +256,58 @@ function openLogins() {
     fill(tools, btn("Check again", "sm", check));
     const add = btn("Add", "main", async () => { if (!link.value.trim()) return toast("Paste the site's link first", "bad"); await api("/api/logins", { name: name.value, url: link.value.trim() }); name.value = link.value = ""; toast("Added", "good"); await check(); });
     link.onkeydown = (e) => { if (e.key === "Enter") add.click(); };
-    fill(body, h("div", { className: "card quiet" }, h("div", { className: "muted", textContent: "Sign in opens the real sign-in page in Chrome on your PC. You type your password there and Chrome keeps it. Pi Hub never sees or saves a password. Once you're signed in, School pages and your chats can use it." })),
+    fill(body, h("div", { className: "card quiet" }, h("div", { className: "muted", textContent: "Sign in opens the real sign-in page in Chrome on your PC. Save password keeps a login here, locked with your PIN, so you can look it up or copy it. Once you're signed in, School pages and your chats can use it." })),
       note, list, h("div", { className: "card" }, lab("Add a login"), h("div", { className: "row nowrap" }, name, link, add)),
       h("div", { className: "row" }, btn("Keys and app passwords", "sm", async () => { location.href = "/connectors"; }), h("span", { className: "muted", textContent: "Gmail, calendars and other keys live on the Connect page." })));
+    try { Object.assign(saved, (await api("/api/logins/keeper")).boxes); } catch (e) {}
     paint(await api("/api/logins")); await check();
   });
 }
 { const viaLink = () => { if (location.hash === "#/logins") { history.replaceState(null, "", "#/"); setTimeout(openLogins, 500); } }; addEventListener("hashchange", viaLink); addEventListener("load", viaLink); }   // the Connect page links here
+
+/* Saved passwords. Locked with your PIN right here (AES-GCM, key stretched from the PIN with PBKDF2), then stored as
+   scrambled text. The Pi never gets the PIN or a password. The unlocked key is forgotten after 5 minutes or on reload. */
+const keeper = { key: null, until: 0, data: null, META: "_keeper" };
+const kb64 = (buf) => btoa(String.fromCharCode(...new Uint8Array(buf))), kun = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+async function keeperKey(pin, salt) { const base = await crypto.subtle.importKey("raw", new TextEncoder().encode(pin), "PBKDF2", false, ["deriveKey"]); return crypto.subtle.deriveKey({ name: "PBKDF2", salt, iterations: 600000, hash: "SHA-256" }, base, { name: "AES-GCM", length: 256 }, false, ["encrypt", "decrypt"]); }
+async function keeperLock(key, text) { const iv = crypto.getRandomValues(new Uint8Array(12)), ct = await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, new TextEncoder().encode(text)); return kb64(iv) + "." + kb64(ct); }
+async function keeperOpen(key, box) { const [iv, ct] = box.split("."); return new TextDecoder().decode(await crypto.subtle.decrypt({ name: "AES-GCM", iv: kun(iv) }, key, kun(ct))); }
+const keeperLive = () => keeper.key && Date.now() < keeper.until ? keeper.key : (keeper.key = null);
+function openSecret(l) {
+  openSheet("secret", `Password · ${l.name}`, async (body, tools) => {
+    fill(tools, btn("Back to Logins", "sm", async () => openLogins()));
+    if (!window.isSecureContext || !crypto.subtle) return fill(body, empty("Not on this screen", "Saved passwords only open on the Pi's own screen, where they can be locked properly."));
+    keeper.data = await api("/api/logins/keeper");
+    const pinBox = (ph) => h("input", { className: "field", type: "password", placeholder: ph, autocomplete: "off", style: "width:260px" });
+    if (!keeper.data.meta) {                                                       // first time: choose the PIN
+      const a = pinBox("Choose a PIN (6 or more)"), b = pinBox("Type it again");
+      return fill(body, h("div", { className: "card accent" }, h("h2", { textContent: "Set a PIN for saved passwords" }),
+        h("div", { className: "muted", textContent: "Every saved password is locked with this PIN before it is stored. Longer is safer: six characters is the least, a short sentence is best. If you forget it, the saved passwords can't be recovered, only wiped." }),
+        h("div", { className: "row" }, a, b, btn("Set PIN", "main", async () => { if (a.value.length < 6) return toast("Use at least 6 characters", "bad"); if (a.value !== b.value) return toast("Those two don't match", "bad");
+          const salt = crypto.getRandomValues(new Uint8Array(16)), key = await keeperKey(a.value, salt); await api("/api/logins/keeper", { key: keeper.META, box: kb64(salt) + "." + await keeperLock(key, "pihub-ok") });
+          keeper.key = key; keeper.until = Date.now() + 300000; toast("PIN set", "good"); openSecret(l); }))));
+    }
+    if (!keeperLive()) {                                                           // locked: ask for the PIN
+      const p = pinBox("Your PIN"), go = btn("Unlock", "main", async () => { const [salt, ...rest] = keeper.data.meta.split("."), key = await keeperKey(p.value, kun(salt));
+        try { if (await keeperOpen(key, rest.join(".")) !== "pihub-ok") throw 0; } catch (e) { p.value = ""; return toast("That PIN isn't right", "bad"); }
+        keeper.key = key; keeper.until = Date.now() + 300000; openSecret(l); });
+      p.onkeydown = (e) => { if (e.key === "Enter") go.click(); };
+      fill(body, h("div", { className: "card" }, h("h2", { textContent: "Locked" }), h("div", { className: "row" }, p, go)),
+        btn("Forgot the PIN: wipe saved passwords and start over", "sm ghost", async (x) => { if (!x.dataset.sure) { x.dataset.sure = "1"; x.textContent = "Tap again to wipe every saved password"; return; } await api("/api/logins/keeper", { drop: "all" }); keeper.key = null; toast("Wiped", "good"); openSecret(l); }));
+      return p.focus();
+    }
+    let saved = { user: "", pass: "" };
+    if (keeper.data.boxes[l.key]) try { saved = JSON.parse(await keeperOpen(keeper.key, keeper.data.boxes[l.key])); } catch (e) {}
+    const user = h("input", { className: "field grow", placeholder: "Username or email", autocomplete: "off", value: saved.user || "" }), pass = h("input", { className: "field grow", type: "password", placeholder: "Password", autocomplete: "off", value: saved.pass || "" });
+    const copy = (text, what) => navigator.clipboard.writeText(text).then(() => toast(`${what} copied`, "good"), () => toast("Couldn't copy on this screen", "bad"));
+    fill(body, h("div", { className: "card" }, lab("Username"), h("div", { className: "row nowrap" }, user, btn("Copy", "sm", async () => copy(user.value, "Username"))),
+        lab("Password"), h("div", { className: "row nowrap" }, pass, btn("Show", "sm", async (b) => { const on = pass.type === "password"; pass.type = on ? "text" : "password"; b.textContent = on ? "Hide" : "Show"; }), btn("Copy", "sm", async () => copy(pass.value, "Password"))),
+        h("div", { className: "row" }, btn("Save", "main", async () => { keeper.data = await api("/api/logins/keeper", { key: l.key, box: await keeperLock(keeper.key, JSON.stringify({ user: user.value, pass: pass.value })) }); toast("Saved and locked", "good"); }),
+          keeper.data.boxes[l.key] ? btn("Forget this one", "sm ghost", async () => { await api("/api/logins/keeper", { drop: "one", key: l.key }); toast("Forgotten", "good"); openSecret(l); }) : null,
+          btn("Lock now", "sm", async () => { keeper.key = null; openLogins(); }))),
+      h("div", { className: "muted small", textContent: "Locked with your PIN and kept on this Pi only. It stays unlocked for 5 minutes. Signing in still happens on the real site: open it with Sign in, then type or paste this there." }));
+  });
+}
 
 /* =====================================================  THE ASSISTANT'S BANNER  ===================================================== */
 {

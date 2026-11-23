@@ -18,6 +18,38 @@ MAX_CUSTOM = 12
 
 def init(c):
     c.execute("CREATE TABLE IF NOT EXISTS logins (id INTEGER PRIMARY KEY, name TEXT, url TEXT UNIQUE, added REAL)")
+    # Saved passwords. They are locked with your PIN on the touchscreen before they get here, so this table holds
+    # only scrambled text: the Pi never sees the PIN or a password, and neither does anything that reads this file.
+    c.execute("CREATE TABLE IF NOT EXISTS login_keeper (key TEXT PRIMARY KEY, box TEXT, saved REAL)")
+
+
+KEEPER_META = "_keeper"          # the row that holds the salt and a locked test word (to tell a right PIN from a wrong one)
+BOX_MAX = 4000
+
+
+def keeper(c):
+    rows = {r["key"]: r["box"] for r in c.execute("SELECT key, box FROM login_keeper")}
+    meta = rows.pop(KEEPER_META, None)
+    return {"meta": meta, "boxes": rows}
+
+
+def keeper_put(c, key, box):
+    key, box = str(key or "")[:80], str(box or "")
+    if not key or not box or len(box) > BOX_MAX:
+        raise pages.PageError("That couldn't be saved")
+    if key != KEEPER_META and not c.execute("SELECT 1 FROM login_keeper WHERE key = ?", (KEEPER_META,)).fetchone():
+        raise pages.PageError("Set a PIN first")
+    if key == KEEPER_META and c.execute("SELECT 1 FROM login_keeper WHERE key = ?", (KEEPER_META,)).fetchone():
+        raise pages.PageError("A PIN is already set. Start over to choose a new one.")
+    c.execute("INSERT INTO login_keeper (key, box, saved) VALUES (?,?,?) ON CONFLICT(key) DO UPDATE SET box = excluded.box, saved = excluded.saved", (key, box, time.time()))
+
+
+def keeper_drop(c, key=None):
+    """One saved password, or with no key everything including the PIN (starting over)."""
+    if key:
+        c.execute("DELETE FROM login_keeper WHERE key = ?", (str(key),))
+    else:
+        c.execute("DELETE FROM login_keeper")
 
 
 def all_logins(c):

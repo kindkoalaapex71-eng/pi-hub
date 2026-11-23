@@ -72,6 +72,30 @@ class LoginsTests(Base):
         self.assertEqual([d[1] for d in c.execute("PRAGMA table_info(logins)")], ["id", "name", "url", "added"])      # a name and a link, nothing else
         c.close()
 
+    async def test_saved_passwords_are_stored_only_as_locked_boxes_and_only_for_this_screen(self):
+        st, k = await self.call("GET", "/api/logins/keeper")
+        self.assertEqual((st, k), (200, {"meta": None, "boxes": {}}))
+        st, out = await self.call("POST", "/api/logins/keeper", {"key": "google", "box": "aaaa.bbbb"})
+        self.assertEqual((st, out["error"]), (502, "Set a PIN first"))
+        st, k = await self.call("POST", "/api/logins/keeper", {"key": "_keeper", "box": "salt.iv.locked"})
+        self.assertEqual(k["meta"], "salt.iv.locked")
+        st, out = await self.call("POST", "/api/logins/keeper", {"key": "_keeper", "box": "other"})
+        self.assertEqual(st, 502)                                                    # the PIN can't be swapped under saved passwords
+        st, k = await self.call("POST", "/api/logins/keeper", {"key": "google", "box": "iv.scrambled"})
+        self.assertEqual(k["boxes"], {"google": "iv.scrambled"})
+        st, out = await self.call("POST", "/api/logins/keeper", {"key": "github", "box": "x" * 5000})
+        self.assertEqual(st, 502)
+        c = sqlite3.connect(pi.DB_FILE)
+        self.assertEqual([d[1] for d in c.execute("PRAGMA table_info(login_keeper)")], ["key", "box", "saved"])
+        c.close()
+        pi.CFG["pi_token"] = "phone-key"                                             # a phone on the tailnet never gets the boxes
+        async with self.http.get(self.base + "/api/logins/keeper", headers={"Authorization": "Bearer phone-key", "X-Forwarded-For": "100.1.2.3"}) as r:
+            self.assertEqual(r.status, 502)
+        st, k = await self.call("POST", "/api/logins/keeper", {"drop": "one", "key": "google"})
+        self.assertEqual((k["boxes"], k["meta"]), ({}, "salt.iv.locked"))
+        st, k = await self.call("POST", "/api/logins/keeper", {"drop": "all"})
+        self.assertEqual(k, {"meta": None, "boxes": {}})
+
     async def test_an_old_extension_cannot_open_pages_and_says_why(self):
         async with self.http.post(str(self.hub_server.make_url("/api/open")), json={"url": "https://accounts.google.com/", "profile": "main"}, headers={"Authorization": "Bearer test-token"}) as r:
             self.assertEqual(r.status, 502)

@@ -1448,6 +1448,31 @@ async def logins_delete(request):
     return web.json_response({"ok": True})
 
 
+def keeper_here(request):
+    if not is_local(request):           # locked boxes never leave the Pi's own screen: a short PIN can be guessed by a machine
+        raise AppError("Saved passwords open only on the Pi's own screen.")
+
+
+async def keeper_get(request):
+    keeper_here(request)
+    with db() as c:
+        return web.json_response(logins.keeper(c))
+
+
+async def keeper_put(request):
+    keeper_here(request)
+    body = await request.json()
+    try:
+        with db() as c:
+            if body.get("drop"):
+                logins.keeper_drop(c, None if body["drop"] == "all" else body.get("key"))
+            else:
+                logins.keeper_put(c, body.get("key"), body.get("box"))
+            return web.json_response(logins.keeper(c))
+    except pages.PageError as e:
+        raise AppError(str(e))
+
+
 async def logins_open(request):
     body = await request.json()
     with db() as c:
@@ -2789,6 +2814,7 @@ def make_app():
         web.get("/api/map", world_map), web.get("/api/office-link", office_link), web.post("/api/inbox/reading/clear", reading_clear),
         web.get("/api/office/{tail:.+}", office_proxy), web.post("/api/office/{tail:.+}", office_proxy),
         web.get("/api/logins", logins_get), web.post("/api/logins", logins_add), web.post("/api/logins/check", logins_check),
+        web.get("/api/logins/keeper", keeper_get), web.post("/api/logins/keeper", keeper_put),
         web.post("/api/logins/open", logins_open), web.post("/api/logins/{id}/delete", logins_delete),
         web.get("/vendor/{name:.+}", vendor_file),
         web.get("/{name}", ui_file),

@@ -129,3 +129,15 @@ body[data-realm="school"] #top #crumbs button:last-child { color: #ffb59c; }
 .scene .editor .code { padding: 6px 10px; font: 500 11px/1.6 var(--mono); color: #e8ebff; overflow: hidden; } .scene .editor .code div { white-space: nowrap; }
 .scene .editor em { font-style: normal; color: #5b668f; margin-right: 10px; } .scene .editor u { text-decoration: none; color: #c7a6ff; } .scene .editor q { quotes: '"' '"'; color: #b9e986; } .scene .editor s { text-decoration: none; color: #6f7aa6; }
 .scene .win { padding: 17px 11px 6px; width: 76%; } .scene .win:first-child { top: 0; } .scene .win:last-child { bottom: 0; } .scene .win i { top: 6px; }
+
+/* ---------- dock extras, camera and recorder, heading counts ---------- */
+.camview { width: 100%; max-height: 440px; border-radius: 20px; background: #000; object-fit: contain; flex: none; }
+.recbox { align-items: center; gap: 14px; } .recclock { font: 700 44px/1 var(--mono); }
+.recdot { width: 18px; height: 18px; border-radius: 50%; background: var(--mute); } .recdot.on { background: #ff4d4d; animation: pulse 1s ease-in-out infinite; box-shadow: 0 0 0 6px #ff4d4d33; }
+.countchip.inline { margin-left: 12px; vertical-align: middle; font-family: var(--mono); -webkit-text-fill-color: currentColor; text-transform: none; letter-spacing: 0; }
+.countchip.inline::before { display: none; }
+#view h1 .countchip.inline::after, #view h1 .countchip.inline::before { content: none; }
+#dock .dk svg { fill: none; }
+.countchip.inline { float: right; margin: 4px 0 0 12px; }
+#dock .dk { white-space: nowrap; }
+.framehint { opacity: .7; }

@@ -145,6 +145,13 @@ It goes through `/api/office/...` in `pi/app.py`, which allows a fixed list of o
 
 `pi/ui/hub-worlds.css` combines the two looks Hari liked: the backgrounds and type of the first design (cream dotted notebook for School, green lab console for Research, light desk for Office, dark dev studio for Coding) with the cartoon version's art, tilt cards, live chips and apps. It sets colours, type and card skins only. `hub-polish.css` (another per-realm restyle) is still in the folder but no longer loaded from `hub.html`.
 
+### Saved passwords, dock buttons, version control (2026-11-22)
+
+- **Saved passwords.** Logins > Save password keeps a username and password per login, locked with a PIN. The locking happens in the browser on the Pi's own screen (AES-GCM, key from the PIN by PBKDF2); the Pi stores only scrambled text in `login_keeper` and never receives the PIN or a password. `/api/logins/keeper` answers the Pi's own screen only. A forgotten PIN can't be recovered, only wiped. It does not type passwords into sites.
+- **Dock.** Camera (photo to the inbox), Recorder (voice to words through Groq, then save to the inbox) and Note sit between Back and Assistant (`pi/ui/hub-worlds.js`).
+- **Counts and shimmer everywhere.** Headings over a list of cards show how many there are, and "Loading…" is a shimmer, on Research, Coding and the rest.
+- **Git.** The project is a git repository; `.gitignore` keeps tokens, config, databases and logs out.
+
 ### Polish pass (2026-11-22)
 
 - **HQ layout from Google Stitch.** A Stitch design of HQ (project "Pi Hub" in Stitch) gave the current layout: no banner, answer buttons side by side with a Suggested tag, compact outreach rings with the percentage inside, impact as 2×2 tiles with icons, and a shimmer while loading.

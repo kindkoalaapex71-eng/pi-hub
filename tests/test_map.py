@@ -15,7 +15,7 @@ import app as pi  # noqa: E402
 class MapTests(Base):
     async def test_towns_and_their_files(self):
         st, out = await self.call("GET", "/api/map")
-        self.assertEqual((st, out["realms"]), (200, {"school": [], "research": []}))          # nothing saved: no towns, none invented
+        self.assertEqual((st, out["realms"]), (200, {"school": [], "research": [], "office": []}))          # nothing saved: no towns, none invented
         c = sqlite3.connect(pi.DB_FILE)
         now = time.time()
         c.executemany("INSERT INTO projects (name, kind) VALUES (?, ?)", [("Biology", "school"), ("Sleep study", "research"), ("Odds", "general")])

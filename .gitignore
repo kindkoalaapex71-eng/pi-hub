@@ -22,3 +22,6 @@ pi/models/
 pi/.venv/
 hub/tasks.json
 hub/t3code.json
+# the words of your own files, and the list of which files
+hub/mystuff_list.json
+pi/ui/mystuff.json

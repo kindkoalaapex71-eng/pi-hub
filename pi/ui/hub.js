@@ -418,7 +418,8 @@ function openIdeas() {
 }
 
 /* ---------- shared tools used inside the realms ---------- */
-const noteCard = (n) => h("div", { className: "card flat" }, h("div", { className: "row" }, tag({ reply: "Chat reply", photo: "Photo", source: "Source", relay: "Sent", email: "Email", voice: "Voice", link: "Link", agent: "Organizer" }[n.kind] || "Note"), h("span", { className: "muted", textContent: when(n.created) })),
+const noteTitle = (n) => (String(n.text || "").split(/\n/).find((l) => l.trim()) || "Note").slice(0, 80);
+const noteCard = (n) => h("div", { className: "card flat" + (String(n.text || "").length > 520 ? " tap" : ""), onclick: String(n.text || "").length > 520 ? () => openReader([{ title: noteTitle(n), text: String(n.text) }], 0) : null }, h("div", { className: "row" }, tag({ reply: "Chat reply", photo: "Photo", source: "Source", relay: "Sent", email: "Email", voice: "Voice", link: "Link", agent: "Organizer" }[n.kind] || "Note"), h("span", { className: "muted", textContent: when(n.created) })),
   h("div", { className: "pre", textContent: String(n.text || "").slice(0, 520) + (String(n.text || "").length > 520 ? "…" : "") }));
 function filePicker(label, cls, accept, onFile, capture) {
   const f = h("input", { type: "file", accept, hidden: true }); if (capture) f.setAttribute("capture", "environment");

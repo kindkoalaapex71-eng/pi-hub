@@ -1,6 +1,6 @@
 # Build the zip to put on the Raspberry Pi 5.
 #   hub\.venv\Scripts\python pack_pi.py
-# Makes dist/pi-hub-pi-<date>.zip with only the Pi app's code and pages, never
+# Makes dist/pi-hub-pi-<date>.zip with the Pi app's code and pages (plus ui/mystuff.json, the words of your own files, if you gathered them), never
 # config.json, memory.db, brain/, backups/ or models/. Line endings are turned
 # into Linux ones (Windows ones break the .sh scripts on the Pi).
 
@@ -20,6 +20,7 @@ def main():
     out.parent.mkdir(exist_ok=True)
     files = sorted(f for d in (PI, PI / "ui") for f in d.iterdir() if f.is_file() and (f.suffix in CODE or (f.suffix in ART and f.name.startswith("art-"))) and f.name not in NEVER)   # ui/ = the touchscreen
     files += sorted(f for f in (PI / "ui" / "vendor").rglob("*") if f.is_file())     # KaTeX and diff2html, byte for byte
+    files += [f for f in [PI / "ui" / "mystuff.json"] if f.is_file()]               # the words of your own files, gathered by hub/mystuff.py
     with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as z:
         for f in files + [HERE / "README.md"]:
             data = f.read_bytes() if f.suffix in ART or "vendor" in f.parts else f.read_bytes().replace(b"\r\n", b"\n")

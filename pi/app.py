@@ -42,6 +42,7 @@ import logins
 import worldmap
 import missions
 import vault
+import mystuff
 
 HERE = Path(__file__).parent
 CONFIG_FILE = HERE / "config.json"
@@ -70,6 +71,9 @@ def load_config():
 
 
 CFG = load_config()
+
+
+STUFF_FILE = None          # set to ui/mystuff.json when the app is really started (never in tests)
 
 
 def brain_dir():
@@ -115,6 +119,7 @@ def init_db():
         planner.init(c)
         missions.init(c)
         vault.init(c)
+        mystuff.init(c)
 
 
 MATERIAL = {"reply", "note", "photo", "email", "voice", "link", "source"}
@@ -1492,6 +1497,27 @@ OFFICE_GET = re.compile(r"(today|inbox|outreach/progress|grants|hours|impact|age
 OFFICE_POST = re.compile(r"(team/answer|approvals/apr_\w+/decide|today/done|todo|pause|grants/status|hours/confirm)")
 
 
+def load_my_stuff():
+    """Files gathered on the PC (hub/mystuff.py) become notes here. Safe to run every start."""
+    if not STUFF_FILE:
+        return None
+    with db() as c:
+        got = mystuff.load(c, STUFF_FILE)
+        for name in got["projects"]:
+            brain.export_project(c, name, brain_dir())
+    if got["added"] or got["updated"]:
+        print(f"My stuff: {got['added']} new and {got['updated']} changed files in {len(got['projects'])} places")
+    return got
+
+
+async def note_get(request):
+    with db() as c:
+        r = c.execute("SELECT id, project, kind, text, created FROM notes WHERE id = ?", (int(request.match_info["id"]),)).fetchone()
+    if not r:
+        raise AppError("That note isn't saved here any more")
+    return web.json_response(dict(r))
+
+
 async def world_map(request):
     with db() as c:
         return web.json_response({"realms": worldmap.towns(c)})
@@ -2645,6 +2671,7 @@ async def page_watch_loop(app):
 
 
 async def on_startup(app):
+    load_my_stuff()
     app["http"] = ClientSession()
     app["agent_pending"] = {}
     app["pc_pending"] = {}
@@ -2812,7 +2839,7 @@ def make_app():
         web.post("/api/school/pages/{id}/check", school_page_check), web.post("/api/school/pages/{id}/delete", school_page_delete),
         web.get("/api/school/items", school_items), web.get("/api/school/items/{id}", school_item),
         web.get("/api/school/find", school_find), web.post("/api/school/ask", school_ask),
-        web.get("/api/map", world_map), web.get("/api/office-link", office_link), web.post("/api/inbox/reading/clear", reading_clear),
+        web.get("/api/map", world_map), web.get(r"/api/notes/{id:\d+}", note_get), web.get("/api/office-link", office_link), web.post("/api/inbox/reading/clear", reading_clear),
         web.get("/api/office/{tail:.+}", office_proxy), web.post("/api/office/{tail:.+}", office_proxy),
         web.get("/api/logins", logins_get), web.post("/api/logins", logins_add), web.post("/api/logins/check", logins_check),
         web.get("/api/logins/keeper", keeper_get), web.post("/api/logins/keeper", keeper_put),
@@ -2825,4 +2852,5 @@ def make_app():
 
 if __name__ == "__main__":
     # Local only: the touch page runs on this same Pi.
+    STUFF_FILE = UI / "mystuff.json"
     web.run_app(make_app(), host="127.0.0.1", port=int(CFG["port"]))

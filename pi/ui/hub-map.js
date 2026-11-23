@@ -28,7 +28,8 @@ async function mapTowns() {
       { id: "office:Today", name: "Today", realm: "office", kind: "the office's list", go: ["office", "today"], count: t.items.filter((x) => !x.done).length, files: t.items.filter((x) => !x.done).map((x) => ({ type: x.kind, title: x.title, go: ["office", "today"] })) },
       { id: "office:Volunteers", name: "Volunteers", realm: "office", kind: "people and hours", go: ["office", "people"], count: hrs.members.length, files: hrs.members.map((x) => ({ type: x.group || "Volunteer", title: x.name, go: ["office", "people"] })) },
     ].filter((x) => x.count);
-  } else away.office = "The office isn't connected, so its places are hidden.";
+  } else away.office = "The office isn't connected, so most of its places are hidden.";
+  out.office.push(...(mine.office || []));                 // the office's memory lives on this Pi, so it shows even when the office is off
   return { towns: out, away };
 }
 
@@ -112,6 +113,7 @@ function openMap() {
         h("div", { className: "card" }, lab("Jump to a world"), h("div", { className: "row" }, Object.keys(REALMS).map((k) => h("button", { type: "button", className: "tag pickq", style: `border-color:${MAP.realms[k].c}`, textContent: REALMS[k], onclick: () => flyTo({ realm: k }) })))),
         Object.values(away).map((m) => h("div", { className: "muted small", textContent: m })),
         h("div", { className: "muted small", textContent: all.length ? "Tap a place to see the files that live there. Drag to move, pinch or scroll to zoom." : "Nothing here yet. Add a class or start a project and the first place appears." })); };
+    const readNote = async (f) => { try { const n = await api("/api/notes/" + f.note), body = String(n.text || ""); openReader([{ title: f.title, text: body.startsWith(f.title) ? body.slice(f.title.length).trim() : body }], 0); } catch (e) { toast(plain(e), "bad"); } };
     async function showTown(t) {
       const [size] = townSize(t.count), r = MAP.realms[t.realm], list = h("div", { className: "filelist" });
       fill(panel, h("div", { className: "card townhead", style: `--tc:${r.c}` }, h("span", { className: "k", textContent: `${REALMS[t.realm]} · ${size}` }), h("h2", { textContent: t.name }),
@@ -123,7 +125,7 @@ function openMap() {
         try { const d = await api(`/api/code/repos/${encodeURIComponent(t.name)}/changes`); files = [...(d.files || []).map((f) => ({ type: "Changed", title: f.path || f.file || String(f), go: ["coding", t.name, "changes"] })), ...(d.commits || []).map((c) => ({ type: "Commit", title: c.subject, go: ["coding", t.name, "changes"], when: c.when }))]; }
         catch (e) { files = []; }
         if (current !== t) return; }
-      fill(list, (files || []).length ? files.map((f) => h("button", { type: "button", className: "fileline", onclick: () => { closeSheet(); go(...f.go); } }, h("span", { className: "ftype", textContent: f.type }), h("b", { textContent: f.title }), f.when ? h("small", { textContent: ago(f.when) }) : null))
+      fill(list, (files || []).length ? files.map((f) => h("button", { type: "button", className: "fileline", onclick: () => f.note ? readNote(f) : (closeSheet(), go(...f.go)) }, h("span", { className: "ftype", textContent: f.type }), h("b", { textContent: f.title }), f.when ? h("small", { textContent: ago(f.when) }) : null))
         : h("div", { className: "muted", textContent: "Nothing lives here yet." }), t.count > (files || []).length && (files || []).length ? h("div", { className: "muted small", textContent: `and ${t.count - files.length} more inside` }) : null);
     }
     overview();

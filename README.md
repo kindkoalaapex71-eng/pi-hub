@@ -170,6 +170,17 @@ The Map button in the top bar (also the first tile in Apps) opens a game-style m
 
 The Stitch pieces (count chips, icon tiles, compact rings, shimmer while loading) are now also on School's front page and on Today, Team, Grants and Volunteers.
 
+### My stuff: your own files in the hub (added 2026-11-23)
+
+Files you already have on the PC become notes in the hub, so each class and project is a place on the map and Ask can use them.
+
+- `hub/mystuff_list.json` says which files go to which class or project (kind is `school`, `research` or `office`). Edit it to add or drop files.
+- `hub\.venv\Scripts\python hub\mystuff.py` reads the words out of them (markdown, text, web pages, Word, PDF, notebooks) and writes `pi/ui/mystuff.json`. Anything that looks like a key or password is replaced with `[hidden]`. Scanned PDFs have no words and are skipped (it lists them).
+- The Pi app loads that file each time it starts. Loading twice changes nothing; a changed file swaps its note; a note you delete on the Pi stays deleted. A class you already made with the same name gets the files instead of a twin.
+- Only the words are copied (up to 9,000 characters a file), not the files. Neither JSON file is in git. `pack_pi.py` puts `mystuff.json` in the Pi zip, so run `mystuff.py` first, then pack.
+- Nothing is sent to any AI when it loads. It is only sent when you press Ask, Study or Update in that class or project, like any other note.
+- On the map, tapping one of these files opens it to read. The Kind Koalas vault notes show as a place in Office.
+
 ### Logins (added 2026-11-21)
 
 Apps > Logins (also linked from the Connect page) shows which accounts Chrome on the PC is signed in to: Google, GitHub, a Canvas for each school page on Canvas, and any site you add by name and link. Sign in opens the real sign-in page in Chrome on the PC; you type the password there and Chrome keeps it. Pi Hub never sees, types or saves a password: the `logins` table holds a name and a link only, and the last check's results are kept in memory. Needs the Relay extension 0.3.1 or newer. Files: `pi/logins.py`, `openLogins` in `pi/ui/hub-plus.js`, `/api/open` in `hub/hub.py`.

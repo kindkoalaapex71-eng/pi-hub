@@ -158,3 +158,4 @@ body[data-realm="office"] #tabs .tab { flex: none; padding-left: 13px; padding-r
 .obar { display: grid; grid-template-columns: 110px 1fr 44px; align-items: center; gap: 10px; font-size: 13px; } .obar b { text-align: right; font-family: var(--mono); }
 .obar .track { height: 12px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 9%, transparent); overflow: hidden; } .obar .track i { display: block; height: 100%; border-radius: 999px; }
 .line.done2 b { opacity: .6; }
+.card.tap { cursor: pointer; }

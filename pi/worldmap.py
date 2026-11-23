@@ -16,26 +16,30 @@ def _town(name, kind, realm, go):
     return {"id": f"{realm}:{name}", "name": name, "realm": realm, "kind": kind, "go": go, "files": [], "count": 0, "founded": None}
 
 
-def _add(town, kind, title, go, when=None):
+def _add(town, kind, title, go, when=None, note=None):
     town["count"] += 1
     if when and (town["founded"] is None or when < town["founded"]):
         town["founded"] = when
     if len(town["files"]) < FILE_CAP:
-        town["files"].append({"type": kind, "title": title, "go": go, "when": when})
+        town["files"].append({"type": kind, "title": title, "go": go, "when": when, **({"note": note} if note else {})})
 
 
 def towns(c):
-    out = {"school": [], "research": []}
+    out = {"school": [], "research": [], "office": []}
     by_name = {}
+    mine = {r["note_id"]: r for r in c.execute("SELECT note_id, type, place FROM mystuff")}       # files brought over from the PC
+    office = {r["project"] for r in c.execute("SELECT DISTINCT project FROM mystuff WHERE place = 'office'")}
     for p in c.execute("SELECT name, COALESCE(kind, 'general') AS kind FROM projects ORDER BY name"):
-        realm = "school" if p["kind"] == "school" else "research" if p["kind"] == "research" else None
+        realm = "school" if p["kind"] == "school" else "research" if p["kind"] == "research" else "office" if p["name"] in office else None
         if not realm:
             continue
         n = p["name"]
-        t = _town(n, "class" if realm == "school" else "project", realm, [realm, n])
-        for r in c.execute("SELECT kind, text, created FROM notes WHERE project = ? ORDER BY id DESC", (n,)):
-            _add(t, {"photo": "Photo", "email": "Email", "voice": "Voice note", "link": "Link"}.get(r["kind"], "Note"), _title(r["text"]),
-                 [realm, n, "notes" if realm == "school" else "notebook"], r["created"])
+        t = _town(n, {"school": "class", "research": "project"}.get(realm, "the office's memory"), realm, [realm, n] if realm != "office" else ["office"])
+        for r in c.execute("SELECT id, kind, text, created FROM notes WHERE project = ? ORDER BY created DESC, id DESC", (n,)):
+            if realm == "office" and r["id"] not in mine:
+                continue
+            _add(t, mine[r["id"]]["type"] if r["id"] in mine else {"photo": "Photo", "email": "Email", "voice": "Voice note", "link": "Link"}.get(r["kind"], "Note"), _title(r["text"]),
+                 [realm, n, "notes" if realm == "school" else "memory"] if realm != "office" else ["office"], r["created"], r["id"])
         for r in c.execute("SELECT kind, title, created FROM study_items WHERE project = ? ORDER BY id DESC", (n,)):
             _add(t, {"guide": "Study guide", "cards": "Flashcards", "quiz": "Quiz", "map": "Mind map", "answer": "Answer"}.get(r["kind"], "Study"), r["title"] or "Untitled",
                  ["school", n, "study"] if realm == "school" else [realm, n, "notebook"], r["created"])

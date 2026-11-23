@@ -28,7 +28,7 @@ TMP="$(mktemp -d)"
 unzip -q "$ZIP" -d "$TMP"
 SRC="$(dirname "$(find "$TMP" -name app.py -path '*pi/app.py' | head -1)")"
 [ -f "$SRC/app.py" ] || { echo "That zip doesn't contain pi/app.py"; exit 1; }
-# Only code and pages are copied; personal files are never in the zip.
+# Code and pages are copied. ui/mystuff.json (the words of your own files) comes along with ui/ when the zip has it.
 cp "$SRC"/*.py "$SRC"/*.html "$SRC"/*.sh "$APP_DIR"/
 if [ -d "$SRC/ui" ]; then                              # the touchscreen: Home and the four realms
   mkdir -p "$APP_DIR/ui"

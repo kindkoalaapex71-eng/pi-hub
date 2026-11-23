@@ -16,3 +16,8 @@ __pycache__/
 *.pyc
 .venv/
 hub/.venv/
+pi/brain/
+pi/backups/
+pi/models/
+pi/.venv/
+hub/tasks.json

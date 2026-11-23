@@ -1487,7 +1487,8 @@ async def logins_open(request):
 # (answer a question, approve or turn down one action, tick a Today item, give Coco a job, set a grant's status,
 # confirm volunteer hours, pause or resume the office). Nothing here sends anything on its own.
 
-OFFICE_GET = re.compile(r"(today|inbox|outreach/progress|grants|hours|impact|agents|activity|pause|safe-mode|ops|briefing/latest|asks|todo|pulse|issues|outbox|approvals)")
+OFFICE_GET = re.compile(r"(today|inbox|outreach/progress|grants|hours|impact|agents|activity|pause|safe-mode|ops|briefing/latest|asks|todo|pulse|issues|outbox|approvals"
+                        r"|outreach|outreach/sent|calendar/entries|spend-watch|janitor|today/held-emails|projects|artifacts/art_\w+)")
 OFFICE_POST = re.compile(r"(team/answer|approvals/apr_\w+/decide|today/done|todo|pause|grants/status|hours/confirm)")
 
 

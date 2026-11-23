@@ -5,7 +5,7 @@
 const off = (path, body) => api("/api/office/" + path, body);
 const hq = { need: 0 };
 const officeBadge = () => hq.need || 0;
-const officeTabs = () => [["hq", "HQ", officeBadge()], ["coco", "Coco"], ["today", "Today"], ["team", "Team"], ["grants", "Grants"], ["people", "Volunteers"], ["full", "Full office"], ["inbox", "Inbox", status.inbox_new || 0], ["tasks", "Tasks"]];
+const officeTabs = () => [["hq", "HQ", officeBadge()], ["coco", "Coco"], ["today", "Today"], ["team", "Team"], ["outreach", "Outreach"], ["work", "Work"], ["grants", "Grants"], ["people", "People"], ["health", "Health"], ["full", "Full"], ["inbox", "Inbox", status.inbox_new || 0], ["tasks", "Tasks"]];
 const nice = (n) => { const t = String(n || "").replace(/^Agent\s+/, ""); return t === t.toUpperCase() && t.length > 3 ? t.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()) : t; };
 const initials = (name) => String(name || "?").split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
 const agentFace = (a, size = 46) => h("span", { className: "aface", style: `--ac:${(a && a.color) || "#f5b13a"};width:${size}px;height:${size}px;font-size:${Math.round(size * .38)}px`, textContent: initials(nice(a && a.name)) });
@@ -37,7 +37,7 @@ const impactTiles = (impact) => h("div", { className: "nums tiles" }, [["Events"
   h("div", {}, h("span", { className: "ic", innerHTML: `<svg viewBox="0 0 24 24">${ICON[k]}</svg>` }), h("span", { className: "k", textContent: k }), h("b", { textContent: Number(v).toLocaleString() }))));
 
 const ICON2 = { "In the office": ICON.Volunteers, Working: '<path d="M13 3 5 14h6l-1 7 8-11h-6z"/>', Waiting: ICON.Hours, "Confirmed hours": ICON.Hours, Volunteers: ICON.Volunteers, "To confirm": '<circle cx="12" cy="12" r="9"/><path d="M8 12.5l3 3 5-6"/>' };
-const tiles = (rows) => h("div", { className: "nums tiles" }, rows.map(([k, v]) => h("div", {}, ICON2[k] ? h("span", { className: "ic", innerHTML: `<svg viewBox="0 0 24 24">${ICON2[k]}</svg>` }) : null, h("span", { className: "k", textContent: k }), h("b", { textContent: Number(v).toLocaleString() }))));
+const tiles = (rows) => h("div", { className: "nums tiles" }, rows.map(([k, v]) => h("div", {}, ICON2[k] ? h("span", { className: "ic", innerHTML: `<svg viewBox="0 0 24 24">${ICON2[k]}</svg>` }) : null, h("span", { className: "k", textContent: k }), h("b", { textContent: typeof v === "number" ? v.toLocaleString() : String(v) }))));
 const shimmer = (n, hgt) => Array.from({ length: n }, () => h("div", { className: "skel", style: `height:${hgt}px;flex:none` }));
 const headRow = (title, chip) => h("div", { className: "row nowrap needhead" }, h("h1", { className: "sm grow", textContent: title }), chip);
 
@@ -61,14 +61,77 @@ function approvalCard(x, reload) {
       btn("Not this one", "", async () => { await off(`approvals/${x.id}/decide`, { decision: "rejected" }); toast("Turned down. Nothing was sent.", "good"); reload(); })));
 }
 
+/* ---------- more of the office: Outreach, Work and Health. All three only read. ---------- */
+const isoAgo = (iso) => iso ? ago(Date.parse(iso) / 1000) : "";
+const bar = (label, n, total, color) => h("div", { className: "obar" }, h("span", { textContent: label }), h("div", { className: "track" }, h("i", { style: `width:${total ? Math.max(2, Math.round(n / total * 100)) : 0}%;background:${color}` })), h("b", { textContent: String(n) }));
+function openOfficeText(title, meta, text) { openSheet("officetext", title, (body) => fill(body, meta ? h("div", { className: "muted small", textContent: meta }) : null, h("div", { className: "card pre foundtext", textContent: text || "Nothing written here." }), text ? h("div", { className: "row" }, btn("Reading mode", "sm", async () => openReader([{ title, text }], 0))) : null)); }
+
+async function officeOutreach(show, live) {
+  const left = scroll(), right = h("div", { className: "col hqside", style: "gap:12px" });
+  show(cols("1fr 400px", col(left), col(scroll(right))));
+  fill(left, shimmer(5, 62)); fill(right, shimmer(2, 150));
+  const [o, sent, held] = await Promise.all([off("outreach"), off("outreach/sent").catch(() => ({ emails: [] })), off("today/held-emails").catch(() => ({ items: [] }))]); if (!live()) return;
+  const s = o.stats, by = s.by_status || {}, total = s.contacts || 0, replies = sent.emails.filter((e) => e.reply).sort((a, b) => String(b.reply_at || "").localeCompare(String(a.reply_at || ""))), recent = [...sent.emails].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 25);
+  const mail = (e, showReply) => h("button", { type: "button", className: "line t3line", onclick: () => openOfficeText(e.org || e.email, [e.town, e.email, e.status, isoAgo(e.at)].filter(Boolean).join(" · "), showReply ? `THEIR REPLY\n${e.reply}\n\n———\nWHAT WAS SENT: ${e.subject}\n\n${e.body || ""}` : `${e.subject}\n\n${e.body || ""}`) },
+    h("div", { className: "t" }, h("b", { textContent: e.org || e.email }), h("span", { textContent: [showReply ? " ".concat(String(e.reply).replace(/\s+/g, " ").slice(0, 70)) : e.subject, isoAgo(showReply ? e.reply_at : e.at)].filter(Boolean).join(" · ") })), tag(showReply ? "Replied" : e.status || "Sent", showReply ? "ok" : e.status === "Bounced" ? "bad" : ""));
+  fill(left, headRow("Replies", h("span", { className: "countchip" + (replies.length ? "" : " calm"), textContent: `${replies.length} repl${replies.length === 1 ? "y" : "ies"}` })),
+    replies.length ? replies.slice(0, 20).map((e) => mail(e, true)) : empty("No replies yet", "When a clinic or partner writes back, it shows here."),
+    headRow("Just sent", h("span", { className: "countchip calm", textContent: `${s.sent_today} today` })), recent.map((e) => mail(e, false)));
+  fill(right, h("div", { className: "card" }, lab("Last 7 days"), tiles([["Sent", s.sent_7d], ["Replies", s.replies_7d], ["Bounced", s.bounces_7d], ["Contacts", total]])),
+    h("div", { className: "card" }, lab("Where every contact stands"), bar("Sent", by.Sent || 0, total, "#2f55b8"), bar("Replied", by.Replied || 0, total, "#1a7a46"), bar("Bounced", by.Bounced || 0, total, "#c2372b"), bar("Not contacted", by["Not Contacted"] || 0, total, "#8a93a8"), bar("Drafted", by.Drafted || 0, total, "#b8860b")),
+    held.items.length ? h("div", { className: "card warn" }, lab("Held back"), h("div", { textContent: `${held.items.length} email${held.items.length > 1 ? "s are" : " is"} waiting for you before anything is sent.` }), h("div", { className: "row" }, btn("Review them in the full office", "sm", async () => go("office", "full")))) : null,
+    h("div", { className: "card quiet" }, lab("Sending"), h("div", { className: "muted small", textContent: `${o.gmail_connected ? "Gmail is connected" : "Gmail is not connected"}. Up to ${o.config.daily_limit} a day. Nothing can be sent or released from this screen.` })));
+}
+
+async function officeWork(show, live) {
+  const left = scroll(), right = scroll();
+  show(cols("1fr 1fr", col(left), col(right)));
+  fill(left, shimmer(4, 70)); fill(right, shimmer(5, 62));
+  const [todo, outbox] = await Promise.all([off("todo"), off("outbox")]); if (!live()) return;
+  const jobs = [...todo.items].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))), open = jobs.filter((j) => j.state !== "done").length;
+  const things = outbox.filter((x) => x.type === "deliverable" || x.type === "artifact"), going = outbox.filter((x) => x.type === "outgoing");
+  fill(left, headRow("Jobs you gave Coco", h("span", { className: "countchip" + (open ? "" : " calm"), textContent: open ? `${open} in progress` : "all done" })),
+    jobs.length ? jobs.map((j) => h("div", { className: "line" + (j.state === "done" ? " done2" : "") }, h("div", { className: "t" }, h("b", { textContent: j.text }), h("span", { textContent: [j.who ? "with " + nice(j.who) : null, `${(j.tasks || []).length} task${(j.tasks || []).length === 1 ? "" : "s"}`, isoAgo(j.created_at)].filter(Boolean).join(" · ") })), tag(j.state === "done" ? "Done" : j.state, j.state === "done" ? "ok" : "acc")))
+      : empty("No jobs yet", "Give the team a job from the HQ tab."));
+  const KIND = { log: "Log", report: "Report", briefing: "Briefing", email: "Email", interview_brief: "Interview brief" };
+  const row = (x) => h("button", { type: "button", className: "line t3line", onclick: async () => { try { const a = await off("artifacts/" + x.id); openOfficeText(a.title || x.title, [nice((agentsById[a.agent_id] || {}).name || a.agent_id), a.kind, isoAgo(a.created_at)].filter(Boolean).join(" · "), a.content); } catch (e) { fail(e); } } },
+    agentFace(agentsById[x.agent] || { name: x.agent }, 30), h("div", { className: "t" }, h("b", { textContent: x.title }), h("span", { textContent: [(agentsById[x.agent] || {}).name || x.agent, isoAgo(x.at)].filter(Boolean).join(" · ") })), tag(KIND[x.kind] || x.kind, x.type === "outgoing" ? "acc" : ""));
+  fill(right, going.length ? [headRow("Waiting to go out", h("span", { className: "countchip", textContent: `${going.length} proposed` })), going.map(row)] : null,
+    headRow("What the team made", h("span", { className: "countchip calm", textContent: String(things.length) })), things.length ? things.slice(0, 40).map(row) : empty("Nothing yet", "Reports, briefings and logs from the agents land here."));
+}
+
+async function officeHealth(show, live) {
+  const left = scroll(), right = h("div", { className: "col hqside", style: "gap:12px" });
+  show(cols("1fr 400px", col(left), col(scroll(right))));
+  fill(left, shimmer(4, 70)); fill(right, shimmer(3, 120));
+  const [iss, pulse, jan, spend, today, asks, cal, pause, safe] = await Promise.all([off("issues"), off("pulse"), off("janitor").catch(() => null), off("spend-watch").catch(() => null), off("today").catch(() => ({})), off("asks").catch(() => ({ asks: [] })), off("calendar/entries").catch(() => ({ entries: [] })), off("pause"), off("safe-mode").catch(() => ({}))]);
+  if (!live()) return;
+  const open = iss.issues.filter((x) => x.status === "open"), waiting = asks.asks.filter((a) => a.state === "waiting_for_hari"), failed = pulse.failed || [], running = pulse.running || [];
+  fill(left, waiting.length ? [headRow("The team is asking you for", h("span", { className: "countchip", textContent: String(waiting.length) })), waiting.map((a) => h("div", { className: "line" }, agentFace(agentsById[a.agent] || { name: a.name }, 30), h("div", { className: "t" }, h("b", { textContent: a.what }), h("span", { textContent: [nice(a.name), a.kind === "tool" ? "wants a tool" + (a.app ? ": " + a.app : "") : "needs information", a.why].filter(Boolean).join(" · ") })), tag("Answer on the PC", "acc")))] : null,
+    headRow("Open issues", h("span", { className: "countchip" + (open.length ? "" : " calm"), textContent: open.length ? `${open.length} open` : "none" })),
+    open.length ? open.map((x) => h("button", { type: "button", className: "line t3line", onclick: () => openOfficeText(x.title, [x.agent, `seen ${x.count} time${x.count === 1 ? "" : "s"}`, "last " + isoAgo(x.last_seen)].filter(Boolean).join(" · "), x.sample) }, h("div", { className: "days" }, String(x.count), h("small", { textContent: "TIMES" })), h("div", { className: "t" }, h("b", { textContent: x.title }), h("span", { textContent: [nice(x.agent), x.source, "last " + isoAgo(x.last_seen)].filter(Boolean).join(" · ") })), x.reopened ? tag("Came back", "bad") : null))
+      : empty("No open issues", "The watchdog hasn't found anything wrong."),
+    failed.length ? [headRow("Didn't finish", h("span", { className: "countchip", textContent: String(failed.length) })), failed.map((f) => h("div", { className: "line late" }, h("div", { className: "t" }, h("b", { textContent: f.title }), h("span", { textContent: [nice(f.who), f.reason].filter(Boolean).join(" · ") }))))] : null);
+  const cost = spend ? spend.spend : null;
+  fill(right, h("div", { className: "card" }, lab("Right now"), h("div", { className: "row" }, pause.paused ? tag("Paused", "bad") : tag("Running", "ok"), safe.on ? tag("Safe mode on", "bad") : tag("Safe mode off"), tag(`${running.length} working`), jan ? tag(`Janitor ${jan.status}`, jan.status === "connected" ? "ok" : "bad") : null)),
+    h("div", { className: "card" }, lab("AI use"), tiles([["Calls today", (today.ai || {}).calls_today || 0], ["Spent today", "$" + (cost ? Number(cost.today.usd || 0).toFixed(2) : "0.00")], ["This week", "$" + (cost ? Number(cost.week.usd || 0).toFixed(2) : "0.00")]]),
+      spend && spend.flags && spend.flags.length ? h("div", { className: "warnline", textContent: spend.flags.map((f) => f.message || f).join(" · ") }) : null),
+    h("div", { className: "card" }, lab("Calendar"), cal.entries.length ? cal.entries.slice(0, 6).map((e) => h("div", { className: "line" }, h("div", { className: "t" }, h("b", { textContent: e.title }), h("span", { textContent: [e.starts_on, e.starts_at, e.status].filter(Boolean).join(" · ") })))) : h("div", { className: "muted", textContent: "Nothing on the office calendar." })));
+}
+
 const officeBefore = VIEWS.office;
 VIEWS.office = async (r, show) => {
   const page = r[1] || "hq", live = here();
   if (page === "full") return fullOffice(show, live);
-  if (!["hq", "today", "team", "grants", "people"].includes(page)) return officeBefore(r, show);
+  if (!["hq", "today", "team", "grants", "people", "outreach", "work", "health"].includes(page)) return officeBefore(r, show);
   setTabs("Kind Koalas HQ", officeTabs(), page, ["office"]);
   try { await loadAgents(); } catch (e) { if (live()) show(officeSetup(e)); return; }
   if (!live()) return;
+
+  if (page === "outreach" || page === "work" || page === "health") {
+    try { await { outreach: officeOutreach, work: officeWork, health: officeHealth }[page](show, live); } catch (e) { if (live()) show(officeSetup(e)); }
+    return;
+  }
 
   if (page === "hq") {
     const need = scroll(), side = h("div", { className: "col hqside", style: "gap:12px" }), state = h("div", { className: "row tight hqstate" });

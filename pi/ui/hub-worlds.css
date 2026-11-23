@@ -151,3 +151,10 @@ body[data-realm="school"] #top #crumbs button:last-child { color: #ffb59c; }
 .t3strip b { font-size: 19px; color: var(--ink); } .t3strip .muted { color: var(--ink); opacity: .85; }
 .t3ico { flex: none; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: var(--acc); color: var(--on-acc); } .t3ico svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 .t3go { flex: none; height: 38px; padding: 0 16px; border-radius: 12px; display: inline-flex; align-items: center; background: var(--acc); color: var(--on-acc); font: 700 13px var(--mono); }
+
+/* ---------- more of the office ---------- */
+body[data-realm="office"] #tabs { overflow-x: auto; scrollbar-width: none; } body[data-realm="office"] #tabs::-webkit-scrollbar { display: none; }
+body[data-realm="office"] #tabs .tab { flex: none; padding-left: 13px; padding-right: 13px; }
+.obar { display: grid; grid-template-columns: 110px 1fr 44px; align-items: center; gap: 10px; font-size: 13px; } .obar b { text-align: right; font-family: var(--mono); }
+.obar .track { height: 12px; border-radius: 999px; background: color-mix(in srgb, var(--ink) 9%, transparent); overflow: hidden; } .obar .track i { display: block; height: 100%; border-radius: 999px; }
+.line.done2 b { opacity: .6; }

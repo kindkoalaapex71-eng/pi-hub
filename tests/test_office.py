@@ -44,8 +44,12 @@ class OfficeTests(Base):
         self.assertEqual((st, self.got[-1][3]), (200, {"decision": "approved"}))
         st, out = await self.call("POST", "/api/office/team/answer", {"id": "q1", "answer": "yes"})
         self.assertEqual(st, 200)
+        for path in ("outreach", "outreach/sent", "today/held-emails", "artifacts/art_9f2c", "calendar/entries", "spend-watch", "janitor"):
+            st, out = await self.call("GET", "/api/office/" + path)                  # the Outreach, Work and Health tabs: reading only
+            self.assertEqual((st, out["path"]), (200, "/api/" + path), path)
         n = len(self.got)
-        for method, path in [("GET", "/api/office/settings"), ("POST", "/api/office/messages"), ("POST", "/api/office/inbox"), ("GET", "/api/office/approvals/../settings"),
+        for method, path in [("POST", "/api/office/today/held-emails/release"), ("POST", "/api/office/outreach/config"), ("POST", "/api/office/outreach/contact"), ("GET", "/api/office/ai"), ("GET", "/api/office/contacts"),
+                             ("GET", "/api/office/settings"), ("POST", "/api/office/messages"), ("POST", "/api/office/inbox"), ("GET", "/api/office/approvals/../settings"),
                              ("POST", "/api/office/autonomy"), ("POST", "/api/office/safe-mode"), ("GET", "/api/office/audit")]:
             st, out = await self.call(method, path, {} if method == "POST" else None)
             self.assertEqual(st, 502, path)

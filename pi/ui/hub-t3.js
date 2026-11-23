@@ -22,9 +22,9 @@ VIEWS.coding = async (r, show) => {
   if (r[1] !== T3) {
     if (r.length !== 1) return codingBeforeT3(r, show);
     // the Coding front page gets a T3 Code strip under the banner
-    const strip = h("button", { type: "button", className: "card pick t3strip", onclick: () => go("coding", T3) }, h("b", { textContent: "T3 Code" }), h("span", { className: "muted", textContent: "…" }), h("span", { className: "tag acc", textContent: "Open" }));
-    t3("").then((d) => { strip.children[1].textContent = !d.paired ? (d.expired ? "The connection ran out. Tap to pair again." : "Not connected yet. Tap to connect it.") :
-      `${d.threads.filter((t) => t.state === "running").length} working · ${d.threads.length} threads in ${d.projects.length} project${d.projects.length === 1 ? "" : "s"}`; }).catch((e) => { strip.children[1].textContent = e.message; });
+    const strip = h("button", { type: "button", className: "card pick t3strip", onclick: () => go("coding", T3) }, h("span", { className: "t3ico", innerHTML: '<svg viewBox="0 0 24 24"><path d="M4 6h16v12H4zM8 10l3 2-3 2M13 14h3"/></svg>' }), h("b", { textContent: "T3 Code" }), h("span", { className: "muted", textContent: "…" }), h("span", { className: "t3go", textContent: "Open T3 Code ›" }));
+    t3("").then((d) => { strip.children[2].textContent = !d.paired ? (d.expired ? "The connection ran out. Tap to pair again." : "Not connected yet. Tap to connect it.") :
+      `${d.threads.filter((t) => t.state === "running").length} working · ${d.threads.length} threads in ${d.projects.length} project${d.projects.length === 1 ? "" : "s"}`; }).catch((e) => { strip.children[2].textContent = e.message; });
     const place = () => { if (!live() || strip.isConnected) return; const view = $("view"), hero = view.querySelector(".hero"); if (hero) hero.after(strip); else view.prepend(strip); };
     const out = codingBeforeT3(r, show);
     [0, 300, 1200, 3000].forEach((ms) => setTimeout(place, ms));            // the page under it repaints as its data arrives
@@ -76,6 +76,5 @@ VIEWS.coding = async (r, show) => {
   paintList(d.threads); await openThread();
   every(5000, refresh);
 };
-if (typeof APPS !== "undefined") APPS.push(["t3", "T3 Code", "See and steer your coding threads", "#8fa8f7", '<path d="M4 6h16v12H4zM8 10l3 2-3 2M13 14h3"/>', () => go("coding", T3)]);
 
 if (route[0] === "coding") render();          // the app drew its first screen before this file loaded

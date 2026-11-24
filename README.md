@@ -583,3 +583,37 @@ which class or project is on screen, and can do things on the hub.
 
 Find and Teach me are still there, as buttons in the same sheet. Code: `pi/assistant.py`, `pi/ui/hub-assistant.js`,
 tests in `tests/test_assistant.py`.
+
+### Instant commands
+
+Plain commands are answered by rules, with no brain: they come back at once, cost nothing, and work with the PC
+off. Type `/` in the assistant (or tap Commands) for the list. Anything that isn't an exact command goes to the brain.
+
+- **School:** `next`, `due` (also `due today`, `due tomorrow`, `late`), `week`, `busiest`, `today`, `grades`, `classes`,
+  `deadline: lab report by friday`, `finished: lab report`, `plan: unit 6 quiz`, `days until dec 18`.
+- **To-dos and habits:** `todo: buy poster board`, `tasks`, `done: poster board`, `habits`.
+- **Reminders:** `remind me to email Ms Lee tomorrow at 4pm`, `reminders`. A reminder whose time has come shows at
+  the front of the island with a chime; tap it for Done, In 10 min or In 1 hour.
+- **Notes and memory:** `note: ...`, `find ...`, `recent`, `remember ...`, `forget ...`, `memory`.
+- **Study:** `quiz me` (flashcards from the class on screen, one at a time), `cards`, `goals`.
+- **Small tools:** `grade: have 85 want 90 worth 20`, `calc 15% of 80` (or just type the sum), `convert 5 km to miles`,
+  `pick: pizza, tacos, pasta`, `flip a coin`, `roll a die`, `timer 25` (counts down on the island), `time`.
+- **Other:** `inbox`, `activities`, `usage`, `help`.
+
+Dates can be said the normal way: today, tonight, tomorrow, friday, nov 30, 12/3, in 20 minutes, at 5pm.
+Adding a deadline, finishing one and setting a study plan still wait for your tap.
+
+### More the brain can do
+
+Besides looking things up, the brain can add and tick off to-dos, tick habits, do exact sums, work out the grade
+you need, read one note in full, list classes, set and list reminders, plan study sessions before a deadline,
+mark a deadline done (you confirm) and forget a remembered fact.
+
+### On the screen
+
+Talk (needs the Groq key), Read aloud, Copy, Save as note, Simpler, More detail, Ask the brain instead, Try again
+and Stop waiting. A clock shows how long the brain has been thinking, and a slow answer chimes when it lands. The
+chat is kept when the page reloads (Clear chat empties it). The up arrow brings back your last question. The Brain
+sheet has an answer length setting and a daily token limit for an online brain (200k by default, 0 for none);
+at the limit the brain stops for the day and instant commands keep working. Code: `pi/quick.py`, tests in
+`tests/test_quick.py`.

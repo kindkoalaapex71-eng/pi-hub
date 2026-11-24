@@ -49,6 +49,7 @@ import extras
 import sites
 import devices
 import assistant
+import quick
 
 HERE = Path(__file__).parent
 CONFIG_FILE = HERE / "config.json"
@@ -64,6 +65,7 @@ DEFAULTS = {
     "assistant_url": "",      # the assistant's brain; blank = the model on this Pi (llm_url)
     "assistant_model": "",
     "assistant_key": "",
+    "assistant_daily_tokens": 200000,     # an online brain stops for the day after this many tokens; 0 = no limit
     "llm_url": "http://127.0.0.1:8080",   # llama-server on this Pi (install.sh sets it up)
     "llm_vision": False,                  # true once a vision model is loaded, to read photos
     "port": 8800,
@@ -2706,13 +2708,18 @@ async def assistant_ask(request):
     if not text:
         raise AppError("Ask something first")
     app = request.app
+    project = str(body.get("project") or "").strip()
+    if not body.get("brain_only"):                      # plain commands are answered by rules: instant, free, and they work with no brain at all
+        fast = quick.handle(db, text, project, {"search": search_notes, "add_note": add_note, "cfg": CFG})
+        if fast:
+            return web.json_response(fast)
 
     async def base(name, args, project, tabs):
         return await run_tool(app, name, args, project, tabs)
 
     try:
-        out = await assistant.run(app, CFG, db, base, AGENT_TOOLS, text, project=str(body.get("project") or "").strip(),
-                                  screen=str(body.get("screen") or "")[:120], history=body.get("history"), tabs=await open_tabs(app))
+        out = await assistant.run(app, CFG, db, base, AGENT_TOOLS, text, project=project, screen=str(body.get("screen") or "")[:120],
+                                  history=body.get("history"), tabs=await open_tabs(app), style=str(body.get("style") or ""))
     except assistant.AssistantError as e:
         raise AppError(str(e))
     return web.json_response(out)
@@ -2720,7 +2727,34 @@ async def assistant_ask(request):
 
 async def assistant_home(request):
     with db() as c:
-        return web.json_response({"brain": brain_public(), "rundown": assistant.rundown(c), "memory": assistant.memory(c), "today": assistant.today_use(c)})
+        return web.json_response({"brain": brain_public(), "rundown": assistant.rundown(c), "memory": assistant.memory(c), "today": assistant.today_use(c),
+                                  "reminders": assistant.reminders(c), "limit": assistant.daily_cap(CFG), "commands": quick.COMMANDS})
+
+
+async def assistant_reminder(request):
+    """Done, snooze or delete a reminder; or add one with text + when."""
+    body = await request.json()
+    try:
+        with db() as c:
+            if body.get("act") == "add":
+                due = assistant.any_due(body.get("when"), default_hour=9)
+                if due <= time.time():
+                    raise AppError("That time has already passed")
+                assistant.remind(c, body.get("text"), due)
+            else:
+                assistant.reminder_act(c, body.get("id") or 0, body.get("act"), body.get("minutes") or 10)
+            return web.json_response({"reminders": assistant.reminders(c)})
+    except assistant.AssistantError as e:
+        raise AppError(str(e))
+
+
+async def assistant_limit(request):
+    try:
+        n = max(0, min(int((await request.json()).get("tokens") or 0), 50_000_000))
+    except (TypeError, ValueError):
+        raise AppError("The limit should be a number")
+    write_config({"assistant_daily_tokens": n})
+    return web.json_response({"ok": True, "limit": n})
 
 
 async def assistant_do(request):
@@ -2729,10 +2763,8 @@ async def assistant_do(request):
     try:
         with db() as c:
             tool, args, project, label = assistant.take_action(c, body.get("id"))
-            if tool == "add_deadline":
-                c.execute("INSERT OR IGNORE INTO projects (name) VALUES (?)", (args.get("project") or project or "General",))
-                planner.add_deadline(c, args.get("project") or project or "General", args.get("title"), assistant.parse_due(args.get("due")), args.get("kind") or "assignment")
-        if tool != "add_deadline":
+            mine = assistant.do_action(c, tool, args, project)
+        if not mine:
             await run_tool(request.app, tool, args, project, [])
     except (assistant.AssistantError, planner.PlanError) as e:
         raise AppError(str(e))
@@ -3489,7 +3521,8 @@ def make_app():
         web.post(r"/api/ink/{id:\d+}/restore", ink_restore), web.post(r"/api/ink/{id:\d+}/delete", ink_delete), web.get("/api/school/profile", school_profile_get), web.post("/api/school/profile", school_profile_set),
         web.get("/api/school/grades", school_grades), web.post("/api/school/grades/seen", school_grades_seen), web.get("/api/ai-usage", ai_usage),
         web.post("/api/assistant", assistant_ask), web.get("/api/assistant/home", assistant_home), web.post("/api/assistant/do", assistant_do), web.post("/api/assistant/drop", assistant_drop),
-        web.post("/api/assistant/forget", assistant_forget), web.post("/api/assistant/brain", assistant_brain), web.post("/api/assistant/test", assistant_test), web.post("/api/ai-usage/plan", ai_plan_note),
+        web.post("/api/assistant/forget", assistant_forget), web.post("/api/assistant/brain", assistant_brain), web.post("/api/assistant/test", assistant_test),
+        web.post("/api/assistant/reminder", assistant_reminder), web.post("/api/assistant/limit", assistant_limit), web.post("/api/ai-usage/plan", ai_plan_note),
         web.get("/api/repos", repos_get), web.post("/api/repos", repos_add), web.get("/api/repos/doc", repos_doc), web.post(r"/api/repos/{id:\d+}/note", repos_note),
         web.post(r"/api/repos/{id:\d+}/ideas", repos_ideas), web.post(r"/api/repos/{id:\d+}/delete", repos_delete),
         web.get("/api/goals", goals_get), web.post("/api/goals", goals_save), web.post("/api/goals/plan", goals_plan), web.post(r"/api/goals/{id:\d+}/done", goals_done),

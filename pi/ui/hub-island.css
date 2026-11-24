@@ -90,3 +90,15 @@ textarea.code { font: 13px/1.45 ui-monospace, Consolas, monospace; min-height: 2
 .msg.them.bad { border-color: #c2410c; }
 .msg.them { white-space: pre-wrap; }
 .asstdo.settled { border-color: var(--line); opacity: .8; }
+.asstmenu { display: flex; flex-direction: column; gap: 4px; max-height: 300px; overflow-y: auto; border: 1.5px solid var(--line); border-radius: 14px; padding: 6px; }
+.asstmenu[hidden] { display: none; }
+.asstcmd { display: flex; gap: 12px; align-items: baseline; min-height: 44px; padding: 6px 12px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.asstcmd:hover, .asstcmd:focus-visible { background: color-mix(in srgb, var(--acc) 18%, transparent); }
+.asstcmd b { white-space: nowrap; }
+.asstcmd span { opacity: .7; font-size: 14px; }
+.asstanswer { padding: 10px 12px; border-radius: 12px; background: color-mix(in srgb, var(--acc) 14%, transparent); white-space: pre-wrap; }
+.asstacts { gap: 6px; opacity: .85; }
+.asstacts .btn { min-height: 36px; font-size: 13px; }
+.asstdue { border: 2px solid #ffb020; }
+.btn.on { background: #c2410c; color: #fff; }
+.asstmenu { flex: 0 0 auto; }

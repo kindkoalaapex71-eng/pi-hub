@@ -44,7 +44,7 @@ async function readIsland() {
 }
 
 function paintIsland() {
-  const all = [...island.extra.values(), ...island.items], top = all[0];
+  const all = [...island.extra.values()].sort((a, b) => (b.first || 0) - (a.first || 0)).concat(island.items), top = all[0];     // first: a reminder or a running timer goes in front
   isleEl.hidden = !top;
   if (!top) { islePanel.hidden = true; island.open = false; island.last = ""; return; }
   fill(isleEl, h("i", { className: "idot " + top.kind }), h("span", { className: "itext", textContent: top.text }), all.length > 1 ? h("span", { className: "imore", textContent: "+" + (all.length - 1) }) : null);

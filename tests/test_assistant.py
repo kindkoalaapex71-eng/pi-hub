@@ -103,24 +103,24 @@ class AssistantTests(Base):
 
     async def test_bad_requests_from_the_brain_go_back_to_it_and_change_nothing(self):
         await self.call("POST", "/api/projects", {"name": "Chemistry", "kind": "school"})
-        b = self.brain(call("add_deadline", title="Essay", due="next friday", project="Chemistry"),
+        b = self.brain(call("add_deadline", title="Essay", due="sometime soon", project="Chemistry"),
                        call("add_deadline", title="Essay", due="2031-01-10", project="Underwater Basket Weaving"),
                        call("open_screen", realm="mars"), call("no_such_tool"), say("I couldn't add that."))
         st, out = await self.call("POST", "/api/assistant", {"text": "add an essay"})
         self.assertEqual((st, out["proposals"], out["go"]), (200, [], []))
         errors = [r["error"] for r in b.tool_results()]
-        self.assertIn("due must look like", errors[0]); self.assertIn("no class or project called", errors[1]); self.assertIn("realm must be", errors[2]); self.assertIn("No tool called", errors[3])
+        self.assertIn("Say when", errors[0]); self.assertIn("no class or project called", errors[1]); self.assertIn("realm must be", errors[2]); self.assertIn("No tool called", errors[3])
         b = self.brain(*[call("whats_due") for _ in range(8)])                                                         # a brain stuck in a loop is stopped
-        st, out = await self.call("POST", "/api/assistant", {"text": "what's due"})
+        st, out = await self.call("POST", "/api/assistant", {"text": "tell me everything about everything"})
         self.assertEqual((st, len(b.seen)), (200, 6)); self.assertIn("couldn't work that one out", out["reply"])
 
     async def test_it_remembers_what_you_tell_it_and_you_can_make_it_forget(self):
         await self.call("POST", "/api/projects", {"name": "Chemistry", "kind": "school"})
         self.brain(call("remember", text="Ms R takes late work  until Sunday night"), say("Got it."))
-        st, out = await self.call("POST", "/api/assistant", {"text": "remember ms r takes late work until sunday night", "project": "Chemistry"})
+        st, out = await self.call("POST", "/api/assistant", {"text": "by the way ms r takes late work until sunday night", "project": "Chemistry"})
         self.assertEqual(out["remembered"], ["Ms R takes late work until Sunday night"])
         b = self.brain(call("remember", text="Ms R takes late work until Sunday night"), say("Already had it."))
-        await self.call("POST", "/api/assistant", {"text": "remember it again"})
+        await self.call("POST", "/api/assistant", {"text": "keep that in mind again"})
         self.assertIn("- Ms R takes late work until Sunday night (Chemistry)", b.seen[0][-1]["content"])                # it's in what the brain is told
         st, home = await self.call("GET", "/api/assistant/home")
         self.assertEqual([(m["text"], m["project"]) for m in home["memory"]], [("Ms R takes late work until Sunday night", "Chemistry")])     # not saved twice

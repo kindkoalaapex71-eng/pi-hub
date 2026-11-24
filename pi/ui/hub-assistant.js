@@ -1,22 +1,35 @@
-/* Pi Hub - the assistant's chat. The Ask button now opens one conversation that knows what is saved on this Pi,
+/* Pi Hub - the assistant's chat. The Ask button opens one conversation that knows what is saved on this Pi,
    knows which class or project is on screen, and can do things on the hub. Anything that changes the hub is shown
    as a card first and only happens when you tap it. It opens with a short rundown (plain rules, no brain).
-   The brain is your choice and is picked right here: Inkling 2 Mini online, a brain on a computer you own, or the
-   small model on the Pi. Find and Teach me are still the sheet from hub.js. Server side: pi/assistant.py.
-   Loaded after hub-next.js. */
-const asst = { log: [], home: null };
+   Plain commands ("due", "todo: ...", "remind me ...", see Commands) are answered at once by rules with no brain.
+   Also here: voice in, read aloud, copy, save as note, ask again, reminders that pop up on the island, a focus
+   timer, flashcard quizzes in the chat, and the brain picker with a daily limit. Find and Teach me are still the
+   sheet from hub.js. Server side: pi/assistant.py and pi/quick.py. Loaded after hub-next.js. */
+const asstLoad = (k, d) => { try { const v = JSON.parse(store.get(k, "null")); return v === null ? d : v; } catch (e) { return d; } };
+const asstSave = (k, v) => store.set(k, JSON.stringify(v));
+const asst = { log: asstLoad("asstLog", []), home: null, style: store.get("asstStyle", "normal"), rec: null, timer: asstLoad("asstTimer", null), tick: 0, told: new Set() };
 const baseAssistant = openAssistant;
+const mmss = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, "0")}`;
 
 function asstWhere() {
   const r = route || [], realm = REALMS[r[0]] ? r[0] : "";
   const project = (realm === "school" || realm === "research") && r[1] ? r[1] : "";
   return { project, screen: realm ? [REALMS[realm], ...r.slice(1, 3)].join(" > ") : "Home" };
 }
-
+function asstKeep() { asstSave("asstLog", asst.log.filter((m) => !m.waiting).slice(0, 12).map((m) => ({ ...m, quizAt: 0, shown: false }))); }
 function asstHistory() {
   const out = [];
-  for (const m of asst.log.slice(0, 3).reverse()) if (m.them && !m.failed && !m.waiting) out.push({ role: "user", content: m.me }, { role: "assistant", content: m.them });
+  for (const m of asst.log.slice(0, 3).reverse()) if (m.them && !m.failed && !m.waiting && !m.instant) out.push({ role: "user", content: m.me }, { role: "assistant", content: m.them });
   return out;
+}
+
+/* read an answer out loud: the browser's own voice if it has one, otherwise the Pi's Bluetooth speaker */
+function asstSpeak(text) {
+  try {
+    if (window.speechSynthesis && speechSynthesis.getVoices().length) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); return; }
+  } catch (e) {}
+  if (status.bluetooth) return api("/api/speak", { text }).catch((e) => toast(e.message, "bad"));
+  toast("No voice on this screen. Pair a Bluetooth speaker with the Pi to hear answers.", "bad", 6000);
 }
 
 openAssistant = function (text, mode) {
@@ -32,56 +45,111 @@ openAssistant = function (text, mode) {
   assistant.mode = "do";
   openSheet("assistant", "Assistant", async (body, tools) => {
     const where = asstWhere();
-    const input = h("input", { className: "field grow", placeholder: where.project ? `Ask about ${where.project}, or tell me what to do` : "Ask anything, or tell me what to do", autocomplete: "off", enterKeyHint: "go", "aria-label": "Ask the assistant" });
-    const log = h("div", { className: "col" }), top = h("div", { className: "col" });
-    const brainBtn = btn("Brain", "sm", () => openBrain()), memBtn = btn("Memory", "sm", () => openMemory());
-    fill(tools, brainBtn, memBtn);
+    const input = h("input", { className: "field grow", placeholder: where.project ? `Ask about ${where.project}, or type / for commands` : "Ask anything, or type / for commands", autocomplete: "off", enterKeyHint: "go", "aria-label": "Ask the assistant" });
+    const log = h("div", { className: "col" }), top = h("div", { className: "col" }), menu = h("div", { className: "asstmenu", hidden: true });
+    const brainBtn = btn("Brain", "sm", () => openBrain()), memBtn = btn("Memory", "sm", () => openMemory()), remBtn = btn("Reminders", "sm", () => openReminders());
+    fill(tools, brainBtn, memBtn, remBtn);
 
     const proposal = (m, p) => {
       const row = h("div", { className: "row" });
       const card = h("div", { className: "card asstdo" }, h("span", { className: "k", textContent: "Waiting for your tap" }), h("b", { textContent: p.label }), row);
-      const settle = (words) => { p.state = words; card.firstChild.textContent = words === "Done" ? "Done" : "Not done"; card.classList.toggle("settled", true); fill(row, words === "Done" ? null : h("span", { className: "muted", textContent: words })); };
+      const settle = (words) => { p.state = words; card.firstChild.textContent = words === "Done" ? "Done" : "Not done"; card.classList.add("settled"); fill(row, words === "Done" ? null : h("span", { className: "muted", textContent: words })); asstKeep(); };
       if (p.state) settle(p.state);
-      else fill(row, btn("Do it", "main sm", async () => { try { const r = await api("/api/assistant/do", { id: p.id }); settle("Done"); toast(r.said, "good", 5000); } catch (e) { settle(e.message); } }),
+      else fill(row, btn("Do it", "main sm", async () => { try { const r = await api("/api/assistant/do", { id: p.id }); settle("Done"); toast(r.said, "good", 5000); readReminders(); } catch (e) { settle(e.message); } }),
         btn("No", "sm", async () => { await api("/api/assistant/drop", { id: p.id }).catch(() => null); settle("Left alone"); }));
       return card;
     };
     const source = (s) => h("button", { type: "button", className: "hit", onclick: async () => { try { const n = await api("/api/notes/" + s.id); openReader([{ title: s.project, text: String(n.text || "") }], 0); } catch (e) { toast(e.message, "bad"); } } },
       tag(s.project), h("span", { className: "t" }, h("span", { textContent: s.snippet })));
+    const quiz = (m) => {                                            // your own flashcards, one at a time
+      const at = m.quizAt || 0, card = m.quiz[at];
+      if (!card) return h("div", { className: "card asstrun" }, h("span", { className: "k", textContent: "Quiz done" }), h("b", { textContent: `That was all ${m.quiz.length}.` }), h("div", { className: "row" }, btn("Again", "sm", () => { m.quizAt = 0; m.shown = false; paintLog(); })));
+      return h("div", { className: "card asstrun" }, h("span", { className: "k", textContent: `Card ${at + 1} of ${m.quiz.length}` }), h("b", { textContent: card.q }),
+        m.shown ? h("div", { className: "asstanswer", textContent: card.a || "(no answer saved)" }) : null,
+        h("div", { className: "row" }, m.shown ? btn(at + 1 < m.quiz.length ? "Next card" : "Finish", "main sm", () => { m.quizAt = at + 1; m.shown = false; paintLog(); }) : btn("Show answer", "main sm", () => { m.shown = true; paintLog(); })));
+    };
+    const actions = (m) => m.waiting ? h("div", { className: "row" }, btn("Stop waiting", "sm", () => { m.cancelled = true; Object.assign(m, { waiting: false, failed: true, them: "Stopped. The answer was thrown away." }); clearInterval(m.clock); paintLog(); }))
+      : h("div", { className: "row asstacts" },
+        m.instant ? tag("instant") : null,
+        m.failed || m.commands ? null : btn("Read aloud", "sm", () => asstSpeak(m.them)),
+        m.failed ? null : btn("Copy", "sm", async () => { try { await navigator.clipboard.writeText(m.them); toast("Copied", "good"); } catch (e) { toast("This screen won't let me copy", "bad"); } }),
+        m.failed || m.instant ? null : btn("Save as note", "sm", async () => { await api("/api/notes", { project: where.project || "General", text: `${m.me}\n\n${m.them}` }); toast(`Saved in ${where.project || "General"}`, "good"); }),
+        m.failed || m.instant ? null : btn("Simpler", "sm", () => ask("Say that again in simpler words.", { style: "short" })),
+        m.failed || m.instant ? null : btn("More detail", "sm", () => ask("Go into more detail on that.", { style: "detailed" })),
+        m.instant && !m.commands ? btn("Ask the brain instead", "sm", () => ask(m.me, { brain_only: true })) : null,
+        m.failed ? btn("Try again", "sm", () => ask(m.me)) : null);
     const paintLog = () => fill(log, asst.log.slice(0, 10).map((m) => [
       h("div", { className: "msg me", textContent: m.me }),
       h("div", { className: "msg them" + (m.failed ? " bad" : ""), textContent: m.them }),
+      m.quiz ? quiz(m) : null,
       (m.proposals || []).map((p) => proposal(m, p)),
       (m.go || []).length ? h("div", { className: "row" }, m.go.map((g) => btn(g.label, "sm", () => { closeSheet(); go(...g.route); }))) : null,
       (m.remembered || []).map((t) => h("div", { className: "muted asstnote", textContent: "Remembered: " + t })),
-      (m.sources || []).length ? h("div", { className: "col", style: "gap:6px" }, h("span", { className: "muted asstnote", textContent: "From your notes" }), m.sources.slice(0, 4).map(source)) : null,
+      (m.sources || []).length ? h("div", { className: "col", style: "gap:6px" }, m.instant ? null : h("span", { className: "muted asstnote", textContent: "From your notes" }), m.sources.slice(0, m.instant ? 8 : 4).map(source)) : null,
       m.left_out ? h("div", { className: "muted asstnote", textContent: m.left_out }) : null,
+      actions(m),
     ]));
 
-    const ask = async (t) => {
+    const ask = async (t, opts = {}) => {
       t = String(t || "").trim(); if (!t) return input.focus();
-      const nav = localIntent(t); if (nav) { closeSheet(); return nav(); }
-      const m = { me: t, them: "Thinking…", waiting: true }, history = asstHistory();
+      menu.hidden = true;
+      const nav = opts.brain_only ? null : localIntent(t); if (nav) { closeSheet(); return nav(); }
+      const m = { me: t, them: "Thinking…", waiting: true }, history = asstHistory(), t0 = Date.now();
       asst.log.unshift(m); fill(top); paintLog();
+      m.clock = setInterval(() => { if (!m.waiting) return clearInterval(m.clock); const el = log.querySelector(".msg.them"); if (el && Date.now() - t0 > 2500) el.textContent = `Thinking… ${mmss((Date.now() - t0) / 1000)}`; }, 1000);
       try {
-        const r = await api("/api/assistant", { text: t, project: where.project, screen: where.screen, history });
+        const r = await api("/api/assistant", { text: t, project: where.project, screen: where.screen, history, style: opts.style || (asst.style === "normal" ? "" : asst.style), brain_only: !!opts.brain_only });
+        if (m.cancelled) return;
         Object.assign(m, r, { them: r.reply, waiting: false });
         if (r.prepared) { wantReview = true; await refresh(); }
-      } catch (e) { Object.assign(m, { them: e.message, failed: true, waiting: false }); if (/brain|key|answering|credit/i.test(e.message)) m.go = []; }
-      if (sheetName === "assistant") { paintLog(); if (m.failed) fill(top, h("div", { className: "row" }, btn("Pick a brain", "main sm", () => openBrain()))); }
+        if (r.timer) startTimer(r.timer);
+        if (r.reminders || /remind/i.test(t)) readReminders();
+        if (!r.instant && Date.now() - t0 > 20000) chime();          // a slow answer: say when it's here
+      } catch (e) { if (m.cancelled) return; Object.assign(m, { them: e.message, failed: true, waiting: false }); }
+      clearInterval(m.clock); asstKeep();
+      if (sheetName === "assistant" && log.isConnected) { paintLog(); if (m.failed && /brain|key|answering|credit|limit/i.test(m.them)) fill(top, h("div", { className: "row" }, btn("Open the brain settings", "main sm", () => openBrain()), btn("See the instant commands", "sm", () => ask("help")))); }
     };
     const goBtn = btn("Ask", "main", async () => { const t = input.value; input.value = ""; await ask(t); });
-    input.onkeydown = (e) => { if (e.key === "Enter") goBtn.click(); };
 
-    fill(body, h("div", { className: "row nowrap" }, input, goBtn),
-      h("div", { className: "row" }, where.project ? tag("About " + where.project) : null, btn("Find", "sm", () => openAssistant("", "find")), btn("Teach me", "sm", () => openAssistant("", "teach"))),
+    /* the command menu: type "/" (or tap Commands) and pick one; it fills the box so you can change the words */
+    const showMenu = (filter) => {
+      const list = ((asst.home && asst.home.commands) || []).filter(([c, why]) => !filter || (c + " " + why).toLowerCase().includes(filter));
+      menu.hidden = !list.length;
+      fill(menu, list.slice(0, 40).map(([c, why]) => h("button", { type: "button", className: "asstcmd", onclick: () => { menu.hidden = true; input.value = ""; if (/[:\d]|remind me |find |forget |remember |convert |days until /.test(c + " ")) { input.value = c; input.focus(); input.select(); } else ask(c); } }, h("b", { textContent: c }), h("span", { textContent: why }))));
+    };
+    input.oninput = () => { if (input.value.startsWith("/")) showMenu(input.value.slice(1).trim().toLowerCase()); else menu.hidden = true; };
+    input.onkeydown = (e) => {
+      if (e.key === "Enter") goBtn.click();
+      if (e.key === "ArrowUp" && !input.value && asst.log.length) { input.value = asst.log[0].me; e.preventDefault(); }       // up arrow: your last question again
+      if (e.key === "Escape" && !menu.hidden) { menu.hidden = true; e.stopPropagation(); }
+    };
+
+    /* voice: hold nothing, just tap, talk, tap again */
+    const canHear = navigator.mediaDevices && window.MediaRecorder && status.voice;
+    const mic = canHear ? btn("Talk", "", async () => {
+      if (asst.rec && asst.rec.state === "recording") return asst.rec.stop();
+      let stream; try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) { return toast("No microphone on this screen", "bad"); }
+      const chunks = [], rec = asst.rec = new MediaRecorder(stream);
+      rec.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+      rec.onstop = async () => {
+        stream.getTracks().forEach((x) => x.stop()); mic.textContent = "Talk"; mic.classList.remove("on");
+        try { const said = ((await api("/api/transcribe", new Blob(chunks, { type: rec.mimeType || "audio/webm" }), true)).text || "").trim(); if (said) ask(said); else toast("I didn't hear any words. Try again.", "bad"); } catch (e) { toast(e.message, "bad"); }
+      };
+      rec.start(); mic.textContent = "Stop"; mic.classList.add("on"); setTimeout(() => { if (rec.state === "recording") rec.stop(); }, 60000);
+    }) : null;
+
+    const chips = (where.project ? [["quiz me", "Quiz me"], [`recent in ${where.project}`, "Newest notes"], ["next", "What first?"], ["due", "What's due"]] : [["next", "What first?"], ["due", "What's due"], ["today", "Today"], ["tasks", "To-dos"]])
+      .map(([cmd, label]) => btn(label, "sm", () => ask(cmd)));
+    fill(body, h("div", { className: "row nowrap" }, input, mic, goBtn), menu,
+      h("div", { className: "row" }, where.project ? tag("About " + where.project) : null, chips, btn("Commands", "sm", () => (menu.hidden ? showMenu("") : (menu.hidden = true))), btn("Find", "sm", () => openAssistant("", "find")), btn("Teach me", "sm", () => openAssistant("", "teach")),
+        asst.log.length ? btn("Clear chat", "sm", () => { asst.log = []; asstKeep(); openAssistant(); }) : null),
       top, log);
     paintLog(); input.focus();
     if (text) ask(text);
 
     try { asst.home = await api("/api/assistant/home"); } catch (e) { return; }
-    if (sheetName !== "assistant") return;
-    brainBtn.textContent = "Brain: " + asst.home.brain.name; memBtn.textContent = `Memory (${asst.home.memory.length})`;
+    if (sheetName !== "assistant" || !log.isConnected) return;
+    brainBtn.textContent = "Brain: " + asst.home.brain.name; memBtn.textContent = `Memory (${asst.home.memory.length})`; remBtn.textContent = `Reminders (${asst.home.reminders.length})`;
     if (!asst.log.length) fill(top, rundownCard(asst.home.rundown, ask));
   });
 };
@@ -94,8 +162,7 @@ function rundownCard(r, ask) {
   for (const c of r.changed) lines.push(h("div", { className: "asstline" }, h("b", { textContent: "Grade changed" }), h("span", { textContent: c.text })));
   if (r.cards) lines.push(h("div", { className: "asstline" }, h("span", { textContent: `${r.cards} flashcard${r.cards === 1 ? "" : "s"} to review.` })));
   if (r.inbox) lines.push(h("div", { className: "asstline" }, h("span", { textContent: `${r.inbox} thing${r.inbox === 1 ? "" : "s"} in your inbox to file.` })));
-  const starters = h("div", { className: "row" }, ["What should I work on first?", "What's due this week?"].map((q) => btn(q, "sm", () => ask(q))));
-  return [h("div", { className: "card asstrun" }, h("span", { className: "k", textContent: r.title }), lines, starters),
+  return [h("div", { className: "card asstrun" }, h("span", { className: "k", textContent: r.title }), lines),
     r.ask && typeof askCard === "function" ? askCard(r.ask, () => { if (sheetName === "assistant") openAssistant(); }) : null];
 }
 
@@ -104,25 +171,69 @@ function openMemory() {
     fill(tools, btn("Back", "sm", () => openAssistant()));
     const paint = (list) => fill(body, list.length ? list.map((m) => h("div", { className: "card row nowrap" }, h("div", { className: "col grow", style: "gap:2px" }, h("b", { textContent: m.text }), h("span", { className: "muted", textContent: (m.project ? m.project + " · " : "") + new Date(m.created * 1000).toLocaleDateString([], { month: "short", day: "numeric" }) })),
       btn("Forget", "sm", async () => paint((await api("/api/assistant/forget", { id: m.id })).memory))))
-      : empty("Nothing yet", "Tell the assistant something like \"remember that my chem teacher takes late work until Sunday\" and it shows up here. It uses these every time you ask it something."));
+      : empty("Nothing yet", "Type something like \"remember my chem teacher takes late work until Sunday\" and it shows up here. It uses these every time you ask it something."));
     paint((await api("/api/assistant/home")).memory);
   });
 }
+
+/* ---------- reminders: set by "remind me ...", shown on the island when their time comes ---------- */
+function openReminders() {
+  openSheet("assistant", "Reminders", async (body, tools) => {
+    fill(tools, btn("Back", "sm", () => openAssistant()));
+    const what = h("input", { className: "field grow", placeholder: "Remind me to…", autocomplete: "off" }), when = h("input", { className: "field", placeholder: "When: tomorrow at 4pm", autocomplete: "off", style: "width:260px" });
+    const list = h("div", { className: "col" });
+    const act = async (payload) => { try { paint((await api("/api/assistant/reminder", payload)).reminders); readReminders(); } catch (e) { toast(e.message, "bad"); } };
+    const paint = (rows) => fill(list, rows.length ? rows.map((r) => h("div", { className: "card row nowrap" + (r.now ? " asstdue" : "") }, h("div", { className: "col grow", style: "gap:2px" }, h("b", { textContent: r.text }), h("span", { className: "muted", textContent: r.now ? "Now (was for " + r.when + ")" : r.when })),
+      r.now ? btn("Done", "main sm", () => act({ id: r.id, act: "done" })) : null, r.now ? btn("In 10 min", "sm", () => act({ id: r.id, act: "snooze", minutes: 10 })) : null, r.now ? btn("In 1 hour", "sm", () => act({ id: r.id, act: "snooze", minutes: 60 })) : null,
+      r.now ? null : btn("Remove", "sm", () => act({ id: r.id, act: "delete" }))))
+      : empty("No reminders", "Add one here, or type \"remind me to email Ms Lee tomorrow at 4pm\" in the chat."));
+    const add = btn("Add", "main", async () => { if (!what.value.trim() || !when.value.trim()) return toast("Say what and when", "bad"); await act({ act: "add", text: what.value.trim(), when: when.value.trim() }); what.value = when.value = ""; });
+    when.onkeydown = what.onkeydown = (e) => { if (e.key === "Enter") add.click(); };
+    fill(body, h("div", { className: "row nowrap" }, what, when, add), list);
+    paint((await api("/api/assistant/home")).reminders);
+  });
+}
+async function readReminders() {
+  let rows; try { rows = (await api("/api/assistant/home")).reminders; } catch (e) { return; }
+  const due = rows.filter((r) => r.now);
+  islandShow("remind", due.length ? { first: 2, kind: "ask", text: isleShort("Reminder: " + due[0].text, 44), sub: due.length > 1 ? `and ${due.length - 1} more` : "Tap to mark it done or snooze it", run: () => openReminders() } : null);
+  const fresh = due.filter((r) => !asst.told.has(r.id));
+  if (fresh.length) { fresh.forEach((r) => asst.told.add(r.id)); chime(); toast("Reminder: " + fresh[0].text, "good", 9000); }
+}
+setInterval(readReminders, 60000); setTimeout(readReminders, 4000);
+
+/* ---------- focus timer: "timer 25" in the chat; it counts down on the island ---------- */
+function startTimer(mins) { asst.timer = { end: Date.now() + mins * 60000, mins }; asstSave("asstTimer", asst.timer); tickTimer(); }
+function stopTimer(quiet) { asst.timer = null; asstSave("asstTimer", null); clearInterval(asst.tick); asst.tick = 0; islandShow("timer", null); if (!quiet) toast("Timer stopped", "good"); }
+function tickTimer() {
+  clearInterval(asst.tick);
+  const paint = () => {
+    if (!asst.timer) return;
+    const left = (asst.timer.end - Date.now()) / 1000;
+    if (left <= 0) { const m = asst.timer.mins; stopTimer(true); chime(); toast(`${m} minute${m === 1 ? "" : "s"} are up. Take a break.`, "good", 12000); return; }
+    islandShow("timer", { first: 1, text: `Focus ${mmss(left)}`, sub: "Tap to stop the timer", run: () => stopTimer() });
+  };
+  paint(); asst.tick = setInterval(paint, 1000);
+}
+if (asst.timer && asst.timer.end > Date.now()) tickTimer(); else if (asst.timer) stopTimer(true);
 
 function openBrain() {
   openSheet("assistant", "The assistant's brain", async (body, tools) => {
     fill(tools, btn("Back", "sm", () => openAssistant()));
     const home = await api("/api/assistant/home"), b = home.brain, t = home.today;
-    const status = h("div", { className: "muted" });
-    const use = async (payload, said) => { const r = await api("/api/assistant/brain", payload); toast(said || `Using ${r.brain.name}`, "good"); openBrain(); };
-    const check = btn("Check it works", "sm", async () => { status.textContent = "Asking it to say one word…"; try { status.textContent = (await api("/api/assistant/test", {})).message; } catch (e) { status.textContent = e.message; } });
+    const status_ = h("div", { className: "muted" });
+    const use = async (payload) => { const r = await api("/api/assistant/brain", payload); toast(`Using ${r.brain.name}`, "good"); openBrain(); };
+    const check = btn("Check it works", "sm", async () => { status_.textContent = "Asking it to say one word…"; try { status_.textContent = (await api("/api/assistant/test", {})).message; } catch (e) { status_.textContent = e.message; } });
     const key = h("input", { className: "field grow", type: "password", placeholder: b.has_key && !b.local ? "Key saved. Paste a new one to change it" : "Paste your OpenRouter key", autocomplete: "off" });
     const url = h("input", { className: "field grow", placeholder: "Address, like http://192.168.1.20:11434", autocomplete: "off", value: b.local && !b.own ? b.url : "" });
     const model = h("input", { className: "field", placeholder: "Model name, like inkling-2-mini", autocomplete: "off", value: b.local && !b.own ? b.model : "" });
+    const cap = h("input", { className: "field", type: "number", min: "0", step: "50", value: String(Math.round(home.limit / 1000)), style: "width:120px", "aria-label": "Daily limit in thousands of tokens" });
     const on = (yes) => (yes ? tag("In use", "good") : null);
     fill(body,
-      h("div", { className: "card col" }, h("div", { className: "row" }, h("b", { textContent: "Now: " + b.name }), check), status,
-        h("span", { className: "muted", textContent: `Today: ${t.questions} question${t.questions === 1 ? "" : "s"}, ${Math.round((t.tokens_in + t.tokens_out) / 1000)}k tokens. The brain only runs when you ask it something.` })),
+      h("div", { className: "card col" }, h("div", { className: "row" }, h("b", { textContent: "Now: " + b.name }), check), status_,
+        h("span", { className: "muted", textContent: `Today: ${t.questions} question${t.questions === 1 ? "" : "s"}, ${Math.round((t.tokens_in + t.tokens_out) / 1000)}k tokens. The brain only runs when you ask it something, and instant commands never use it.` }),
+        h("div", { className: "row" }, h("span", { textContent: "Answers:" }), seg([["short", "Short"], ["normal", "Normal"], ["detailed", "Detailed"]], asst.style, (v) => { asst.style = v; store.set("asstStyle", v); })),
+        h("div", { className: "row" }, h("span", { textContent: "Daily limit for an online brain (thousand tokens, 0 for none):" }), cap, btn("Save", "sm", async () => { await api("/api/assistant/limit", { tokens: Math.max(0, Number(cap.value) || 0) * 1000 }); toast("Limit saved", "good"); }))),
       h("div", { className: "card col" }, h("div", { className: "row" }, h("b", { textContent: "Inkling 2 Mini, online" }), on(!b.local && /inkling/i.test(b.model))),
         h("span", { className: "muted", textContent: "Smart and quick, and works with the PC off. Pay as you go through OpenRouter, well under a cent a question. Your questions and the notes it looks up go to that company. Kind Koalas office notes are never sent." }),
         h("div", { className: "row nowrap" }, key, btn("Use it", "main sm", () => use({ pick: "inkling", key: key.value.trim() })))),

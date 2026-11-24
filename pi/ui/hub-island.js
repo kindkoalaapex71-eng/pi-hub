@@ -98,6 +98,8 @@ function openGrade(cls) {
       mode === "weight" ? [line("My grade right now", f.now, "percent"), line("The next thing is worth", f.weight, "percent of the final grade")]
         : [line("Points I have", f.earned), line("Out of", f.possible, "points so far"), line("The next thing is worth", f.next, "points")],
       line("The grade I want", f.target, "percent")); work(); };
+    api("/api/school/grades").then((d) => { const g = (d.grades || []).find((x) => cls && x.percent != null && (x.course.toLowerCase().includes(cls.toLowerCase()) || cls.toLowerCase().includes(x.course.toLowerCase())));
+      if (g && !f.now.value) { f.now.value = g.percent; work(); toast(`Filled in your ${g.course} grade: ${g.words}`, "good"); } }).catch(() => null);      // read from your grade site, when it's connected
     Object.values(f).forEach((el) => (el.oninput = work));
     fill(body, cols("1fr 1fr", col(form), col(out, h("div", { className: "muted small", textContent: "This is plain arithmetic on the numbers you type. Once Infinite Campus is connected it can fill them in for you." }))));
     paint();

@@ -46,6 +46,8 @@ import mystuff
 import nextup
 import submits
 import extras
+import sites
+import devices
 
 HERE = Path(__file__).parent
 CONFIG_FILE = HERE / "config.json"
@@ -126,6 +128,8 @@ def init_db():
         nextup.init(c)
         submits.init(c)
         extras.init(c)
+        sites.init(c)
+        devices.init(c)
 
 
 MATERIAL = {"reply", "note", "photo", "email", "voice", "link", "source"}
@@ -1287,8 +1291,39 @@ async def recap(request):
 
 # ---------------- school pages: Canvas, schedule docs and class pages, read through Chrome on the PC ----------------
 
+def school_profile():
+    """The one Chrome profile the hub may read school pages and turn work in through. '' = any connected profile."""
+    return str(CFG.get("school_profile") or "")
+
+
 async def page_read(app, url, tab_mode=False):
-    return await hub(app, "POST", "/api/read", {"url": url, "tab_mode": tab_mode}, timeout=50)
+    return await hub(app, "POST", "/api/read", {"url": url, "tab_mode": tab_mode, **({"profile": school_profile()} if school_profile() else {})}, timeout=50)
+
+
+async def school_profile_get(request):
+    names = []
+    try:
+        names = sorted((await hub(request.app, "GET", "/api/state", timeout=10)).get("versions") or {})
+    except AppError:
+        pass
+    return web.json_response({"profile": school_profile(), "profiles": names})
+
+
+async def school_profile_set(request):
+    name = str((await request.json()).get("profile") or "")[:80]
+    write_config({"school_profile": name})
+    return web.json_response({"profile": name})
+
+
+async def school_grades(request):
+    with db() as c:
+        return web.json_response({"grades": sites.grades(c), "changes": sites.changes(c)})
+
+
+async def school_grades_seen(request):
+    with db() as c:
+        c.execute("UPDATE grade_changes SET seen = 1")
+    return web.json_response({"ok": True})
 
 
 async def page_check(app, sid):
@@ -1300,7 +1335,10 @@ async def page_check(app, sid):
     try:
         kind, title = await check.run(row["url"])
         with db() as c:
+            sites.note_grade_changes(c, sid, check.items.values())
             pages.save(c, sid, kind, title, check.items.values(), check.notes)
+            for site, form in check.shapes.items():
+                c.execute("INSERT OR REPLACE INTO site_shapes (site, shape, at) VALUES (?,?,?)", (site, json.dumps(form)[:20000], time.time()))
     except (pages.PageError, AppError) as e:
         with db() as c:                                    # what was found last time stays; only the status changes
             c.execute("UPDATE school_sources SET status = 'error', error = ? WHERE id = ?", (str(e)[:300], sid))
@@ -1366,6 +1404,171 @@ async def school_item(request):
     if not it:
         raise AppError("That isn't saved any more. Tap Check to refresh.")
     return web.json_response(it)
+
+
+# ---------------- your own devices, and Ink pages ----------------
+
+def dev_call(fn, *args, **kw):
+    try:
+        return fn(*args, **kw)
+    except devices.DeviceError as e:
+        raise AppError(str(e)) from e
+
+
+def lan_address():
+    """This Pi's address on your Wi-Fi, for a device's starter code. No packet is sent to find it."""
+    import socket
+    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+    try:
+        s.connect(("10.255.255.255", 1))
+        return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+    finally:
+        s.close()
+
+
+def devices_view(c):
+    port = int(CFG.get("device_port") or 0)
+    return {"devices": devices.listing(c), "events": devices.fresh_events(c), "kinds": devices.KINDS, "door": port, "address": f"http://{lan_address()}:{port}" if port else ""}
+
+
+async def devices_get(request):
+    with db() as c:
+        return web.json_response(devices_view(c))
+
+
+async def devices_add(request):
+    body = await request.json()
+    if not CFG.get("device_port"):
+        raise AppError("Open the device door first, so the device has a way in.")
+    with db() as c:
+        did, key = dev_call(devices.add, c, body.get("name"), body.get("kind"))
+        view = devices_view(c)
+    return web.json_response({**view, "new": {"id": did, "key": key, "code": devices.starter(body.get("kind"), view["address"], key)}})
+
+
+async def devices_delete(request):
+    with db() as c:
+        devices.remove(c, request.match_info["id"])
+        return web.json_response(devices_view(c))
+
+
+async def devices_say(request):
+    with db() as c:
+        dev_call(devices.queue, c, request.match_info["id"], (await request.json()).get("text"))
+        return web.json_response(devices_view(c))
+
+
+async def devices_seen(request):
+    with db() as c:
+        devices.fresh_events(c, mark=True)
+        return web.json_response(devices_view(c))
+
+
+async def devices_door(request):
+    """Open or close the separate door devices use. Only the device routes are reachable through it."""
+    on = (await request.json()).get("on") is not False
+    await device_door_stop(request.app)
+    write_config({"device_port": 8801 if on else 0})
+    if on:
+        await device_door_start(request.app)
+    with db() as c:
+        return web.json_response(devices_view(c))
+
+
+BAD_KEYS = {}                                         # address -> recent wrong-key times, to slow down guessing
+
+
+def device_from(request):
+    ip = request.remote or "?"
+    recent = [t for t in BAD_KEYS.get(ip, []) if t > time.time() - 600]
+    if len(recent) >= 20:
+        raise web.HTTPTooManyRequests(text="too many wrong keys; wait ten minutes")
+    try:
+        with db() as c:
+            return devices.who(c, request.headers.get("X-Device-Key", ""))
+    except devices.DeviceError:
+        BAD_KEYS[ip] = recent + [time.time()]
+        raise web.HTTPUnauthorized(text="unknown device key")
+
+
+async def device_event(request):
+    dev = device_from(request)
+    try:
+        body = await request.json()
+        with db() as c:
+            return web.json_response({"ok": True, "did": devices.event(c, dev, body if isinstance(body, dict) else {})})
+    except (devices.DeviceError, ValueError) as e:
+        return web.json_response({"ok": False, "error": str(e)}, status=400)
+
+
+async def device_poll(request):
+    dev = device_from(request)
+    with db() as c:
+        return web.json_response({"messages": devices.take(c, dev)})
+
+
+def device_app():
+    app = web.Application(client_max_size=1024 * 1024)
+    app.add_routes([web.post("/api/device/event", device_event), web.get("/api/device/poll", device_poll)])
+    return app
+
+
+async def device_door_start(app):
+    port = int(CFG.get("device_port") or 0)
+    if not port or app.get("device_runner"):
+        return
+    runner = web.AppRunner(device_app())
+    await runner.setup()
+    try:
+        await web.TCPSite(runner, CFG.get("device_host") or "0.0.0.0", port).start()
+    except OSError as e:
+        print(f"[devices] couldn't open the device door on port {port}: {e}")
+        await runner.cleanup()
+        return
+    app["device_runner"] = runner
+    print(f"[devices] device door open on port {port}")
+
+
+async def device_door_stop(app):
+    runner = app.pop("device_runner", None) if "device_runner" in app else None
+    if runner:
+        await runner.cleanup()
+
+
+async def ink_list(request):
+    with db() as c:
+        return web.json_response({"pages": devices.ink_list(c)})
+
+
+async def ink_new(request):
+    with db() as c:
+        did = devices.ink_new(c, (await request.json()).get("title") if request.can_read_body else "")
+        return web.json_response({"page": devices.ink_get(c, did), "pages": devices.ink_list(c)})
+
+
+async def ink_get(request):
+    with db() as c:
+        return web.json_response({"page": dev_call(devices.ink_get, c, request.match_info["id"])})
+
+
+async def ink_save(request):
+    body = await request.json()
+    with db() as c:
+        doc = dev_call(devices.ink_save, c, request.match_info["id"], body.get("strokes"), body.get("title"))
+        return web.json_response({"page": {k: v for k, v in doc.items() if k != "strokes"}})
+
+
+async def ink_restore(request):
+    with db() as c:
+        return web.json_response({"page": dev_call(devices.ink_restore, c, request.match_info["id"], (await request.json()).get("version"))})
+
+
+async def ink_delete(request):
+    with db() as c:
+        devices.ink_delete(c, request.match_info["id"])
+        return web.json_response({"pages": devices.ink_list(c)})
 
 
 # ---------------- extras: AI usage, repo library, goals, competitions ----------------
@@ -1524,7 +1727,7 @@ async def submit_send(app, sid):
     if not r or r["status"] not in ("scheduled", "sending"):
         return False, "That one isn't waiting any more"
     try:
-        res = await hub(app, "POST", "/api/canvas-submit", submits.payload(r), timeout=60)
+        res = await hub(app, "POST", "/api/canvas-submit", {**submits.payload(r), **({"profile": school_profile()} if school_profile() else {})}, timeout=60)
         ok, words = submits.judge(res)
     except AppError as e:
         ok, words = False, plain_reason(e)
@@ -1780,7 +1983,19 @@ def next_call(fn, *args, **kw):
 async def next_get(request):
     """What the hub wants to ask you, and where every feature stands."""
     with db() as c:
-        return web.json_response({"asks": nextup.asks(c), "features": nextup.features(c), "sections": nextup.sections(c), "section_names": list(nextup.SECTIONS)})
+        asks = nextup.asks(c)
+        done = c.execute("SELECT 1 FROM next_answers WHERE key = 'school_profile' AND answer = 'never'").fetchone()
+    if not school_profile() and not done:              # more than one Chrome profile is connected: ask which one is yours for school
+        try:
+            names = sorted((await hub(request.app, "GET", "/api/state", timeout=6)).get("versions") or {})
+        except AppError:
+            names = []
+        if len(names) > 1:
+            asks.insert(0, {"key": "school_profile", "realm": "school", "kind": "setup", "q": "Which Chrome profile is yours for school?",
+                            "why": "More than one Chrome profile is connected to the hub. It will read school pages and turn work in only through the one you pick.",
+                            "options": [{"label": n, "main": i == 0, "act": {"post": "/api/school/profile", "body": {"profile": n}, "said": f"School pages now go only through {n}"}} for i, n in enumerate(names[:4])] + [{"label": "Any of them", "act": {"answer": "never"}}]})
+    with db() as c:
+        return web.json_response({"asks": asks, "features": nextup.features(c), "sections": nextup.sections(c), "section_names": list(nextup.SECTIONS)})
 
 
 async def next_answer(request):
@@ -2999,9 +3214,11 @@ async def on_startup(app):
     app["flowloop"] = asyncio.create_task(flow_loop(app))
     app["page_watch_loop"] = asyncio.create_task(page_watch_loop(app))
     app["submit_loop"] = asyncio.create_task(submit_loop(app))
+    await device_door_start(app)
 
 
 async def on_cleanup(app):
+    await device_door_stop(app)
     for k in ("worker", "connectors", "housekeeping", "flowloop", "page_watch_loop"):
         app[k].cancel()
     await app["http"].close()
@@ -3154,7 +3371,12 @@ def make_app():
         web.post("/api/school/pages/{id}/check", school_page_check), web.post("/api/school/pages/{id}/delete", school_page_delete),
         web.get("/api/school/items", school_items), web.get("/api/school/items/{id}", school_item),
         web.get("/api/school/find", school_find), web.get(r"/api/school/submit/{id:\d+}", school_submit_about), web.post("/api/school/submit", school_submit),
-        web.get("/api/school/submits", school_submits), web.get("/api/ai-usage", ai_usage), web.post("/api/ai-usage/plan", ai_plan_note),
+        web.get("/api/school/submits", school_submits),
+        web.get("/api/devices", devices_get), web.post("/api/devices", devices_add), web.post("/api/devices/door", devices_door), web.post("/api/devices/seen", devices_seen),
+        web.post(r"/api/devices/{id:\d+}/delete", devices_delete), web.post(r"/api/devices/{id:\d+}/say", devices_say),
+        web.get("/api/ink", ink_list), web.post("/api/ink", ink_new), web.get(r"/api/ink/{id:\d+}", ink_get), web.post(r"/api/ink/{id:\d+}", ink_save),
+        web.post(r"/api/ink/{id:\d+}/restore", ink_restore), web.post(r"/api/ink/{id:\d+}/delete", ink_delete), web.get("/api/school/profile", school_profile_get), web.post("/api/school/profile", school_profile_set),
+        web.get("/api/school/grades", school_grades), web.post("/api/school/grades/seen", school_grades_seen), web.get("/api/ai-usage", ai_usage), web.post("/api/ai-usage/plan", ai_plan_note),
         web.get("/api/repos", repos_get), web.post("/api/repos", repos_add), web.get("/api/repos/doc", repos_doc), web.post(r"/api/repos/{id:\d+}/note", repos_note),
         web.post(r"/api/repos/{id:\d+}/ideas", repos_ideas), web.post(r"/api/repos/{id:\d+}/delete", repos_delete),
         web.get("/api/goals", goals_get), web.post("/api/goals", goals_save), web.post("/api/goals/plan", goals_plan), web.post(r"/api/goals/{id:\d+}/done", goals_done),

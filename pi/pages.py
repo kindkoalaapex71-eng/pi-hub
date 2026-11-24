@@ -25,6 +25,9 @@ WORDS = re.compile(r"schedul|calendar|agenda|syllabus|pacing|week|unit|due|homew
 GOOGLE = ("docs.google.com", "drive.google.com")
 
 
+import sites  # noqa: E402  (the readers for the other school sites)
+
+
 class PageError(Exception):
     pass
 
@@ -159,9 +162,11 @@ def doc_key(url):
 
 class Check:
     """Reads one source and everything it leads to. `read(url, tab_mode)` is the only way out to the web."""
+    SignedOut, PageError, tidy = SignedOut, PageError, staticmethod(tidy)      # for the other sites' readers (sites.py)
 
     def __init__(self, read, now=None):
         self.read, self.now = read, now or time.time()
+        self.shapes = {}                                   # site -> the form of an answer the hub didn't understand (never its contents)
         self.reads, self.items, self.seen, self.todo, self.notes = 0, {}, set(), [], []
 
     async def get(self, url, tab_mode=False):
@@ -365,6 +370,16 @@ class Check:
             if not await self.google(url):
                 raise PageError(self.notes.pop() if self.notes else "That doc didn't open")
             return "doc", next(iter(self.items.values()))["title"]
+        site = sites.which(url)
+        if site == "campus":
+            n = await sites.campus(self, url)
+            return "campus", f"Infinite Campus · {n} class{'es' if n != 1 else ''}"
+        if site == "blackboard":
+            n = await sites.blackboard(self, url)
+            return "blackboard", f"Blackboard · {n} course{'s' if n != 1 else ''}"
+        if site:
+            await sites.text_site(self, url, site)
+            return "page", site
         me, _ = await self.canvas_json(base, "/api/v1/users/self") if (u.hostname or "").endswith(".instructure.com") else (None, "")
         if me is None and not (u.hostname or "").endswith(".instructure.com"):
             res = await self.get(base + "/api/v1/users/self")           # Canvas on the school's own address answers this too
@@ -414,9 +429,10 @@ def delete_source(c, sid):
 
 
 def save(c, sid, kind, title, items, notes, now=None):
+    keep = {r["key"]: r["id"] for r in c.execute("SELECT id, key FROM school_items WHERE source_id = ?", (int(sid),))}      # a thing found again keeps its number
     c.execute("DELETE FROM school_items WHERE source_id = ?", (int(sid),))
-    c.executemany("INSERT INTO school_items (source_id, kind, course, title, url, due, done, text, key) VALUES (?,?,?,?,?,?,?,?,?)",
-                  [(int(sid), i["kind"], i["course"], i["title"], i["url"], i["due"], int(i["done"]), i["text"], i["key"]) for i in list(items)[:800]])
+    c.executemany("INSERT INTO school_items (id, source_id, kind, course, title, url, due, done, text, key) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                  [(keep.get(i["key"]), int(sid), i["kind"], i["course"], i["title"], i["url"], i["due"], int(i["done"]), i["text"], i["key"]) for i in list(items)[:800]])
     c.execute("UPDATE school_sources SET kind = ?, title = ?, status = 'ok', error = '', note = ?, checked = ? WHERE id = ?",
               (kind, title[:140], "\n".join(notes[:8]), now or time.time(), int(sid)))
 

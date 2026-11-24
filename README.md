@@ -170,6 +170,16 @@ The Map button in the top bar (also the first tile in Apps) opens a game-style m
 
 The Stitch pieces (count chips, icon tiles, compact rings, shimmer while loading) are now also on School's front page and on Today, Team, Grants and Volunteers.
 
+### Other school sites, devices and Pages (added 2026-11-23)
+
+- **Infinite Campus and Blackboard** (`pi/sites.py`): add either link in School pages and Check reads it through Chrome like Canvas. Infinite Campus gives a grade per class; Blackboard gives courses, graded work with due dates, the course total and the calendar. Both were written from the sites' published data formats and tested against stand-ins, **not yet against real pages**. They skip anything they don't recognise, and if an answer comes in an unexpected form the hub saves only its field names (never grades) in the `site_shapes` table so the reader can be corrected. Absences are not read.
+- **DeltaMath, AP Classroom, Outlook**: no data feed is used; the page is opened in a background tab and its words are kept, with lines that say something is due pulled out. Rough by design until a real page has been seen.
+- **Grade changes**: when a check finds a different grade than last time, the hub asks you about it and the grade calculator fills in your current grade for that class.
+- **Which Chrome profile**: when more than one Chrome profile is connected, the hub asks which is yours for school and then reads pages and turns work in only through that one (`school_profile` in config.json).
+- **Devices** (Apps, `pi/devices.py`): add a gadget you built and it gets its own key (shown once; only its fingerprint is stored) and MicroPython starter code for an ESP32. A device can only send a button press, a note (lands in the inbox) or pen strokes (land on a page), and pick up messages you queued for it. Devices use a separate door (`device_port`, 8801), closed until you open it on the Devices screen; nothing else on the hub is reachable through it, and wrong keys are slowed down. The starter code has **not been run on a real board**.
+- **Pages** (Apps): handwritten pages saved on the Pi. The page grows as you write, each page keeps up to 20 older versions, and strokes sent by a pen device appear while you watch. Any stylus works; once a real pen is seen, a hand scrolls the page and never draws.
+- A thing School pages finds again now keeps its number between checks, so a scheduled turn-in still points at the right assignment.
+
 ### Turn it in, and four more apps (added 2026-11-23)
 
 - **Turn it in** (`pi/submits.py`, `pi/ui/hub-work.js`, extension 0.3.2): open a Canvas assignment the hub found and press Turn it in. Type your answer or paste a link to your work, then either press Submit twice, or pick a time and schedule it. A scheduled one goes at its time through Chrome on the PC (Canvas's own submit route, with the sign-in Chrome already has) and can be cancelled any time before; if the PC is off it waits up to six hours, then says it failed. One per assignment can be scheduled at a time, and never after the due time. Only typed text and links: file uploads, quizzes, discussions and other sites are not built. Every send is logged in `hub/relays.jsonl` and listed on the assignment. **Reload the extension in Chrome after updating** (it now asks for the cookies permission, which Canvas needs for its page token).

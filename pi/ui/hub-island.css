@@ -67,3 +67,13 @@ h1.withbtn { display: flex; align-items: center; justify-content: space-between;
 .goalstep > b { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--acc) 22%, transparent); }
 .goalstep.next > b { background: var(--acc); color: var(--on-acc); }
 .ideas { max-height: 180px; overflow: auto; font-size: 15px; }
+
+/* pages (ink) and devices */
+.inkwrap { overflow-y: auto; overflow-x: hidden; height: 100%; min-height: 0; border-radius: 14px; border: 2px solid color-mix(in srgb, var(--ink) 18%, transparent); background: #fbfaf4; }
+.inkcanvas { display: block; width: 100%; touch-action: none; cursor: crosshair; }
+.inkside { overflow-y: auto; min-height: 0; gap: 8px; }
+.inkside .card.pick { text-align: left; padding: 10px 12px; }
+.inkside .card.pick.on { outline: 3px solid var(--acc); }
+.inkdot { width: 30px; height: 30px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; flex: none; }
+.inkdot.on { border-color: var(--acc); box-shadow: 0 0 0 2px #fff inset; }
+textarea.code { font: 13px/1.45 ui-monospace, Consolas, monospace; min-height: 250px; white-space: pre; }

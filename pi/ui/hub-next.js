@@ -34,7 +34,7 @@ function askCard(a, after) {
     const act = o.act || {};
     if (act.go) { if (after) after(); closeSheet(); return go(...act.go); }
     if (act.ask) { if (after) after(); closeSheet(); draft.project = act.ask[0]; draft.question = act.ask[1]; draft.picked = false; return go("research", act.ask[0], "ask"); }
-    if (act.open) { if (after) after(); return act.open === "activities" ? openActivities() : act.open === "sections" ? openSections() : openLogins(); }
+    if (act.open) { if (after) after(); return act.open === "grade" ? (api("/api/school/grades/seen", {}).catch(() => null), openGrade(act.cls)) : act.open === "activities" ? openActivities() : act.open === "sections" ? openSections() : openLogins(); }
     if (act.post) { const r = await api(act.post, act.body || {}); await send("done"); return toast(act.said || (r && r.said) || "Done", "good"); }
     if (act.input) { const box = h("input", { className: "field grow", placeholder: act.input, autocomplete: "off" });
       const save = btn("Save", "main sm", async () => { if (!box.value.trim()) return toast("Type it first", "bad"); await send("text", box.value.trim()); });

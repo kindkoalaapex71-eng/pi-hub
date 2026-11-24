@@ -17,6 +17,7 @@ class NextTests(Base):
     async def keys(self):
         st, out = await self.call("GET", "/api/next")
         self.assertEqual(st, 200)
+        out["asks"] = [a for a in out["asks"] if a["key"] != "school_profile"]      # the test hub has two Chrome profiles, so it asks which is for school (checked in test_sites)
         return [a["key"] for a in out["asks"]], out
 
     async def test_an_empty_hub_asks_for_the_first_sites_and_nothing_made_up(self):

@@ -179,6 +179,15 @@ def asks(c, now=None, limit=8):
                     "why": f"{d['project']} has {notes} notes and nothing made for studying this week.",
                     "options": [{"label": "Yes, open Study", "main": True, "act": {"go": ["school", d["project"], "study"]}}, {"label": "It's done", "act": {"post": f"/api/deadlines/{d['id']}/done", "body": {}, "said": "Marked done"}}, _later()]})
 
+    try:
+        import sites
+        for ch in sites.changes(c)[:2]:
+            put(1, {"key": f"grade:{ch['id']}", "realm": "school", "kind": "work", "q": f"Your {ch['course']} grade changed: {ch['was']} to {ch['now']}. See what you need next?",
+                    "why": (ch["task"] or "") + ". Read from your school's grade site.",
+                    "options": [{"label": "Open the grade calculator", "main": True, "act": {"open": "grade", "cls": ch["course"]}}, {"label": "Got it", "act": {"post": "/api/school/grades/seen", "body": {}, "said": "OK"}}]})
+    except Exception:
+        pass
+
     # 2. the sites: one question at a time, in the order they matter
     state = site_state(c)
     asked = 0
@@ -306,7 +315,7 @@ def features(c):
             ("Core", "Command line", "later", ""), ("Core", "Light and dark modes", "later", ""), ("Core", "Its own Gmail and phone number", "needs", "You create the accounts; then they're added as connectors."),
             ("High school", "Study guides, flashcards, quizzes, Ask", "works", "In each class."), ("High school", "Grade calculator", "works", "On the School page."),
             ("High school", "Deadlines and crowded-week warning", "works", ""), ("High school", "Turn in Canvas work from the hub, now or on a schedule", "needs", "Built for typed answers and links. Needs Canvas connected and the Chrome extension reloaded. File uploads, quizzes and other sites are not built."),
-            ("High school", "Grade alerts and absences", "later", "After Infinite Campus is connected and a real page has been read."), ("High school", "SAT prep by topic", "later", ""),
+            ("High school", "Grade alerts", "needs", "Reads Infinite Campus grades and asks you when one changes. Built from the site's published format; not yet checked on your real page. Absences are not built."), ("High school", "SAT prep by topic", "later", ""),
             ("High school", "Mistake bank", "later", ""), ("Wake Tech", "Lecture transcripts into course memory", "later", ""), ("Wake Tech", "Writing help and feedback on drafts", "works", "Ask in the class, with your draft saved as a note."),
             ("Wake Tech", "Discussion posts", "later", "The hub drafts; you press Post or schedule it."), ("Learning and college", "Activities list", "works", "On the School page."),
             ("Learning and college", "ENIGMA-U schedule and notes", "later", "Quiz prep, not quiz answers."), ("Learning and college", "HOSA resources", "later", ""),
@@ -315,7 +324,7 @@ def features(c):
             ("Research", "Professor outreach", "later", "The hub drafts; you send each one."), ("Office", "Kind Koalas HQ and the full office", "works", ""),
             ("Office", "Talk to Coco by voice", "needs", "Needs the real Pi's mic and speaker."), ("Office", "Agent hand-offs, shifts, decks", "later", "These are changes inside the office."),
             ("Coding", "Repos, T3 Code, coding agent", "works", "T3 Code needs its pairing link once."), ("Coding", "Repo library doc", "works", "Apps, then Repo library. Paste a repo and it goes into the Word doc."), ("Coding", "GitHub search and star-to-add", "later", ""),
-            ("Coding", "Drone, ESP32 and other devices", "later", ""), ("Writing", "Pen only on the Whiteboard", "works", "Once a pen touches it, your palm stops drawing."), ("Writing", "Pen and writing board hardware", "later", "Still being decided.")]
+            ("Coding", "Your own devices (ESP32 button and others)", "needs", "Apps, then Devices. Add a device and it gets its own key and starter code. Not yet tried on a real board."), ("Coding", "Drone or car control", "later", "Needs the actual drone or car."), ("Writing", "Pages: endless handwriting with history", "works", "Apps, then Pages. Any stylus; pen only once a pen is seen."), ("Writing", "A pen device that writes into Pages", "needs", "Add it under Devices; it sends strokes to a page. The pen itself still has to be built."), ("Writing", "TECJOE board as the surface", "later", "The board has no way to send what you write. It needs a sensing layer or a camera first.")]
     for row in core:
         add(*row)
     return F

@@ -3,10 +3,49 @@
    moment when something new happens. Tap it to go to that thing; when several things are live it opens a short list.
    Also here: the grade calculator on the School page. Everything is read from what's already saved on this Pi.
    Loaded after hub-x.js. */
-const island = { items: [], last: "", open: false, extra: new Map(), weeks: [], weeksAt: 0 };
-const isleEl = h("button", { type: "button", id: "island", hidden: true, ariaLabel: "What's live" });
+const island = { items: [], last: "", open: false, extra: new Map(), weeks: [], weeksAt: 0, assistant: { phase: "idle", text: "", detail: "", stop: null, onOpen: null } };
+const isleWrap = h("div", { id: "islandWrap" });
+const isleEl = h("button", { type: "button", id: "island", ariaLabel: "Open Pi assistant" });
+const isleStop = h("button", { type: "button", id: "islandStop", textContent: "Stop", ariaLabel: "Stop assistant", hidden: true, onclick: (e) => { e.stopPropagation(); island.assistant.stop && island.assistant.stop(); } });
 const islePanel = h("div", { id: "islandPanel", hidden: true });
-$("top").append(isleEl, islePanel);
+const isleState = h("div", { id: "islandState" });
+const isleLive = h("div", { id: "islandLive" });
+const isleInput = h("input", { id: "islandInput", type: "text", autocomplete: "off", placeholder: "Ask anything…", ariaLabel: "Ask the Pi Hub assistant" });
+const isleSend = h("button", { type: "button", id: "islandSend", textContent: "↑", ariaLabel: "Send to assistant" });
+const isleFull = h("button", { type: "button", id: "islandFull", textContent: "Open full assistant" });
+islePanel.append(isleState, h("form", { id: "islandForm" }, isleInput, isleSend), isleFull, isleLive);
+isleWrap.append(isleEl, isleStop, islePanel); $("top").append(isleWrap);
+
+function assistantPillSet(phase, data = {}) {
+  const a = island.assistant;
+  a.phase = phase; a.text = data.text || ""; a.detail = data.detail || ""; a.stop = data.stop || null; a.onOpen = data.onOpen || null;
+  a.result = data.result || null; a.failed = !!data.failed; a.since = Date.now(); a.rev = (a.rev || 0) + 1;
+  clearInterval(a.tick); clearTimeout(a.fade);
+  if (phase === "working") a.tick = setInterval(paintIsland, 1000);                    // the clock on the pill
+  if (phase === "done") a.fade = setTimeout(() => { if (island.assistant.phase === "done" && !island.open) assistantPillSet("idle"); }, 180000);     // an answer nobody opened steps aside after 3 minutes
+  paintIsland();
+}
+function openAssistantPill(focus = false, completion = true) {
+  if (completion && island.assistant.phase === "done" && island.assistant.onOpen) {
+    const r = island.assistant.result || {};
+    if (!island.assistant.failed && ((r.quiz || []).length || (r.sources || []).length)) { const open = island.assistant.onOpen; assistantPillSet("idle"); island.open = false; islePanel.hidden = true; open(); return; }     // only what the panel can't show jumps to the full sheet
+  }
+  island.open = true; islePanel.hidden = false;
+  if (focus) requestAnimationFrame(() => isleInput.focus());
+}
+function toggleAssistantPill(focus = false, completion = true) {
+  if (island.open) { island.open = false; islePanel.hidden = true; return; }
+  openAssistantPill(focus, completion);
+}
+isleEl.onclick = () => toggleAssistantPill(true);
+isleFull.onclick = () => { island.open = false; islePanel.hidden = true; openAssistant(); };
+isleSend.onclick = () => $("islandForm").requestSubmit();
+isleInput.onkeydown = (e) => {
+  if (e.key === "Enter") { e.preventDefault(); $("islandForm").requestSubmit(); }
+  if (e.key === "Escape") { e.stopPropagation(); island.open = false; islePanel.hidden = true; isleInput.blur(); }
+  if (e.key === "ArrowUp" && !isleInput.value && typeof asst !== "undefined" && asst.log.length) { isleInput.value = asst.log[0].me; e.preventDefault(); }
+};
+$("islandForm").onsubmit = (e) => { e.preventDefault(); const text = isleInput.value.trim(); if (!text || typeof assistantPillAsk !== "function") return; isleInput.value = ""; assistantPillAsk(text); };
 
 /* other parts of the hub can put something on the island: islandShow("timer", { text: "Focus 12:40", go: ["school"] }), islandShow("timer") to clear */
 function islandShow(key, item) { if (item) island.extra.set(key, { key, kind: "live", ...item }); else island.extra.delete(key); paintIsland(); }
@@ -45,15 +84,57 @@ async function readIsland() {
 
 function paintIsland() {
   const all = [...island.extra.values()].sort((a, b) => (b.first || 0) - (a.first || 0)).concat(island.items), top = all[0];     // first: a reminder or a running timer goes in front
-  isleEl.hidden = !top;
-  if (!top) { islePanel.hidden = true; island.open = false; island.last = ""; return; }
-  fill(isleEl, h("i", { className: "idot " + top.kind }), h("span", { className: "itext", textContent: top.text }), all.length > 1 ? h("span", { className: "imore", textContent: "+" + (all.length - 1) }) : null);
-  if (top.key !== island.last) { island.last = top.key; isleEl.classList.remove("grow"); void isleEl.offsetWidth; isleEl.classList.add("grow"); }      // something new: grow for a moment
-  isleEl.onclick = () => { if (all.length === 1) { island.open = false; islePanel.hidden = true; return (top.run ? top.run() : go(...top.go)); } island.open = !island.open; islePanel.hidden = !island.open; };
-  fill(islePanel, all.map((it) => h("button", { type: "button", className: "irow", onclick: () => { island.open = false; islePanel.hidden = true; it.run ? it.run() : go(...it.go); } },
-    h("i", { className: "idot " + it.kind }), h("span", {}, h("b", { textContent: it.text }), it.sub ? h("small", { textContent: it.sub }) : null))));
+  const a = island.assistant, urgent = a.phase === "idle" && top && top.first ? top : null;      // nothing asked: a running timer or a due reminder takes the pill
+  const dot = a.phase === "working" ? "think" : a.phase === "done" ? "good" : urgent ? urgent.kind : "assistant";
+  const label = a.phase === "working" ? isleShort(a.text || "Thinking", 26) : a.phase === "done" ? isleShort(a.text || "Answer ready", 32) : urgent ? urgent.text : "Ask Pi";
+  const others = all.length - (urgent ? 1 : 0);
+  fill(isleEl, h("i", { className: "idot " + dot }), h("span", { className: "itext", textContent: label }),
+    a.phase === "working" ? h("span", { className: "iclock", textContent: mmssIsle((Date.now() - (a.since || Date.now())) / 1000) }) : a.phase === "done" ? h("span", { className: "iready", textContent: "Ready" }) : null,
+    others > 0 && a.phase !== "working" ? h("span", { className: "imore", textContent: String(others) }) : null);
+  isleEl.dataset.phase = urgent ? "live" : a.phase;
+  isleEl.setAttribute("aria-label", a.phase === "done" ? `Assistant finished: ${a.text}. Open the answer` : a.phase === "working" ? `Assistant working on ${a.text}` : urgent ? `${urgent.text}. Open Pi assistant` : "Open Pi assistant");
+  isleStop.hidden = a.phase !== "working"; islePanel.dataset.phase = a.phase;
+  isleInput.disabled = isleSend.disabled = a.phase === "working";
+  isleInput.placeholder = a.phase === "working" ? "Working on it…" : a.phase === "done" ? "Ask a follow-up…" : "Ask anything, or type a command";
+  isleFull.hidden = a.phase !== "idle";
+  if (island.painted !== (a.rev || 0)) { island.painted = a.rev || 0; paintIslandState(); }      // the answer is only redrawn when it changes, so a ticking timer doesn't reset its scroll
+  else if (a.phase === "working") { const c = isleState.querySelector(".island-elapsed"); if (c) c.textContent = mmssIsle((Date.now() - a.since) / 1000); }
+  const key = a.phase + ":" + (urgent ? urgent.key : top ? top.key : "");
+  if (key !== island.last) { island.last = key; isleEl.classList.remove("grow"); void isleEl.offsetWidth; isleEl.classList.add("grow"); }      // something new: a small bounce
+  fill(isleLive, all.length ? [h("div", { className: "island-live-title", textContent: "Also happening" }), all.map((it) => h("button", { type: "button", className: "irow", onclick: () => { closeAssistantPill(); it.run ? it.run() : go(...it.go); } },
+    h("i", { className: "idot " + it.kind }), h("span", {}, h("b", { textContent: it.text }), it.sub ? h("small", { textContent: it.sub }) : null)))] : null);
 }
-document.addEventListener("pointerdown", (e) => { if (island.open && !e.target.closest("#island, #islandPanel")) { island.open = false; islePanel.hidden = true; } });
+const mmssIsle = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
+const ISLE_CHIPS = [["next", "What first?"], ["due", "What's due"], ["today", "Today"], ["tasks", "To-dos"]];
+function closeAssistantPill() { island.open = false; islePanel.hidden = true; }
+
+/* the top of the panel: who's talking, and the answer when there is one */
+function paintIslandState() {
+  const a = island.assistant, r = a.result || {}, head = (cls, text, extra) => h("div", { className: "island-state-head" }, h("i", { className: "idot " + cls }), h("b", { textContent: text }), extra || null);
+  const ask = (t) => { if (typeof assistantPillAsk === "function") assistantPillAsk(t); };
+  if (a.phase === "working") return fill(isleState, head("think", "Working on it", h("span", { className: "island-elapsed", textContent: mmssIsle((Date.now() - a.since) / 1000) })),
+    h("div", { className: "island-asked", textContent: a.detail || a.text }), h("div", { className: "island-bar" }, h("i")));
+  if (a.phase === "idle") return fill(isleState, head("assistant", "Your assistant"), h("div", { className: "island-state-copy", textContent: "Ask in your own words, or tap one of these." }),
+    h("div", { className: "island-chips" }, ISLE_CHIPS.map(([cmd, label]) => h("button", { type: "button", className: "island-chip", textContent: label, onclick: () => ask(cmd) }))));
+  const settle = (p, words, row) => { p.state = words; fill(row, h("span", { className: "island-state-copy", textContent: words })); if (typeof asstKeep === "function") asstKeep(); };
+  const proposals = (r.proposals || []).map((p) => {
+    const row = h("div", { className: "island-chips" });
+    if (p.state) settle(p, p.state, row);
+    else fill(row, h("button", { type: "button", className: "island-chip main", textContent: "Do it", onclick: async () => { try { const out = await api("/api/assistant/do", { id: p.id }); settle(p, "Done", row); toast(out.said, "good", 5000); if (typeof readReminders === "function") readReminders(); } catch (e) { settle(p, e.message, row); } } }),
+      h("button", { type: "button", className: "island-chip", textContent: "No", onclick: async () => { await api("/api/assistant/drop", { id: p.id }).catch(() => null); settle(p, "Left alone", row); } }));
+    return h("div", { className: "island-do" }, h("b", { textContent: p.label }), row);
+  });
+  const more = (r.quiz || []).length || (r.sources || []).length;       // flashcards and note links need the full sheet
+  fill(isleState, head(a.failed ? "bad" : "good", a.failed ? "That didn't work" : "Ready for you", r.instant ? h("span", { className: "island-tag", textContent: "instant" }) : null),
+    a.text ? h("div", { className: "island-asked", textContent: a.text }) : null,
+    h("div", { className: "island-answer", textContent: String(r.reply || a.detail || "Your answer is ready.").slice(0, 1400) }),
+    proposals,
+    h("div", { className: "island-chips" },
+      (r.go || []).map((g) => h("button", { type: "button", className: "island-chip main", textContent: g.label, onclick: () => { assistantPillSet("idle"); closeAssistantPill(); go(...g.route); } })),
+      a.onOpen ? h("button", { type: "button", className: "island-chip" + (more ? " main" : ""), textContent: more ? ((r.quiz || []).length ? "Start the quiz" : "Open the notes") : "Open in assistant", onclick: () => { const open = a.onOpen; assistantPillSet("idle"); closeAssistantPill(); open(); } }) : null,
+      h("button", { type: "button", className: "island-chip", textContent: "Clear", onclick: () => { assistantPillSet("idle"); requestAnimationFrame(() => isleInput.focus()); } })));
+}
+document.addEventListener("pointerdown", (e) => { if (island.open && !e.target.closest("#islandWrap")) { island.open = false; islePanel.hidden = true; } });
 readIsland(); setInterval(readIsland, 12000);
 window.addEventListener("hashchange", () => setTimeout(readIsland, 600));
 

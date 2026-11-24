@@ -617,3 +617,29 @@ chat is kept when the page reloads (Clear chat empties it). The up arrow brings 
 sheet has an answer length setting and a daily token limit for an online brain (200k by default, 0 for none);
 at the limit the brain stops for the day and instant commands keep working. Code: `pi/quick.py`, tests in
 `tests/test_quick.py`.
+
+## NFC shortcuts
+
+Stick a tag on something; tapping it on the hub's reader does a thing. The **NFC shortcuts** app (in Apps) is
+where the list of "this tag does this" is edited.
+
+- **What a tag can do:** open a class, project or realm; open an app; run one of the assistant's instant commands
+  (`timer 25`, `done: water`, `next`, `quiz me on biology`, ...); or clock you in and out so hours add up.
+- **A tag never calls the brain, unlocks saved logins or sends anything.** Cheap tags can be copied, so a tap is
+  treated as a button anyone at your desk could press.
+- **No reader yet.** `pi/nfc_reader.py` is a placeholder: the loop, the "reader connected" hello and the call to
+  the hub are real, but `read_uid()` returns nothing until a reader is wired up. That one function is the only part
+  to fill in (notes at the top of the file say which library fits a PN532 board or a USB ACR122U; neither has
+  been tried). Until then, **Try** in the app does exactly what a tap would do, and
+  `python3 nfc_reader.py --pretend 04a21b9c` sends a pretend tap.
+- **Linking tags later.** A shortcut can be saved with no tag id. When a tag the hub doesn't know is tapped, the
+  app offers to link it to a shortcut.
+- Taps are only accepted from the Pi itself. Code: `pi/nfc.py`, `pi/ui/hub-nfc.js`, tests in `tests/test_nfc.py`.
+
+## The assistant pill
+
+The pill in the middle of the top bar is the assistant. Tap it (or press `/` or Ctrl+K) to ask without leaving
+the screen you're on: the answer shows right under it, with Do it / No for anything that needs confirming. While
+the brain works the pill shows the question, a clock and a Stop button; when the answer is ready it turns green.
+With nothing asked, a running focus timer or a due reminder takes the pill. "Open full assistant" opens the whole
+chat. The dock's Assistant button is gone; Camera, Recorder and Note now sit before Apps.

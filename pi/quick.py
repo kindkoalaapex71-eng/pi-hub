@@ -512,6 +512,12 @@ RULES = [(re.compile(rx, re.I | re.S), fn) for rx, fn in RULES]
 OUTSIDE = [(re.compile(rx, re.I | re.S), fn) for rx, fn in OUTSIDE]
 
 
+def is_command(text):
+    """True when these words are one of the instant commands (so they never reach the brain)."""
+    t = " ".join(str(text or "").split()).lstrip("/").strip()
+    return bool(t) and len(t) <= 300 and any(rx.fullmatch(t) for rx, _ in OUTSIDE + RULES)
+
+
 def handle(db, text, project="", env=None):
     """Answer by rules, or return None so the brain gets the question. env: search, add_note, cfg, now."""
     env = env or {}

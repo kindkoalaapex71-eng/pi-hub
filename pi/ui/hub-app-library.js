@@ -2,14 +2,14 @@
 "use strict";
 
 const APP_GROUPS = [
-  { name: "Creativity", note: "Make, draw, design", color: "#f97370", icon: '<path d="m4 20 4.5-1 10-10-3.5-3.5-10 10L4 20zM13.5 7.5 17 11"/>', ids: ["ideas","graph","board","note","journal","colorlab","beatmachine","pixelstudio","ideaboard","promptradar","contrastlab","morseterminal","badgeforge"] },
+  { name: "Creativity", note: "Make, draw, design", color: "#f97370", icon: '<path d="m4 20 4.5-1 10-10-3.5-3.5-10 10L4 20zM13.5 7.5 17 11"/>', ids: ["ideas","graph","board","note","journal","colorlab","beatmachine","pixelstudio","ideaboard","promptradar","contrastlab","morseterminal","badgeforge","photos"] },
   { name: "Games", note: "Play and explore", color: "#b084ff", icon: '<path d="M6 9h12a4 4 0 0 1 3.8 5l-1 3a2 2 0 0 1-3.3 1L15 15H9l-2.5 3a2 2 0 0 1-3.3-1l-1-3A4 4 0 0 1 6 9zM7 11v4M5 13h4M16 12h.01M19 14h.01"/>', ids: ["moodroom","pixelpet","memorymatch","reactionlab","storyportal","wordsprint","dungeondive","stars","livinggarden","shadowmaze","codebreaker","starbreaker"] },
   { name: "Learning", note: "Practice and discover", color: "#42c8e8", icon: '<path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H12v16H5.5A2.5 2.5 0 0 0 3 22zM21 6.5A2.5 2.5 0 0 0 18.5 4H12v16h6.5A2.5 2.5 0 0 1 21 22z"/>', ids: ["learn","flashcards"] },
   { name: "Focus & Wellness", note: "Find your rhythm", color: "#3dcf9b", icon: '<path d="M12 21s-8-4.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6.5-8 11-8 11z"/>', ids: ["timer","habits","sounds","breathe","sprint"] },
   { name: "Projects", note: "Plan, track, remember", color: "#f4b94f", icon: '<path d="M4 5h16v15H4zM8 9h8M8 13h5M8 17h3"/>', ids: ["briefings","missions","recap"] },
   { name: "Research", note: "Collect and connect", color: "#42d4a5", icon: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5M8 11l2 2 4-5"/>', ids: ["map","repoworlds","resourcevault","projectnotebook","pagewatch"] },
   { name: "Media & Places", note: "Watch, listen, wander", color: "#f16d9b", icon: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>', ids: ["videos","worldclock"] },
-  { name: "Everyday Tools", note: "Small things, handled", color: "#7898ff", icon: '<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>', ids: ["logins","calc","convert","pick","t3"] },
+  { name: "Everyday Tools", note: "Small things, handled", color: "#7898ff", icon: '<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>', ids: ["logins","calc","convert","pick"] },
 ];
 
 const APP_GUIDES = {
@@ -50,6 +50,7 @@ const APP_GUIDES = {
   codebreaker: ["Use each guess to eliminate possibilities systematically.", "Write down what each color clue proves before spending another guess."],
   starbreaker: ["Aim ahead of the ball and use rebounds to reach hidden bricks.", "Watch the next bounce, not just the current position."],
   pixelstudio: ["Create pixel art that stays crisp at any size.", "Zoom in to edit, preview at actual size, then export the clean image."],
+  photos: ["Give a photo a thoughtful crop and a consistent color mood.", "Try a preset first, then tune the light and color; your original file is never changed."],
   ideaboard: ["Turn loose thoughts into a board you can rearrange.", "Group related notes, draw one connection, then promote the strongest idea."],
   promptradar: ["Track prompt ideas that are worth trying again.", "Add the goal and the result beside each prompt so the best ones are reusable."],
   contrastlab: ["Check that text and colors remain easy to read.", "Test the smallest text size and the least favorable color pair before settling on a palette."],
@@ -59,13 +60,25 @@ const APP_GUIDES = {
   projectnotebook: ["Write structured project notes with a live preview.", "Use headings for decisions, bullets for actions, and save before switching pages."],
   pagewatch: ["Watch public pages for meaningful changes over time.", "Run a first check to set the baseline, then open the change history when it updates."],
   repoworlds: ["Explore the repositories as places with real files and changes.", "Start with a project goal, then follow a changed file into its commit or notes."],
-  t3: ["Jump into your active coding threads from Pi Hub.", "Open the T3 Code realm to review a thread before sending a message."]
 };
 
 const APP_CATEGORY = new Map(APP_GROUPS.flatMap((g) => g.ids.map((id) => [id, g.name])));
 const APP_MOMENTS_KEY = "appMoments";
+const APP_SETUPS_KEY = "appSetups";
+const APP_SETUP_DATA = {
+  graph: ["graphFns"], board: ["board"], pixelpet: ["pixelPet"], colorlab: ["colorPalettes"], storyportal: ["storyPortalLong"],
+  moodroom: ["moodRoom"], worldclock: ["worldClockZones"], beatmachine: ["beatMachinePattern"], livinggarden: ["livingGarden"],
+  pixelstudio: ["pixelStudioArt"], ideaboard: ["ideaBoard"], flashcards: ["personalFlashcards"],
+  videos: ["videoPortalQueue"], stars: ["starForgeMap"], pick: ["picks"]
+};
 const appMoments = () => { try { const v = JSON.parse(store.get(APP_MOMENTS_KEY, "[]")); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
 const saveAppMoments = (v) => store.set(APP_MOMENTS_KEY, JSON.stringify(v.slice(0, 40)));
+const appSetups = () => { try { const v = JSON.parse(store.get(APP_SETUPS_KEY, "{}")); return v && typeof v === "object" && !Array.isArray(v) ? v : {}; } catch (e) { return {}; } };
+const saveAppSetups = (v) => {
+  const rows = Object.entries(v).flatMap(([app, items]) => (items || []).map((item) => ({ app, item }))).sort((a, b) => b.item.at - a.item.at).slice(0, 40);
+  const compact = {}; for (const { app, item } of rows) (compact[app] ||= []).push(item);
+  store.set(APP_SETUPS_KEY, JSON.stringify(compact));
+};
 
 /* Add the same useful tools to every app sheet, with a guide tailored to that app. */
 function installAppCompanions() {
@@ -77,6 +90,7 @@ function installAppCompanions() {
     if (!app || name === "apps") return baseOpenSheet(name, title, paint, opts);
     const [id, appTitle, description] = app, [purpose, tip] = APP_GUIDES[id] || [description, "Try one small task, save the result, and come back to it from Recent apps."];
     return baseOpenSheet(name, title, async (body, tools) => {
+      body.classList.remove("app-focus-view");
       await paint(body, tools);
       const guide = h("details", { className: "app-guide" }, h("summary", { textContent: "Quick guide" }), h("div", { className: "app-guide-copy" }, h("b", { textContent: purpose }), h("p", { textContent: tip })));
       const savedPanel = h("details", { className: "app-moments" }, h("summary", { textContent: `Saved moments (${appMoments().filter((m) => m.app === id).length})` }));
@@ -86,11 +100,62 @@ function installAppCompanions() {
         fill(momentsList, moments.length ? moments.map((m) => h("article", { className: "app-moment" }, h("div", { className: "app-moment-meta" }, h("b", { textContent: m.title }), h("small", { textContent: new Date(m.at).toLocaleString() }), h("p", { textContent: m.text.slice(0, 280) })), h("div", { className: "row" }, btn("Copy", "sm", async () => { try { await navigator.clipboard.writeText(m.text); toast("Saved moment copied", "good"); } catch (e) { toast("Clipboard isn't available here", "bad"); } }), btn("Remove", "sm ghost", async () => { saveAppMoments(appMoments().filter((x) => x.id !== m.id)); refreshMoments(); savedPanel.querySelector("summary").textContent = `Saved moments (${appMoments().filter((x) => x.app === id).length})`; })))) : h("p", { className: "muted small", textContent: "Save a useful result and it will stay on this device." }));
       };
       savedPanel.append(momentsList); refreshMoments();
+      const setupName = h("input", { className: "field app-setup-name", type: "text", maxLength: 48, placeholder: "Name this setup", ariaLabel: `Name a saved setup for ${appTitle}` });
+      const setupsList = h("div", { className: "app-moments-list" });
+      const setupsPanel = h("details", { className: "app-moments app-setups" }, h("summary", { textContent: `Saved setups (${(appSetups()[id] || []).length})` }));
+      const currentControls = () => [...body.querySelectorAll("input:not([type=password]):not([type=file]):not([type=hidden]),textarea,select")].filter((field) => !field.closest(".app-companion") && !field.disabled);
+      const savedData = () => (APP_SETUP_DATA[id] || []).map((key) => [key, store.get(key, null)]).filter(([, value]) => value !== null);
+      const applyFields = (preset) => {
+        const fields = currentControls(); let applied = 0;
+        for (const saved of preset.fields || []) {
+          let field = saved.id ? document.getElementById(saved.id) : null;
+          if (!field) field = fields[saved.index];
+          if (!field || field.tagName !== saved.tag || field.type === "password") continue;
+          if (field.type === "checkbox" || field.type === "radio") field.checked = !!saved.checked;
+          else field.value = saved.value;
+          field.dispatchEvent(new Event("input", { bubbles: true })); field.dispatchEvent(new Event("change", { bubbles: true })); applied++;
+        }
+        return applied;
+      };
+      const refreshSetups = () => {
+        const presets = appSetups()[id] || [];
+        fill(setupsList, presets.length ? presets.map((preset) => h("article", { className: "app-moment app-setup" },
+          h("div", { className: "app-moment-meta" }, h("b", { textContent: preset.name }), h("small", { textContent: `${preset.fields.length} controls · ${(preset.data || []).length} saved pieces · ${new Date(preset.at).toLocaleString()}` })),
+          h("div", { className: "row" },
+            btn("Apply", "sm main", async () => {
+              for (const [key, value] of preset.data || []) store.set(key, value);
+              if ((preset.data || []).length) {
+                closeSheet(); app[5]();
+                const started = Date.now();
+                const restore = () => {
+                  if (!document.querySelector(`#sheetBody .app-companion[data-app="${id}"]`)) { if (Date.now() - started < 5000) setTimeout(restore, 80); return; }
+                  const applied = applyFields(preset);
+                  toast(`Restored ${preset.name}${applied ? ` · ${applied} settings` : ""}`, "good");
+                };
+                setTimeout(restore, 80);
+              } else {
+                const applied = applyFields(preset);
+                toast(applied ? `Applied ${preset.name}` : "This screen has changed; the setup no longer matches", applied ? "good" : "bad");
+              }
+            }),
+            btn("Remove", "sm ghost", async () => { const all = appSetups(); all[id] = (all[id] || []).filter((x) => x.id !== preset.id); saveAppSetups(all); refreshSetups(); setupsPanel.querySelector("summary").textContent = `Saved setups (${all[id].length})`; })))) : h("p", { className: "muted small", textContent: "Save your favorite settings so you can get back to the same starting point." }));
+      };
+      const saveSetup = btn("Save setup", "sm", async () => {
+        const name = setupName.value.trim(), fields = currentControls();
+        if (!name) { setupName.focus(); return toast("Give this setup a short name", ""); }
+        const data = savedData().filter(([, value]) => value.length <= 75000);
+        if (!fields.length && !data.length) return toast("This screen has no adjustable settings or saved work yet", "");
+        const saved = fields.map((field, index) => ({ index, tag: field.tagName, id: field.id || "", type: field.type || "", value: field.value, checked: !!field.checked }));
+        const all = appSetups(); all[id] = [{ id: `${Date.now()}-${Math.random().toString(36).slice(2)}`, name, at: Date.now(), fields: saved, data }, ...(all[id] || [])].slice(0, 12);
+        saveAppSetups(all); setupName.value = ""; refreshSetups(); setupsPanel.querySelector("summary").textContent = `Saved setups (${all[id].length})`; setupsPanel.open = true; toast("Setup saved on this device", "good");
+      });
+      setupsPanel.append(h("div", { className: "app-setup-create" }, setupName, saveSetup), setupsList);
+      refreshSetups();
       const panel = h("section", { className: "app-companion", "data-app": id },
         h("div", { className: "app-companion-main" }, h("span", { className: "app-companion-category", textContent: APP_CATEGORY.get(id) || "Pi Hub" }), h("div", {}, h("b", { textContent: `Make more of ${appTitle}` }), h("p", { textContent: purpose }))),
         h("div", { className: "app-companion-actions" },
           btn("Quick guide", "sm", async () => { guide.open = !guide.open; if (guide.open) guide.scrollIntoView({ block: "nearest", behavior: "smooth" }); }),
-          btn("Save moment", "sm main", async () => {
+          id === "logins" ? null : btn("Save moment", "sm main", async () => {
             if (id === "logins") return toast("Saved moments are disabled in Logins to protect account details", "bad");
             const text = [...body.children].filter((node) => node !== panel).map((node) => node.innerText || node.textContent || "").join("\n\n").trim();
             const fields = [...body.querySelectorAll("input:not([type=password]),textarea,select")].filter((field) => field.value && !field.closest(".app-companion")).map((field) => `${field.getAttribute("aria-label") || field.placeholder || field.name || "Value"}: ${field.value}`);
@@ -98,14 +163,15 @@ function installAppCompanions() {
             if (!snapshot) return toast("There isn't anything to save on this screen yet", "");
             const list = appMoments(); list.unshift({ id: crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2)}`, app: id, title: appTitle, at: Date.now(), text: snapshot }); saveAppMoments(list); refreshMoments(); savedPanel.querySelector("summary").textContent = `Saved moments (${list.filter((m) => m.app === id).length})`; savedPanel.open = true; toast("Saved on this device", "good");
           }),
-          btn("Copy result", "sm", async () => {
+          id === "logins" ? null : btn("Copy result", "sm", async () => {
             if (id === "logins") return toast("Copy is disabled in Logins to protect account details", "bad");
             const text = [...body.children].filter((node) => node !== panel).map((node) => node.innerText || node.textContent || "").join("\n\n").trim();
             if (!text) return toast("Nothing to copy yet", "");
             try { await navigator.clipboard.writeText(text.slice(0, 12000)); toast("App result copied", "good"); } catch (e) { toast("Clipboard isn't available here", "bad"); }
           }),
+          id === "logins" ? null : btn("Saved setups", "sm", async () => { setupsPanel.open = !setupsPanel.open; if (setupsPanel.open) setupsPanel.scrollIntoView({ block: "nearest", behavior: "smooth" }); }),
           btn("Focus view", "sm ghost", async (button) => { const focused = body.classList.toggle("app-focus-view"); panel.classList.toggle("focus-on", focused); button.textContent = focused ? "Exit focus" : "Focus view"; })
-        ), guide, savedPanel);
+        ), guide, savedPanel, id === "logins" ? null : setupsPanel);
       body.prepend(panel);
       if (id !== "logins") {
         const copy = panel.querySelector(".app-companion-actions button:nth-of-type(3)");
@@ -121,6 +187,7 @@ function installAppCompanions() {
 installAppCompanions();
 
 function openApps() {
+  $("sheetBody").classList.remove("app-focus-view");
   openSheet("apps", "Apps", (body) => {
     const read = (key) => { try { const v = JSON.parse(store.get(key, "[]")); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
     const write = (key, val) => store.set(key, JSON.stringify(val));
@@ -128,7 +195,10 @@ function openApps() {
     const search = h("input", { type: "search", className: "field app-search", placeholder: "Search all apps", ariaLabel: "Search apps" });
     const header = h("div", { className: "app-library-top" }, h("div", {}, h("span", { className: "lab", textContent: "YOUR PI HUB" }), h("h1", { textContent: "Apps" }), h("p", { className: "muted", textContent: "Your tools, sorted into places you expect." })), h("span", { className: "app-count", textContent: `${APPS.length} apps · ${APP_GROUPS.length} shelves` }));
     const content = h("div", { className: "app-library-content" });
-    const shell = h("div", { className: "app-library" }, header, search, content);
+    const dailySeed = new Date().toISOString().slice(0, 10).replaceAll("-", "").split("").reduce((n, c) => n + Number(c), 0);
+    const featured = APPS.find((a) => a[0] === recent[0]) || APPS[dailySeed % APPS.length];
+    const featuredCard = h("section", { className: "app-spotlight", style: `--spot:${featured[3]}` }, h("div", { className: "app-spotlight-icon", innerHTML: svg(featured[4]) }), h("div", { className: "app-spotlight-copy" }, h("span", { className: "lab", textContent: recent.includes(featured[0]) ? "PICK UP WHERE YOU LEFT OFF" : "TODAY'S PICK" }), h("b", { textContent: featured[1] }), h("p", { textContent: featured[2] })), btn(recent.includes(featured[0]) ? "Continue" : "Open app", "sm main", async () => { recent = [featured[0], ...recent.filter((x) => x !== featured[0])].slice(0, 8); write("appRecent", recent); featured[5](); }));
+    const shell = h("div", { className: "app-library" }, header, featuredCard, search, content);
     const card = (entry, index) => {
       const [id, name, why, color, icon, open] = entry, starred = favorites.includes(id);
       const launch = h("button", { type: "button", className: "app", style: `--ac:${color};--i:${index % 18}`, onclick: () => { recent = [id, ...recent.filter((x) => x !== id)].slice(0, 8); write("appRecent", recent); open(); } }, h("span", { className: "ic", innerHTML: svg(icon) }), h("b", { textContent: name }), h("span", { textContent: why }));
@@ -144,6 +214,10 @@ function openApps() {
         const found = APPS.filter(([id,name,why]) => `${id} ${name} ${why}`.toLowerCase().includes(query));
         fill(content, h("div", { className: "app-section-title" }, h("div", {}, h("h2", { textContent: "Search results" }), h("p", { className: "muted", textContent: `${found.length} matching app${found.length === 1 ? "" : "s"}` }))), appSection(found), settings); return;
       }
+      if (active === "Saved moments") {
+        const moments = appMoments();
+        fill(content, h("div", { className: "app-section-title app-back-row" }, btn("‹ All apps", "sm ghost", async () => { active = "All apps"; render(); }), h("div", {}, h("h2", { textContent: "Saved moments" }), h("p", { className: "muted", textContent: "Small results you chose to keep on this device." }))), moments.length ? h("div", { className: "app-moments-list" }, moments.map((m) => h("article", { className: "app-moment" }, h("div", { className: "app-moment-meta" }, h("b", { textContent: m.title }), h("small", { textContent: `${APP_CATEGORY.get(m.app) || "Pi Hub"} · ${new Date(m.at).toLocaleString()}` }), h("p", { textContent: m.text.slice(0, 320) })), h("div", { className: "row" }, btn("Copy", "sm", async () => { try { await navigator.clipboard.writeText(m.text); toast("Saved moment copied", "good"); } catch (e) { toast("Clipboard isn't available here", "bad"); } }), btn("Remove", "sm ghost", async () => { saveAppMoments(appMoments().filter((x) => x.id !== m.id)); render(); }))))) : empty("No saved moments yet", "Open an app and tap Save moment to keep a result here."), settings); return;
+      }
       if (active === "Favorites" || active === "Recently used") {
         const ids = active === "Favorites" ? favorites : recent;
         const found = ids.map((id) => APPS.find((app) => app[0] === id)).filter(Boolean);
@@ -153,7 +227,8 @@ function openApps() {
         const group = APP_GROUPS.find((g) => g.name === active);
         if (group) { const found = APPS.filter((a) => group.ids.includes(a[0])); fill(content, h("div", { className: "app-section-title app-back-row" }, btn("‹ All apps", "sm ghost", async () => { active = "All apps"; render(); }), h("div", {}, h("h2", { textContent: group.name }), h("p", { className: "muted", textContent: group.note }))), appSection(found), settings); return; }
       }
-      const quick = h("div", { className: "app-library-quick" }, h("button", { type: "button", className: "app-quick-link", onclick: () => { active = "Favorites"; render(); } }, h("span", { className: "quick-symbol", textContent: "★" }), h("span", {}, h("b", { textContent: "Favorites" }), h("small", { textContent: `${favorites.length} saved` }))), h("button", { type: "button", className: "app-quick-link", onclick: () => { active = "Recently used"; render(); } }, h("span", { className: "quick-symbol recent-symbol", textContent: "↺" }), h("span", {}, h("b", { textContent: "Recent" }), h("small", { textContent: recent.length ? `${recent.length} apps` : "Nothing opened yet" }))));
+      const momentsCount = appMoments().length;
+      const quick = h("div", { className: "app-library-quick" }, h("button", { type: "button", className: "app-quick-link", onclick: () => { active = "Favorites"; render(); } }, h("span", { className: "quick-symbol", textContent: "★" }), h("span", {}, h("b", { textContent: "Favorites" }), h("small", { textContent: `${favorites.length} saved` }))), h("button", { type: "button", className: "app-quick-link", onclick: () => { active = "Recently used"; render(); } }, h("span", { className: "quick-symbol recent-symbol", textContent: "↺" }), h("span", {}, h("b", { textContent: "Recent" }), h("small", { textContent: recent.length ? `${recent.length} apps` : "Nothing opened yet" }))), h("button", { type: "button", className: "app-quick-link", onclick: () => { active = "Saved moments"; render(); } }, h("span", { className: "quick-symbol moments-symbol", textContent: "✦" }), h("span", {}, h("b", { textContent: "Saved moments" }), h("small", { textContent: `${momentsCount} kept on this device` }))));
       const title = h("div", { className: "app-section-title category-title" }, h("div", {}, h("h2", { textContent: "Browse categories" }), h("p", { className: "muted", textContent: "Pick a shelf to see just the apps for that moment." })));
       const categories = h("div", { className: "app-category-grid" }, APP_GROUPS.map((g) => h("button", { type: "button", className: "app-category-card", style: `--category-color:${g.color}`, onclick: () => { active = g.name; render(); } }, h("span", { className: "category-icon", innerHTML: svg(g.icon) }), h("span", { className: "category-mini-icons" }, APPS.filter((a) => g.ids.includes(a[0])).slice(0, 4).map((a) => h("i", { style: `--mini:${a[3]}`, textContent: a[1].slice(0,1).toUpperCase() }))), h("b", { textContent: g.name }), h("small", { textContent: `${g.ids.filter((id) => APPS.some((a) => a[0] === id)).length} apps · ${g.note}` }))));
       fill(content, quick, title, categories, settings);

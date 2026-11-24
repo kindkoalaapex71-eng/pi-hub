@@ -258,7 +258,7 @@ for (const id of ["view", "sheetBody", "reader"]) new MutationObserver(queueMath
 /* ---------- top bar and dock extras ---------- */
 const tmPill = h("button", { type: "button", id: "tmPill", className: "toppill", title: "Timer", onclick: () => openTimer() }, h("i"), h("span", { textContent: "0:00" }));
 $("lPc").before(tmPill);
-$("dkAsk").prepend(h("img", { className: "peek", src: "art-buddy.webp", alt: "" }));
+if ($("dkAsk")) $("dkAsk").prepend(h("img", { className: "peek", src: "art-buddy.webp", alt: "" }));      // the dock's Assistant button moved into the top pill (hub-island.js)
 
 /* ---------- Apps ---------- */
 const today = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`; };
@@ -282,6 +282,7 @@ const APPS = [
   ["journal", "Daily Journal", "A quiet place to catch the day", "#f472b6", '<path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5"/>', () => openJournal()],
   ["flashcards", "Flashcards", "Make a deck and practice at your pace", "#60a5fa", '<path d="M5 5h12v14H5zM8 8h12v14H8"/><path d="M8 10h6M8 13h6"/>', () => openFlashcards()],
   ["videos", "Video Portal", "A tiny theater for your YouTube worlds", "#f43f5e", '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>', () => openVideoPortal()],
+  ["photos", "Photo Studio", "Polish, crop and color your photos", "#f59e0b", '<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="8.5" cy="9" r="1.5"/><path d="m21 15-5-5L5 20"/>', () => openPhotoStudio()],
   ["stars", "Star Forge", "Tap the sky and make a constellation", "#c4b5fd", '<path d="m12 2 2.3 6.7L21 11l-6.7 2.3L12 20l-2.3-6.7L3 11l6.7-2.3z"/><path d="m19 14 1.2 3.3L23 18l-2.8 1-1.2 3-1.1-3-2.9-1 2.9-.7z"/>', () => openStarForge()],
   ["pick", "Pick for me", "Coin, dice, or your own list", "#f472b6", '<rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01"/>', () => openPick()],
   ["recap", "This week", "What you did, what's coming", "#818cf8", '<rect x="4" y="5" width="16" height="15" rx="3"/><path d="M4 10h16M9 3v4M15 3v4"/>', () => openRecap()],

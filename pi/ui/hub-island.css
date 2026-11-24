@@ -1,22 +1,44 @@
 /* Pi Hub - the island (the live pill in the top bar) and the grade calculator. */
 #top { position: relative; z-index: 5; }      /* above the page so the island list can hang over it; sheets (21) still cover it */
-#island { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 9px; max-width: 420px; height: 34px; padding: 0 14px;
-  border: 0; border-radius: 999px; background: #0b0d12; color: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, .28);
-  transition: padding .35s cubic-bezier(.2, .9, .3, 1.2), height .35s cubic-bezier(.2, .9, .3, 1.2), max-width .35s ease; z-index: 30; }
-#island[hidden], #islandPanel[hidden] { display: none; }
+#islandWrap { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); z-index: 30; display: flex; align-items: center; gap: 6px; }
+#island { display: inline-flex; align-items: center; justify-content: center; gap: 9px; max-width: 430px; height: 38px; padding: 0 16px;
+  border: 1px solid color-mix(in srgb, var(--acc) 60%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--bar) 90%, var(--acc)); color: var(--bar-ink); font: inherit; font-size: 13px; font-weight: 700; cursor: pointer;
+  box-shadow: 0 4px 16px #0005, 0 0 18px color-mix(in srgb, var(--acc) 18%, transparent); transition: transform .32s cubic-bezier(.2,.9,.3,1.2), background .25s, border-color .25s; }
+#island:hover { border-color: var(--acc); box-shadow: 0 5px 22px #0006, 0 0 24px color-mix(in srgb, var(--acc) 26%, transparent); }
+#island:focus-visible, #islandStop:focus-visible, #islandPanel button:focus-visible, #islandPanel input:focus-visible { outline: 2px solid var(--acc); outline-offset: 3px; }
+#island[data-phase="working"] { min-width: 210px; }
+#island[data-phase="done"] { border-color: var(--ok); }
+#islandStop { height: 32px; padding: 0 11px; border: 1px solid color-mix(in srgb, var(--bad) 60%, transparent); border-radius: 999px; background: color-mix(in srgb, var(--bad) 18%, var(--bar)); color: var(--bar-ink); font: 600 12px var(--font); cursor: pointer; }
+#islandStop[hidden], #islandPanel[hidden] { display: none; }
 #island .itext { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #island .imore { flex: none; padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, .16); font-size: 12px; }
-#island.grow { animation: isleGrow 4.2s cubic-bezier(.2, .9, .3, 1.1) 1; }
-@keyframes isleGrow { 0% { transform: translate(-50%, -50%) scale(.82); } 8% { transform: translate(-50%, -50%) scale(1.14); } 16%, 86% { transform: translate(-50%, -50%) scale(1.08); } 100% { transform: translate(-50%, -50%) scale(1); } }
+#island.grow { animation: isleGrow 1.15s cubic-bezier(.2, .9, .3, 1.1) 1; }
+@keyframes isleGrow { 0% { transform: scale(.82); } 28% { transform: scale(1.1); } 100% { transform: scale(1); } }
 .idot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #8b93a7; }
 .idot.live { background: #4ade80; animation: islePulse 1.2s ease-in-out infinite; }
 .idot.ask { background: #ffb020; }
 .idot.good { background: #4ade80; }
 .idot.bad { background: #ff5d5d; }
+.idot.assistant { background: var(--acc); box-shadow: 0 0 12px color-mix(in srgb, var(--acc) 75%, transparent); }
 @keyframes islePulse { 50% { opacity: .35; transform: scale(.7); } }
-#islandPanel { position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%); width: 430px; max-width: 92vw; padding: 8px; border-radius: 22px; background: #0b0d12; color: #fff;
-  box-shadow: 0 18px 40px rgba(0, 0, 0, .45); z-index: 60; display: flex; flex-direction: column; gap: 4px; animation: isleDrop .22s ease-out; }
+#islandPanel { position: absolute; left: 50%; top: calc(100% + 8px); transform: translateX(-50%); width: 490px; max-width: min(92vw, 620px); padding: 17px; border: 1px solid color-mix(in srgb, var(--acc) 36%, var(--line)); border-radius: 24px; background: var(--surface); color: var(--ink);
+  box-shadow: 0 22px 56px #0008; z-index: 60; display: flex; flex-direction: column; gap: 11px; animation: isleDrop .22s ease-out; }
 @keyframes isleDrop { from { opacity: 0; transform: translateX(-50%) translateY(-8px) scale(.96); } }
+#islandState { display: flex; flex-direction: column; gap: 5px; }
+.island-state-head { display: flex; align-items: center; gap: 9px; color: var(--acc); font-size: 13px; letter-spacing: .04em; text-transform: uppercase; }
+.island-state-copy { color: var(--mute); font-size: 13px; overflow-wrap: anywhere; }
+#islandForm { display: flex; align-items: center; gap: 8px; padding: 6px; border-radius: 16px; border: 1px solid var(--line); background: var(--bg2); }
+#islandForm:focus-within { border-color: var(--acc); box-shadow: 0 0 0 3px color-mix(in srgb, var(--acc) 15%, transparent); }
+#islandInput { flex: 1; min-width: 0; height: 43px; padding: 0 11px; border: 0; outline: 0; background: transparent; color: var(--ink); font: 15px var(--font); user-select: text; }
+#islandInput::placeholder { color: var(--mute); }
+#islandInput:disabled { opacity: .55; }
+#islandSend { flex: none; width: 42px; height: 42px; border: 0; border-radius: 13px; background: var(--acc); color: var(--on-acc); font: 700 24px/1 var(--font); cursor: pointer; }
+#islandSend:disabled { opacity: .45; cursor: wait; }
+#islandFull { align-self: flex-start; padding: 4px 0; border: 0; background: transparent; color: var(--acc); font: 600 12px var(--font); cursor: pointer; }
+#islandFull[hidden] { display: none; }
+#islandLive { display: flex; flex-direction: column; gap: 4px; max-height: 240px; overflow-y: auto; }
+#islandLive:empty { display: none; }
+.island-live-title { padding: 5px 10px 2px; color: var(--mute); font: 600 10px var(--mono); letter-spacing: .12em; text-transform: uppercase; }
 .irow { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px; border: 0; border-radius: 14px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .irow:hover, .irow:focus-visible { background: rgba(255, 255, 255, .1); }
 .irow span { display: flex; flex-direction: column; min-width: 0; }
@@ -102,3 +124,53 @@ textarea.code { font: 13px/1.45 ui-monospace, Consolas, monospace; min-height: 2
 .asstdue { border: 2px solid #ffb020; }
 .btn.on { background: #c2410c; color: #fff; }
 .asstmenu { flex: 0 0 auto; }
+
+/* ---------- the assistant pill, finished: it changes shape with what it's doing ---------- */
+#island { min-width: 112px; height: 38px; padding: 0 15px; gap: 9px; letter-spacing: .01em; backdrop-filter: blur(14px) saturate(1.3);
+  transition: min-width .42s cubic-bezier(.2, .9, .3, 1.15), background .25s, border-color .25s, box-shadow .25s, transform .18s; }
+#island:active { transform: scale(.96); }
+#island[data-phase="live"] { min-width: 168px; border-color: color-mix(in srgb, #ffb020 60%, transparent); }
+#island[data-phase="working"] { min-width: 268px; justify-content: flex-start; border-color: color-mix(in srgb, var(--acc) 85%, transparent);
+  background: linear-gradient(100deg, color-mix(in srgb, var(--bar) 90%, var(--acc)) 0 40%, color-mix(in srgb, var(--bar) 68%, var(--acc)) 50%, color-mix(in srgb, var(--bar) 90%, var(--acc)) 60% 100%) 0 0 / 220% 100%;
+  animation: isleSheen 1.9s linear infinite; }
+#island[data-phase="done"] { min-width: 236px; justify-content: flex-start; border-color: color-mix(in srgb, #4ade80 75%, transparent); box-shadow: 0 4px 16px #0005, 0 0 20px color-mix(in srgb, #4ade80 22%, transparent); }
+@keyframes isleSheen { from { background-position: 100% 0; } to { background-position: -120% 0; } }
+#island .itext { flex: 1 1 auto; min-width: 0; text-align: left; }
+#island[data-phase="idle"] .itext, #island[data-phase="live"] .itext { flex: 0 1 auto; }
+#island .iclock { flex: none; font: 600 12px var(--mono, ui-monospace, monospace); font-variant-numeric: tabular-nums; opacity: .75; }
+#island .iready { flex: none; padding: 2px 8px; border-radius: 999px; background: color-mix(in srgb, #4ade80 24%, transparent); color: #86efac; font-size: 11px; font-weight: 800; letter-spacing: .06em; text-transform: uppercase; }
+.idot.think { width: 13px; height: 13px; background: transparent; border: 2px solid color-mix(in srgb, var(--acc) 30%, transparent); border-top-color: var(--acc); animation: isleSpin .8s linear infinite; }
+@keyframes isleSpin { to { transform: rotate(360deg); } }
+#islandStop { height: 38px; padding: 0 14px; font-size: 13px; font-weight: 700; animation: isleDrop2 .25s ease-out; }
+@keyframes isleDrop2 { from { opacity: 0; transform: translateX(-8px) scale(.9); } }
+
+#islandPanel { width: 520px; padding: 16px; gap: 12px; border-radius: 26px; background: color-mix(in srgb, var(--surface) 94%, transparent); backdrop-filter: blur(22px) saturate(1.25);
+  transform-origin: 50% 0; animation: islePanelIn .26s cubic-bezier(.2, 1.1, .3, 1); }
+@keyframes islePanelIn { from { opacity: 0; transform: translateX(-50%) translateY(-10px) scale(.94); } }
+#islandState { gap: 9px; }
+.island-state-head { gap: 9px; font-size: 12px; font-weight: 800; letter-spacing: .08em; }
+.island-state-head .island-elapsed, .island-state-head .island-tag { margin-left: auto; font: 600 12px var(--mono, ui-monospace, monospace); letter-spacing: 0; text-transform: none; color: var(--mute); font-variant-numeric: tabular-nums; }
+.island-state-head .island-tag { padding: 2px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 11px; }
+.island-state-copy { font-size: 14px; }
+.island-asked { align-self: flex-end; max-width: 88%; padding: 8px 13px; border-radius: 16px 16px 5px 16px; background: color-mix(in srgb, var(--acc) 20%, transparent); color: var(--ink); font-size: 14px; overflow-wrap: anywhere; }
+.island-answer { max-height: 208px; overflow-y: auto; padding: 11px 14px; border-radius: 16px 16px 16px 5px; border: 1px solid var(--line); background: var(--bg2); color: var(--ink); font-size: 15px; line-height: 1.45; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
+.island-bar { height: 3px; border-radius: 3px; background: color-mix(in srgb, var(--acc) 16%, transparent); overflow: hidden; }
+.island-bar i { display: block; width: 38%; height: 100%; border-radius: 3px; background: var(--acc); animation: isleBar 1.25s ease-in-out infinite; }
+@keyframes isleBar { from { transform: translateX(-110%); } to { transform: translateX(290%); } }
+.island-chips { display: flex; flex-wrap: wrap; gap: 8px; }
+.island-chip { min-height: 40px; padding: 0 15px; border-radius: 999px; border: 1px solid var(--line); background: transparent; color: var(--ink); font: 600 14px var(--font); cursor: pointer; transition: border-color .18s, background .18s, transform .12s; }
+.island-chip:hover { border-color: var(--acc); background: color-mix(in srgb, var(--acc) 12%, transparent); }
+.island-chip:active { transform: scale(.95); }
+.island-chip.main { border-color: transparent; background: var(--acc); color: var(--on-acc, #06121f); }
+.island-do { display: flex; flex-direction: column; gap: 8px; padding: 11px 13px; border-radius: 16px; border: 1.5px solid #ffb020; font-size: 14px; }
+#islandForm { border-radius: 18px; }
+#islandSend { border-radius: 14px; font-size: 22px; transition: transform .12s, opacity .2s; }
+#islandSend:active { transform: scale(.92); }
+#islandFull { font-size: 13px; min-height: 30px; }
+.irow:hover, .irow:focus-visible { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+@media (prefers-reduced-motion: reduce) { #island, #island[data-phase="working"], .idot.think, .island-bar i, #islandPanel, #islandStop { animation: none; transition: none; } .island-bar i { width: 100%; opacity: .5; } }
+#islandPanel { max-height: 640px; overflow-y: auto; }
+#islandPanel[data-phase="done"] #islandLive, #islandPanel[data-phase="working"] #islandLive { display: none; }      /* an answer gets the panel to itself */
+
+/* NFC shortcuts (hub-nfc.js): cards in a scrolling column keep their own height */
+.nfcleft > * { flex: 0 0 auto; }

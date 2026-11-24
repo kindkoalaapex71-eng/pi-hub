@@ -68,7 +68,7 @@ openAssistant = function (text, mode) {
         m.shown ? h("div", { className: "asstanswer", textContent: card.a || "(no answer saved)" }) : null,
         h("div", { className: "row" }, m.shown ? btn(at + 1 < m.quiz.length ? "Next card" : "Finish", "main sm", () => { m.quizAt = at + 1; m.shown = false; paintLog(); }) : btn("Show answer", "main sm", () => { m.shown = true; paintLog(); })));
     };
-    const actions = (m) => m.waiting ? h("div", { className: "row" }, btn("Stop waiting", "sm", () => { m.cancelled = true; Object.assign(m, { waiting: false, failed: true, them: "Stopped. The answer was thrown away." }); clearInterval(m.clock); paintLog(); }))
+    const actions = (m) => m.waiting ? h("div", { className: "row" }, btn("Stop waiting", "sm", () => { m.cancelled = true; m.controller && m.controller.abort(); Object.assign(m, { waiting: false, failed: true, them: "Stopped. The answer was thrown away." }); clearInterval(m.clock); assistantPillSet("idle"); paintLog(); }))
       : h("div", { className: "row asstacts" },
         m.instant ? tag("instant") : null,
         m.failed || m.commands ? null : btn("Read aloud", "sm", () => asstSpeak(m.them)),
@@ -94,11 +94,12 @@ openAssistant = function (text, mode) {
       t = String(t || "").trim(); if (!t) return input.focus();
       menu.hidden = true;
       const nav = opts.brain_only ? null : localIntent(t); if (nav) { closeSheet(); return nav(); }
-      const m = { me: t, them: "Thinking…", waiting: true }, history = asstHistory(), t0 = Date.now();
+      const controller = new AbortController(), m = { me: t, them: "Thinking…", waiting: true, controller }, history = asstHistory(), t0 = Date.now();
       asst.log.unshift(m); fill(top); paintLog();
+      assistantPillSet("working", { text: t, stop: () => { m.cancelled = true; controller.abort(); Object.assign(m, { waiting: false, failed: true, them: "Stopped. The answer was thrown away." }); clearInterval(m.clock); asstKeep(); assistantPillSet("idle"); paintLog(); } });
       m.clock = setInterval(() => { if (!m.waiting) return clearInterval(m.clock); const el = log.querySelector(".msg.them"); if (el && Date.now() - t0 > 2500) el.textContent = `Thinking… ${mmss((Date.now() - t0) / 1000)}`; }, 1000);
       try {
-        const r = await api("/api/assistant", { text: t, project: where.project, screen: where.screen, history, style: opts.style || (asst.style === "normal" ? "" : asst.style), brain_only: !!opts.brain_only });
+        const r = await api("/api/assistant", { text: t, project: where.project, screen: where.screen, history, style: opts.style || (asst.style === "normal" ? "" : asst.style), brain_only: !!opts.brain_only }, undefined, controller.signal);
         if (m.cancelled) return;
         Object.assign(m, r, { them: r.reply, waiting: false });
         if (r.prepared) { wantReview = true; await refresh(); }
@@ -107,6 +108,7 @@ openAssistant = function (text, mode) {
         if (!r.instant && Date.now() - t0 > 20000) chime();          // a slow answer: say when it's here
       } catch (e) { if (m.cancelled) return; Object.assign(m, { them: e.message, failed: true, waiting: false }); }
       clearInterval(m.clock); asstKeep();
+      if (sheetName === "assistant") assistantPillSet("idle"); else assistantPillSet("done", { text: t, result: m, failed: !!m.failed, detail: m.them, onOpen: () => openAssistant() });
       if (sheetName === "assistant" && log.isConnected) { paintLog(); if (m.failed && /brain|key|answering|credit|limit/i.test(m.them)) fill(top, h("div", { className: "row" }, btn("Open the brain settings", "main sm", () => openBrain()), btn("See the instant commands", "sm", () => ask("help")))); }
     };
     const goBtn = btn("Ask", "main", async () => { const t = input.value; input.value = ""; await ask(t); });
@@ -153,6 +155,62 @@ openAssistant = function (text, mode) {
     if (!asst.log.length) fill(top, rundownCard(asst.home.rundown, ask));
   });
 };
+
+/* The top pill uses one smart input. Clear search/lesson requests take their existing routes;
+   everything else goes through the same assistant brain and chat history. */
+async function assistantPillAsk(text) {
+  text = String(text || "").trim(); if (!text) return;
+  const controller = new AbortController(), t0 = Date.now();
+  let activeMessage = null;
+  const find = text.match(/^(?:find|search(?: for)?|look up|look for|locate|where(?: is| did i save)|show me (?:my )?(?:saved|notes?))\s+(.+)$/i);
+  const teach = text.match(/^(?:teach me|make me (?:a )?lesson (?:about|on)?|write me (?:a )?lesson (?:about|on)?|create (?:a )?lesson (?:about|on)?)\s*(.*)$/i);
+  const statusText = find ? "Searching your Hub" : teach ? "Making a lesson" : "Thinking";
+  const stop = () => { controller.abort(); $("islandInput").value = text; assistantPillSet("idle"); };
+  assistantPillSet("working", { text: find || teach ? statusText : text, detail: text, stop });
+  try {
+    if (find) {
+      const query = find[1].trim(), [saved, answer] = await Promise.all([
+        api(`/api/search?q=${encodeURIComponent(query)}`, undefined, undefined, controller.signal).catch((e) => { if (e.name === "AbortError") throw e; return { results: [] }; }),
+        api("/api/ask", { text: query, project: "" }, undefined, controller.signal).catch((e) => { if (e.name === "AbortError") throw e; return { answer: "" }; }),
+      ]);
+      const q = query.toLowerCase(), apps = APPS.filter(([id, name, why]) => `${id} ${name} ${why}`.toLowerCase().includes(q));
+      let moments = []; try { moments = appMoments().filter((m) => `${m.title} ${m.text} ${m.app}`.toLowerCase().includes(q)); } catch (e) {}
+      const count = apps.length + moments.length + (saved.results || []).length;
+      assistantPillSet("done", { text: query, detail: count ? `${count} match${count === 1 ? "" : "es"} found. Tap the pill to browse them.` : (answer.answer || "No saved items matched. Tap to ask the assistant about it."), onOpen: () => baseAssistant(query, "find") });
+      return;
+    }
+    if (teach) {
+      const topic = teach[1].trim() || text;
+      const projects = await api("/api/projects", undefined, undefined, controller.signal).catch((e) => { if (e.name === "AbortError") throw e; return { projects: [] }; });
+      const current = asstWhere().project, project = current || store.get("teachIn", "") || projects.projects[0] || "General";
+      const data = await api(`/api/study?project=${encodeURIComponent(project)}`, undefined, undefined, controller.signal);
+      const engine = store.get("studyEngine", "") || (data.engines.find((e) => e.id !== "local") || data.engines[0]).id;
+      const made = await api("/api/study/make", { project, kind: "guide", engine, topic }, undefined, controller.signal);
+      if (made.status === "confirm") { wantReview = true; await refresh(); }
+      assistantPillSet("done", { text: topic, detail: made.status === "confirm" ? "Your lesson is ready for review." : `Lesson started for ${project}.`, onOpen: () => made.status === "confirm" ? openReview() : go("school", project, "study") });
+      return;
+    }
+    const nav = localIntent(text);
+    if (nav) { nav(); assistantPillSet("done", { text, detail: "Opened that place for you.", onOpen: () => openAssistant() }); return; }
+    const where = asstWhere(), history = asstHistory(), m = activeMessage = { me: text, them: "Thinking…", waiting: true, controller };
+    asst.log.unshift(m);
+    assistantPillSet("working", { text, detail: text, stop: () => { m.cancelled = true; Object.assign(m, { waiting: false, failed: true, them: "Stopped. The answer was thrown away." }); stop(); asstKeep(); } });
+    const reply = await api("/api/assistant", { text, project: where.project, screen: where.screen, history, style: asst.style === "normal" ? "" : asst.style }, undefined, controller.signal);
+    if (m.cancelled) return;
+    Object.assign(m, reply, { them: reply.reply, waiting: false });
+    if (reply.prepared) { wantReview = true; await refresh(); }
+    if (reply.timer) startTimer(reply.timer);
+    if (reply.reminders || /remind/i.test(text)) readReminders();
+    asstKeep();
+    assistantPillSet("done", { text, result: m, detail: reply.reply, onOpen: () => openAssistant() });
+    if (!reply.instant && Date.now() - t0 > 20000) chime();
+  } catch (e) {
+    if (e.name === "AbortError") return;
+    const message = e.message || "Something went wrong. Try again.";
+    if (activeMessage) { Object.assign(activeMessage, { them: message, waiting: false, failed: true }); asstKeep(); }
+    assistantPillSet("done", { text, detail: message, failed: true, onOpen: () => openAssistant() });
+  }
+}
 
 function rundownCard(r, ask) {
   const lines = [];

@@ -21,11 +21,12 @@ function plain(msg) {
   return msg;
 }
 function authHeaders() { let t = ""; try { t = localStorage.getItem("piToken") || ""; } catch (e) {} return t ? { Authorization: "Bearer " + t } : {}; }
-async function api(path, body, raw) {
+async function api(path, body, raw, signal) {
   const opt = { headers: authHeaders() };
+  if (signal) opt.signal = signal;
   if (body !== undefined) { opt.method = "POST"; opt.body = raw ? body : JSON.stringify(body); opt.headers["Content-Type"] = raw ? (body.type || "application/octet-stream") : "application/json"; }
   let r, data = {};
-  try { r = await fetch(BASE + path, opt); } catch (e) { throw new Error("Pi Hub isn't answering. Check the Pi app is running."); }
+  try { r = await fetch(BASE + path, opt); } catch (e) { if (e.name === "AbortError") throw e; throw new Error("Pi Hub isn't answering. Check the Pi app is running."); }
   try { data = await r.json(); } catch (e) {}
   if (!r.ok) throw new Error(plain(data && data.error));
   return data || {};
@@ -136,7 +137,9 @@ function closeSheet() { if (!sheetName) return; sheetName = ""; clearTimeout(lab
 $("sheetClose").onclick = $("shade").onclick = closeSheet;
 addEventListener("keydown", (e) => {
   if (e.key === "Escape") { if ($("reader").classList.contains("on")) closeReader(); else if (sheetName) closeSheet(); else back(); }
-  if ((e.ctrlKey || e.metaKey) && /^k$/i.test(e.key)) { e.preventDefault(); sheetName === "assistant" ? closeSheet() : openAssistant(); }
+  if ((e.ctrlKey || e.metaKey) && /^k$/i.test(e.key)) { e.preventDefault(); if (sheetName === "assistant") closeSheet(); else if (!sheetName && typeof toggleAssistantPill === "function") toggleAssistantPill(true, false); }
+  const target = e.target, typing = target && (target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(target.tagName));
+  if (e.key === "/" && !e.ctrlKey && !e.metaKey && !e.altKey && !typing && !sheetName && typeof openAssistantPill === "function") { e.preventDefault(); openAssistantPill(true, false); }
 });
 
 /* ---------- status, lights, things waiting, pings ---------- */
@@ -278,7 +281,10 @@ function openAssistant(text, mode) {
     where.value = classes.includes(store.get("teachIn", "")) ? store.get("teachIn", "") : where.value; where.onchange = () => store.set("teachIn", where.value);
     where.hidden = assistant.mode !== "teach";
     const log = h("div", { className: "col" });
-    const paintLog = () => fill(log, assistant.log.slice(0, 8).map((r) => [h("div", { className: "msg me", textContent: r.me }), r.hits && r.hits.length ? h("div", { className: "col", style: "gap:6px" }, r.hits.slice(0, 6).map((x) => h("button", { type: "button", className: "hit", onclick: () => { closeSheet(); go(...x.go.split("/")); } }, tag(x.type), h("span", { className: "t" }, h("b", { textContent: x.title }), h("span", { textContent: x.sub }))))) : null, h("div", { className: "msg them", textContent: r.them })]),
+    const paintLog = () => fill(log, assistant.log.slice(0, 8).map((r) => [h("div", { className: "msg me", textContent: r.me }), r.hits && r.hits.length ? h("div", { className: "col", style: "gap:6px" }, r.hits.slice(0, 8).map((x) => h("button", { type: "button", className: "hit", onclick: () => {
+        if (x.appId) { const app = APPS.find((a) => a[0] === x.appId); if (app) { closeSheet(); app[5](); } return; }
+        if (x.go) { closeSheet(); go(...x.go.split("/")); }
+      } }, tag(x.type), h("span", { className: "t" }, h("b", { textContent: x.title }), h("span", { textContent: x.sub }))))) : null, h("div", { className: "msg them", textContent: r.them })]),
       assistant.log.length ? null : empty("One place to do, find and learn", "Do it runs things on the hub. Find searches everything you saved. Teach me writes a lesson into Study."));
     const ask = async (t) => {
       t = String(t || "").trim(); if (!t) return;
@@ -287,7 +293,13 @@ function openAssistant(text, mode) {
       try {
         const nav = assistant.mode === "do" ? localIntent(t) : null;
         if (nav) { say("Opening it."); closeSheet(); return nav(); }
-        if (assistant.mode === "find") { const [hits, ans] = await Promise.all([api(`/api/search?q=${esc(t)}`).catch(() => ({ results: [] })), api("/api/ask", { text: t, project: "" })]); r.hits = hits.results; return say(ans.answer || "Nothing saved matches that yet."); }
+        if (assistant.mode === "find") {
+          const [saved, ans] = await Promise.all([api(`/api/search?q=${esc(t)}`).catch(() => ({ results: [] })), api("/api/ask", { text: t, project: "" }).catch(() => ({ answer: "" }))]);
+          const q = t.toLowerCase(), apps = APPS.filter(([id, name, why]) => `${id} ${name} ${why}`.toLowerCase().includes(q)).map(([id, name, why]) => ({ type: "App", title: name, sub: why, appId: id }));
+          let moments = []; try { moments = appMoments().filter((m) => `${m.title} ${m.text} ${m.app}`.toLowerCase().includes(q)).map((m) => ({ type: "Saved moment", title: m.title, sub: m.text.slice(0, 180), appId: m.app })); } catch (e) {}
+          r.hits = [...apps, ...moments, ...(saved.results || [])].slice(0, 12);
+          return say(r.hits.length ? `${apps.length} matching app${apps.length === 1 ? "" : "s"}, ${moments.length} saved moment${moments.length === 1 ? "" : "s"}, and saved notes or pages are shown above.` : ans.answer || "Nothing saved matches that yet.");
+        }
         if (assistant.mode === "teach") {
           const d = await api(`/api/study?project=${esc(where.value)}`), engine = store.get("studyEngine", "") || (d.engines.find((e) => e.id !== "local") || d.engines[0]).id;
           const made = await api("/api/study/make", { project: where.value, kind: "guide", engine, topic: t });
@@ -310,8 +322,6 @@ function openAssistant(text, mode) {
     paintLog(); input.focus(); if (text) ask(text);
   });
 }
-$("dkAsk").onclick = () => sheetName === "assistant" ? closeSheet() : openAssistant();
-
 /* ---------- Apps: the Idea Lab and small extras ---------- */
 function openApps() {
   openSheet("apps", "Apps", (body) => {

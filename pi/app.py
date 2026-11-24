@@ -50,6 +50,7 @@ import sites
 import devices
 import assistant
 import quick
+import nfc
 
 HERE = Path(__file__).parent
 CONFIG_FILE = HERE / "config.json"
@@ -137,6 +138,7 @@ def init_db():
         sites.init(c)
         devices.init(c)
         assistant.init(c)
+        nfc.init(c)
 
 
 MATERIAL = {"reply", "note", "photo", "email", "voice", "link", "source"}
@@ -2816,6 +2818,98 @@ async def assistant_test(request):
     return web.json_response({"message": f"{assistant.brain_cfg(CFG)['name']} is working. It said: {said}"})
 
 
+# ---------------- NFC shortcuts (pi/nfc.py): tap a tag on the reader and something happens ----------------
+
+def nfc_view(c):
+    return {"tags": nfc.tags(c), "kinds": nfc.KINDS, "state": nfc.state(c), "commands": [x[0] for x in quick.COMMANDS],
+            "places": [r["name"] for r in c.execute("SELECT name FROM projects WHERE kind IN ('school', 'research') ORDER BY kind DESC, name")]}
+
+
+async def nfc_get(request):
+    with db() as c:
+        return web.json_response(nfc_view(c))
+
+
+async def nfc_save(request):
+    body = await request.json()
+    try:
+        with db() as c:
+            nfc.save(c, body, quick.is_command)
+            return web.json_response(nfc_view(c))
+    except nfc.NfcError as e:
+        raise AppError(str(e))
+
+
+async def nfc_delete(request):
+    with db() as c:
+        nfc.delete(c, request.match_info["id"])
+        return web.json_response(nfc_view(c))
+
+
+async def nfc_link(request):
+    try:
+        with db() as c:
+            nfc.link(c, request.match_info["id"], (await request.json()).get("uid"))
+            return web.json_response(nfc_view(c))
+    except nfc.NfcError as e:
+        raise AppError(str(e))
+
+
+def nfc_do(tag=None, uid=None):
+    """One tap: work out what it means, do it, and leave a note for the screens. Commands run by rules, never the brain."""
+    with db() as c:
+        payload = nfc.tapped(c, tag) if tag else nfc.unknown(c, uid)
+    if payload["kind"] == "command":
+        result = quick.handle(db, payload["command"], "", {"search": search_notes, "add_note": add_note, "cfg": CFG})
+        payload["result"] = result or quick.out("That command isn't one the hub knows any more. Edit this tag in NFC shortcuts.")
+        payload["say"] = payload["result"]["reply"]
+    with db() as c:
+        nfc.event(c, tag, payload)
+    return payload
+
+
+async def nfc_try(request):
+    """The Try button: the same thing a real tap does."""
+    with db() as c:
+        tag = nfc.find(c, tid=request.match_info["id"])
+    if not tag:
+        raise AppError("That shortcut is gone")
+    return web.json_response(nfc_do(tag))
+
+
+async def nfc_tap(request):
+    """From the reader program on this Pi. Nothing off the Pi can pretend to be a tap."""
+    if not is_local(request):
+        raise web.HTTPForbidden(text="taps only come from the reader on the Pi itself")
+    try:
+        uid = nfc.clean_uid((await request.json()).get("uid"))
+    except nfc.NfcError as e:
+        raise AppError(str(e))
+    if not uid:
+        raise AppError("No tag id was sent")
+    with db() as c:
+        nfc.reader_seen(c)
+        tag = nfc.find(c, uid=uid)
+    return web.json_response(nfc_do(tag, uid))
+
+
+async def nfc_reader_hello(request):
+    if not is_local(request):
+        raise web.HTTPForbidden(text="only the reader on the Pi itself")
+    with db() as c:
+        nfc.reader_seen(c)
+    return web.json_response({"ok": True})
+
+
+async def nfc_events(request):
+    try:
+        after = int(request.query.get("after", -1))
+    except ValueError:
+        after = -1
+    with db() as c:
+        return web.json_response(nfc.events(c, after))
+
+
 SETTINGS = [
     {"key": "llm_url", "label": "Local brain address", "group": "Local brain", "help": "llama-server on this Pi. Leave as is unless you moved it."},
     {"key": "llm_vision", "label": "Read photos", "group": "Local brain", "type": "bool", "help": "Only if a vision model is loaded (see README). Slow on a Pi."},
@@ -3522,6 +3616,8 @@ def make_app():
         web.get("/api/school/grades", school_grades), web.post("/api/school/grades/seen", school_grades_seen), web.get("/api/ai-usage", ai_usage),
         web.post("/api/assistant", assistant_ask), web.get("/api/assistant/home", assistant_home), web.post("/api/assistant/do", assistant_do), web.post("/api/assistant/drop", assistant_drop),
         web.post("/api/assistant/forget", assistant_forget), web.post("/api/assistant/brain", assistant_brain), web.post("/api/assistant/test", assistant_test),
+        web.get("/api/nfc", nfc_get), web.post("/api/nfc", nfc_save), web.post(r"/api/nfc/{id:\d+}/delete", nfc_delete), web.post(r"/api/nfc/{id:\d+}/link", nfc_link),
+        web.post(r"/api/nfc/{id:\d+}/try", nfc_try), web.post("/api/nfc/tap", nfc_tap), web.post("/api/nfc/reader", nfc_reader_hello), web.get("/api/nfc/events", nfc_events),
         web.post("/api/assistant/reminder", assistant_reminder), web.post("/api/assistant/limit", assistant_limit), web.post("/api/ai-usage/plan", ai_plan_note),
         web.get("/api/repos", repos_get), web.post("/api/repos", repos_add), web.get("/api/repos/doc", repos_doc), web.post(r"/api/repos/{id:\d+}/note", repos_note),
         web.post(r"/api/repos/{id:\d+}/ideas", repos_ideas), web.post(r"/api/repos/{id:\d+}/delete", repos_delete),

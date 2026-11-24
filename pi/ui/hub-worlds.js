@@ -81,7 +81,7 @@
     const watch = setInterval(() => { if (sheetName !== "recorder") { try { if (rec && rec.state === "recording") { rec.onstop = null; rec.stop(); } } catch (e) {} stopAll(stream); clearInterval(tick); clearInterval(watch); } }, 500);
   }
 
-  const ask = $("dkAsk");
+  const ask = $("dkAsk") || $("dkApps");      // the Assistant button now lives in the top pill, so these sit before Apps
   if (ask && !$("dkCam")) ask.before(
     dk("dkCam", "Camera", '<path d="M4 8h3l2-3h6l2 3h3v11H4z"/><circle cx="12" cy="13" r="3.5"/>', () => sheetName === "camera" ? closeSheet() : openCamera()),
     dk("dkRec", "Recorder", '<rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M9 21h6"/>', () => sheetName === "recorder" ? closeSheet() : openRecorder()),

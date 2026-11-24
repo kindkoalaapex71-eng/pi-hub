@@ -1,0 +1,34 @@
+/* Pi Hub - the island (the live pill in the top bar) and the grade calculator. */
+#top { position: relative; z-index: 5; }      /* above the page so the island list can hang over it; sheets (21) still cover it */
+#island { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: inline-flex; align-items: center; gap: 9px; max-width: 420px; height: 34px; padding: 0 14px;
+  border: 0; border-radius: 999px; background: #0b0d12; color: #fff; font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; box-shadow: 0 4px 14px rgba(0, 0, 0, .28);
+  transition: padding .35s cubic-bezier(.2, .9, .3, 1.2), height .35s cubic-bezier(.2, .9, .3, 1.2), max-width .35s ease; z-index: 30; }
+#island[hidden], #islandPanel[hidden] { display: none; }
+#island .itext { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#island .imore { flex: none; padding: 1px 7px; border-radius: 999px; background: rgba(255, 255, 255, .16); font-size: 12px; }
+#island.grow { animation: isleGrow 4.2s cubic-bezier(.2, .9, .3, 1.1) 1; }
+@keyframes isleGrow { 0% { transform: translate(-50%, -50%) scale(.82); } 8% { transform: translate(-50%, -50%) scale(1.14); } 16%, 86% { transform: translate(-50%, -50%) scale(1.08); } 100% { transform: translate(-50%, -50%) scale(1); } }
+.idot { flex: none; width: 9px; height: 9px; border-radius: 50%; background: #8b93a7; }
+.idot.live { background: #4ade80; animation: islePulse 1.2s ease-in-out infinite; }
+.idot.ask { background: #ffb020; }
+.idot.good { background: #4ade80; }
+.idot.bad { background: #ff5d5d; }
+@keyframes islePulse { 50% { opacity: .35; transform: scale(.7); } }
+#islandPanel { position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%); width: 430px; max-width: 92vw; padding: 8px; border-radius: 22px; background: #0b0d12; color: #fff;
+  box-shadow: 0 18px 40px rgba(0, 0, 0, .45); z-index: 60; display: flex; flex-direction: column; gap: 4px; animation: isleDrop .22s ease-out; }
+@keyframes isleDrop { from { opacity: 0; transform: translateX(-50%) translateY(-8px) scale(.96); } }
+.irow { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 8px 12px; border: 0; border-radius: 14px; background: transparent; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.irow:hover, .irow:focus-visible { background: rgba(255, 255, 255, .1); }
+.irow span { display: flex; flex-direction: column; min-width: 0; }
+.irow b { font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.irow small { opacity: .7; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+@media (prefers-reduced-motion: reduce) { #island.grow, .idot.live, #islandPanel { animation: none; } }
+
+/* grade calculator */
+.gline { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.gline span { display: flex; flex-direction: column; }
+.gline small { opacity: .65; font-size: 13px; }
+.gline .field { width: 150px; flex: none; text-align: right; font-size: 20px; min-height: 52px; }
+.gradeout h1 { margin: 4px 0 6px; }
+h1.withbtn { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+#tabs .gradebtn { margin-left: auto; }

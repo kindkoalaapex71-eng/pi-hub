@@ -168,7 +168,7 @@ class QuickTests(Base):
         self.assertRegex((await self.ask("time"))["reply"], r"^\w+day \d\d \w+ \d{4}, ")
         self.assertIn("answered 0 questions", (await self.ask("usage"))["reply"])
         out = await self.ask("help")
-        self.assertIn("remind me to", out["reply"]); self.assertEqual(len(quick.COMMANDS), 36)
+        self.assertIn("remind me to", out["reply"]); self.assertEqual(len(quick.COMMANDS), 38)
         for text in ("inbox", "goals", "activities", "cards"):
             self.assertTrue((await self.ask(text))["reply"])
 

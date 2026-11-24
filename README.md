@@ -643,3 +643,22 @@ the screen you're on: the answer shows right under it, with Do it / No for anyth
 the brain works the pill shows the question, a clock and a Stop button; when the answer is ready it turns green.
 With nothing asked, a running focus timer or a due reminder takes the pill. "Open full assistant" opens the whole
 chat. The dock's Assistant button is gone; Camera, Recorder and Note now sit before Apps.
+
+## Morning page, weekly review, photo to notes, phone page
+
+- **Today** (the morning page). One page: the one thing to start with, what's late and due today and tomorrow,
+  reminders, today's calendar and habits you can tick. It comes up by itself the first time the screen is used
+  each day (after 5 am); a switch on the page turns that off. Also in Apps, or type `morning`. Plain rules, no brain.
+- **Weekly review.** The last seven days (finished, slipped, hours clocked with NFC, habits, new notes) and the
+  next seven, with a plan: study sessions before each test or project and a catch-up reminder for anything late.
+  Untick what you don't want and tap Accept. Accepting only sets reminders. On Sundays the morning page has a
+  button for it; otherwise it's in Apps, or type `weekly review`. Plain rules, no brain.
+- **Photo to notes.** Point the camera at a worksheet or the board, pick the class, and the assistant's brain reads
+  it into a note you can search and quiz from. The photo is always kept, read or not. It needs a brain that can
+  read pictures (Inkling 2 Mini can; the small Pi model only if photo reading is on). With an online brain the
+  photo goes to that company; office photos are never sent to one.
+- **Phone page** at `/phone`. A small page for your phone: ask or run a command, add a note, a to-do or a
+  reminder, and see what's due. It uses the same token as the hub, so it only works where the hub already does
+  (the Pi's own screen, or remote access turned on).
+
+Code: `pi/daily.py`, `pi/ui/hub-daily.js`, `pi/ui/pi-hub-phone.html`, tests in `tests/test_daily.py`.

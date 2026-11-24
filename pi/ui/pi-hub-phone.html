@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b1020">
+<title>Pi Hub</title>
+<!-- The phone page: add a note, a to-do or a reminder, or ask one thing, when you're away from the hub.
+     One small file, nothing loaded from anywhere else. It talks to the same Pi as the touchscreen, with the same token. -->
+<style>
+  :root { --bg: #0b1020; --card: #141b33; --line: #2a3558; --ink: #eef2ff; --mute: #9aa6c7; --acc: #67e8f9; --on: #06121f; --bad: #ff8b8b; --ok: #86efac; }
+  @media (prefers-color-scheme: light) { :root { --bg: #f4f6fb; --card: #ffffff; --line: #d8deee; --ink: #101731; --mute: #5a6585; --acc: #0e7490; --on: #ffffff; --bad: #b91c1c; --ok: #15803d; } }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; padding: max(14px, env(safe-area-inset-top)) 14px calc(28px + env(safe-area-inset-bottom)); background: var(--bg); color: var(--ink); font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 560px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+  header { display: flex; align-items: baseline; justify-content: space-between; padding: 4px 2px; }
+  h1 { margin: 0; font-size: 22px; } h2 { margin: 0 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--mute); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 14px; }
+  .row { display: flex; gap: 8px; } .row > input, .row > select { flex: 1; min-width: 0; }
+  input, select, button { font: inherit; color: var(--ink); min-height: 48px; border-radius: 13px; border: 1px solid var(--line); background: transparent; padding: 0 13px; }
+  select option { color: #101731; }
+  input:focus, select:focus, button:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
+  button { cursor: pointer; font-weight: 700; white-space: nowrap; }
+  button.main { background: var(--acc); color: var(--on); border-color: transparent; }
+  button:disabled { opacity: .5; }
+  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
+  .tabs button { padding: 0 4px; font-size: 15px; } .tabs button[aria-pressed="true"] { background: var(--acc); color: var(--on); border-color: transparent; }
+  .stack { display: flex; flex-direction: column; gap: 8px; }
+  #said { white-space: pre-wrap; overflow-wrap: anywhere; } #said.bad { color: var(--bad); } #said:empty { display: none; }
+  .line { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); } .line:first-of-type { border-top: 0; }
+  .line small { color: var(--mute); white-space: nowrap; } .late b { color: var(--bad); }
+  .mute { color: var(--mute); } .first { font-size: 17px; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; } .chips button { min-height: 40px; font-weight: 600; font-size: 14px; border-radius: 999px; }
+  .do { border: 1.5px solid #f59e0b; border-radius: 14px; padding: 10px; margin-top: 8px; display: flex; flex-direction: column; gap: 8px; }
+</style>
+</head>
+<body>
+<main>
+  <header><h1>Pi Hub</h1><span class="mute" id="date"></span></header>
+
+  <section class="card" id="askCard">
+    <div class="tabs" role="group" aria-label="What to add">
+      <button type="button" data-mode="ask" aria-pressed="true">Ask</button>
+      <button type="button" data-mode="note" aria-pressed="false">Note</button>
+      <button type="button" data-mode="todo" aria-pressed="false">To-do</button>
+      <button type="button" data-mode="remind" aria-pressed="false">Remind</button>
+    </div>
+    <form id="form" class="stack">
+      <input id="text" autocomplete="off" enterkeyhint="send" aria-label="What to send">
+      <div class="row" id="extra" hidden><select id="cls" aria-label="Which class" hidden></select><input id="when" autocomplete="off" placeholder="When: tomorrow at 4pm" aria-label="When" hidden></div>
+      <button class="main" type="submit" id="send">Ask</button>
+    </form>
+    <div class="chips" id="chips"></div>
+    <div id="said" role="status" aria-live="polite" style="margin-top:10px"></div>
+    <div id="cards"></div>
+  </section>
+
+  <section class="card"><h2>Start with</h2><div class="first" id="first">Loading…</div></section>
+  <section class="card" id="dueCard" hidden><h2>Due</h2><div id="due"></div></section>
+  <section class="card" id="remCard" hidden><h2>Reminders</h2><div id="rem"></div></section>
+  <p class="mute" id="foot" style="text-align:center;font-size:13px"></p>
+</main>
+<script>
+"use strict";
+if (location.hash.startsWith("#token=")) { try { localStorage.setItem("piToken", decodeURIComponent(location.hash.slice(7))); } catch (e) {} history.replaceState(null, "", location.pathname); }
+const $ = (id) => document.getElementById(id);
+const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids.filter((k) => k != null)); return e; };
+async function api(path, body) {
+  let t = ""; try { t = localStorage.getItem("piToken") || ""; } catch (e) {}
+  const opt = { method: body === undefined ? "GET" : "POST", headers: t ? { Authorization: "Bearer " + t } : {} };
+  if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+  let r; try { r = await fetch(path, opt); } catch (e) { throw new Error("Can't reach the hub. Is your phone on the same Wi-Fi, or on Tailscale?"); }
+  const data = await r.json().catch(() => ({}));
+  if (r.status === 401 || r.status === 403) throw new Error(data.error && /off/.test(data.error) ? "Remote access is off on the Pi." : "This phone isn't signed in to the hub. Open the link from the hub's Phone app once.");
+  if (!r.ok) throw new Error(data.error || "The hub couldn't do that.");
+  return data;
+}
+
+const MODES = { ask: ["Ask", "Ask, or a command like due", "Ask"], note: ["Save note", "A note to save", "Save note"], todo: ["Add to-do", "Something to do", "Add to-do"], remind: ["Set reminder", "Remind me to…", "Set reminder"] };
+let mode = "ask";
+function setMode(m) {
+  mode = m;
+  document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.mode === m)));
+  $("text").placeholder = MODES[m][1]; $("send").textContent = MODES[m][2];
+  $("cls").hidden = m !== "note"; $("when").hidden = m !== "remind"; $("extra").hidden = m !== "note" && m !== "remind";
+  $("chips").hidden = m !== "ask";
+  $("text").focus();
+}
+document.querySelectorAll(".tabs button").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
+
+function say(text, bad) { $("said").textContent = text; $("said").className = bad ? "bad" : ""; }
+function showCards(r) {
+  $("cards").replaceChildren(...(r.proposals || []).map((p) => {
+    const row = el("div", { className: "row" });
+    const done = (words) => row.replaceChildren(el("span", { className: "mute", textContent: words }));
+    row.append(el("button", { type: "button", className: "main", textContent: "Do it", onclick: async () => { try { await api("/api/assistant/do", { id: p.id }); done("Done"); load(); } catch (e) { done(e.message); } } }),
+      el("button", { type: "button", textContent: "No", onclick: async () => { await api("/api/assistant/drop", { id: p.id }).catch(() => null); done("Left alone"); } }));
+    return el("div", { className: "do" }, el("b", { textContent: p.label }), row);
+  }));
+}
+async function send(text) {
+  const t = String(text || "").trim(); if (!t) return $("text").focus();
+  $("send").disabled = true; say(mode === "ask" ? "Thinking…" : "Saving…"); $("cards").replaceChildren();
+  try {
+    if (mode === "remind") {
+      if (!$("when").value.trim()) throw new Error("Say when, like tomorrow at 4pm.");
+      await api("/api/assistant/reminder", { act: "add", text: t, when: $("when").value.trim() }); say("Reminder set."); $("when").value = "";
+    } else {
+      const r = await api("/api/assistant", mode === "note" ? { text: "note: " + t, project: $("cls").value } : mode === "todo" ? { text: "todo: " + t } : { text: t, screen: "Phone" });
+      say(r.open ? "That one opens on the hub's own screen." : r.reply); showCards(r);
+    }
+    $("text").value = ""; load();
+  } catch (e) { say(e.message, true); }
+  $("send").disabled = false;
+}
+$("form").onsubmit = (e) => { e.preventDefault(); send($("text").value); };
+$("chips").append(...[["due", "What's due"], ["next", "What first?"], ["today", "Today"], ["tasks", "To-dos"], ["grades", "Grades"]].map(([cmd, label]) => el("button", { type: "button", textContent: label, onclick: () => send(cmd) })));
+
+const line = (x, late) => el("div", { className: "line" + (late ? " late" : "") }, el("b", { textContent: x.title || x.text }), el("small", { textContent: (x.project ? x.project + " · " : "") + (late ? "late" : x.when) }));
+async function load() {
+  try {
+    const m = await api("/api/assistant/morning");
+    $("date").textContent = m.date; $("first").textContent = m.first.text;
+    const due = [...m.late.map((x) => line(x, true)), ...m.today.map((x) => line(x)), ...m.tomorrow.map((x) => line(x))];
+    $("dueCard").hidden = !due.length; $("due").replaceChildren(...due);
+    $("remCard").hidden = !m.reminders.length; $("rem").replaceChildren(...m.reminders.map((x) => line(x)));
+    $("foot").textContent = "Connected to your hub.";
+  } catch (e) { $("first").textContent = e.message; $("foot").textContent = ""; }
+}
+async function loadClasses() {
+  try { const names = (await api("/api/projects")).projects || []; $("cls").replaceChildren(...["General", ...names.filter((n) => n !== "General")].map((n) => new Option(n, n))); } catch (e) { $("cls").replaceChildren(new Option("General", "General")); }
+}
+setMode("ask"); load(); loadClasses();
+document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+</script>
+</body>
+</html>

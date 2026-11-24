@@ -56,6 +56,8 @@ COMMANDS = [
     ("timer 25", "Start a focus timer"),
     ("time", "The date and time"),
     ("usage", "How much the brain was used today"),
+    ("morning", "The morning page: today at a glance"),
+    ("weekly review", "The last seven days, and a plan for the next seven"),
     ("help", "This list"),
 ]
 
@@ -430,6 +432,14 @@ def c_time(c, m, ctx):
     return out(datetime.datetime.fromtimestamp(ctx["now"]).strftime("%A %d %B %Y, %I:%M %p").replace(", 0", ", "))
 
 
+def c_morning(c, m, ctx):
+    return out("Opening the morning page.", open="morning")
+
+
+def c_review(c, m, ctx):
+    return out("Opening your weekly review.", open="week")
+
+
 def c_usage(c, m, ctx):
     u, cap = assistant.today_use(c, ctx["now"]), assistant.daily_cap(ctx["cfg"])
     used = u["tokens_in"] + u["tokens_out"]
@@ -502,6 +512,8 @@ RULES = [  # (regex on the whole message, function, needs the database)
     (rf"(timer|focus|pomodoro)(\s+(for\s+)?(?P<n>\d+)(\s*min(ute)?s?)?)?{_Q}", c_timer),
     (rf"(what )?(time|date|day)( is it)?{_Q}|what'?s the (time|date){_Q}", c_time),
     (rf"(usage|how much have i used){_Q}", c_usage),
+    (rf"(good )?morning( page| screen)?{_Q}", c_morning),
+    (rf"(my )?(weekly|week in) review{_Q}|review (my|the) week{_Q}", c_review),
     (rf"(recent|latest|newest)( notes)?(\s+in\s+(?P<rest>.+?))?{_Q}", c_recent),
 ]
 OUTSIDE = [

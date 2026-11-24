@@ -21,6 +21,7 @@ import json
 import random
 import re
 import secrets
+import base64
 import shutil
 import sqlite3
 import time
@@ -51,6 +52,7 @@ import devices
 import assistant
 import quick
 import nfc
+import daily
 
 HERE = Path(__file__).parent
 CONFIG_FILE = HERE / "config.json"
@@ -2910,6 +2912,77 @@ async def nfc_events(request):
         return web.json_response(nfc.events(c, after))
 
 
+# ---------------- the morning page, the weekly review, photo to notes, and the phone page (pi/daily.py) ----------------
+
+async def daily_morning(request):
+    with db() as c:
+        return web.json_response(daily.morning(c))
+
+
+async def daily_week(request):
+    with db() as c:
+        return web.json_response(daily.week(c))
+
+
+async def daily_week_accept(request):
+    body = await request.json()
+    with db() as c:
+        n = daily.accept(c, body.get("items"))
+        return web.json_response({"set": n, "said": f"{n} reminder{'' if n == 1 else 's'} set." if n else "Nothing new to set: those were planned already.", "week": daily.week(c)})
+
+
+PHOTO_TYPES = {"image/png": "png", "image/webp": "webp", "image/jpeg": "jpg", "image/jpg": "jpg"}
+
+
+async def photo_note(request):
+    """A photo of a worksheet or the board, read into words and saved in a class. The photo is always kept, read or not."""
+    data = await request.read()
+    if not data:
+        raise AppError("No photo came through")
+    if len(data) > 12_000_000:
+        raise AppError("That photo is too big. Take it again a little further back.")
+    project = (request.query.get("project") or "").strip() or "General"
+    mime = request.content_type if request.content_type in PHOTO_TYPES else "image/jpeg"
+    with db() as c:
+        real = c.execute("SELECT name FROM projects WHERE lower(name) = lower(?)", (project,)).fetchone()
+        if not real and project != "General":
+            raise AppError(f'There is no class or project called "{project}"')
+        project = real["name"] if real else "General"
+        office = project in assistant.office_projects(c)
+    b = assistant.brain_cfg(CFG)
+    folder = brain_dir() / brain.safe_name(project) / "files"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{time.strftime('%Y%m%d-%H%M%S')}-{uuid.uuid4().hex[:4]}.{PHOTO_TYPES[mime]}"
+    path.write_bytes(data)
+    text, why = "", ""
+    if office and not b["local"]:
+        why = "office photos are never sent to an online brain"
+    elif b["own"] and not CFG.get("llm_vision"):
+        why = "the small brain on the Pi can't read photos. Pick a brain that can under Brain (Inkling 2 Mini can)"
+    else:
+        try:
+            msg, usage = await assistant.chat(request.app, CFG, daily.photo_messages(base64.b64encode(data).decode(), mime, "" if project == "General" else project), timeout=300, max_tokens=2500)
+            text = assistant.clean(msg.get("content"))
+            with db() as c:
+                c.execute("INSERT INTO assistant_log (ts, brain, tokens_in, tokens_out) VALUES (?,?,?,?)", (time.time(), b["name"], int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)))
+        except assistant.AssistantError as e:
+            why = str(e)
+    title = f"Photo, {time.strftime('%d %b %I:%M %p').lstrip('0')}"
+    body = text if text else f"(This photo wasn't read: {why}.)"
+    nid = add_note(project, "photo", f"{title}\n\n{body}\n\n![[{path.name}]]")
+    return web.json_response({"note": nid, "project": project, "read": bool(text), "text": text, "why": why, "brain": b["name"]})
+
+
+async def phone_page(request):
+    return web.FileResponse(UI / "pi-hub-phone.html", headers={"Cache-Control": "no-cache"})
+
+
+async def phone_info(request):
+    """What the Phone app on the hub shows: where to point your phone, and whether the remote door is on."""
+    port = request.url.port or 8800
+    return web.json_response({"remote_on": bool(CFG.get("pi_token")), "wifi": f"http://{lan_address()}:{port}/phone"})
+
+
 SETTINGS = [
     {"key": "llm_url", "label": "Local brain address", "group": "Local brain", "help": "llama-server on this Pi. Leave as is unless you moved it."},
     {"key": "llm_vision", "label": "Read photos", "group": "Local brain", "type": "bool", "help": "Only if a vision model is loaded (see README). Slow on a Pi."},
@@ -3616,6 +3689,8 @@ def make_app():
         web.get("/api/school/grades", school_grades), web.post("/api/school/grades/seen", school_grades_seen), web.get("/api/ai-usage", ai_usage),
         web.post("/api/assistant", assistant_ask), web.get("/api/assistant/home", assistant_home), web.post("/api/assistant/do", assistant_do), web.post("/api/assistant/drop", assistant_drop),
         web.post("/api/assistant/forget", assistant_forget), web.post("/api/assistant/brain", assistant_brain), web.post("/api/assistant/test", assistant_test),
+        web.get("/api/assistant/morning", daily_morning), web.get("/api/assistant/week", daily_week), web.post("/api/assistant/week/accept", daily_week_accept),
+        web.post("/api/assistant/photo", photo_note), web.get("/phone", phone_page), web.get("/api/phone", phone_info),
         web.get("/api/nfc", nfc_get), web.post("/api/nfc", nfc_save), web.post(r"/api/nfc/{id:\d+}/delete", nfc_delete), web.post(r"/api/nfc/{id:\d+}/link", nfc_link),
         web.post(r"/api/nfc/{id:\d+}/try", nfc_try), web.post("/api/nfc/tap", nfc_tap), web.post("/api/nfc/reader", nfc_reader_hello), web.get("/api/nfc/events", nfc_events),
         web.post("/api/assistant/reminder", assistant_reminder), web.post("/api/assistant/limit", assistant_limit), web.post("/api/ai-usage/plan", ai_plan_note),

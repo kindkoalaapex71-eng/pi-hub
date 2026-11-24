@@ -101,6 +101,7 @@ openAssistant = function (text, mode) {
       try {
         const r = await api("/api/assistant", { text: t, project: where.project, screen: where.screen, history, style: opts.style || (asst.style === "normal" ? "" : asst.style), brain_only: !!opts.brain_only }, undefined, controller.signal);
         if (m.cancelled) return;
+        if (r.open) { asst.log.shift(); clearInterval(m.clock); assistantPillSet("idle"); r.open === "week" ? openWeek() : openMorning(); return; }
         Object.assign(m, r, { them: r.reply, waiting: false });
         if (r.prepared) { wantReview = true; await refresh(); }
         if (r.timer) startTimer(r.timer);
@@ -197,6 +198,7 @@ async function assistantPillAsk(text) {
     assistantPillSet("working", { text, detail: text, stop: () => { m.cancelled = true; Object.assign(m, { waiting: false, failed: true, them: "Stopped. The answer was thrown away." }); stop(); asstKeep(); } });
     const reply = await api("/api/assistant", { text, project: where.project, screen: where.screen, history, style: asst.style === "normal" ? "" : asst.style }, undefined, controller.signal);
     if (m.cancelled) return;
+    if (reply.open) { asst.log.shift(); assistantPillSet("idle"); closeAssistantPill(); reply.open === "week" ? openWeek() : openMorning(); return; }
     Object.assign(m, reply, { them: reply.reply, waiting: false });
     if (reply.prepared) { wantReview = true; await refresh(); }
     if (reply.timer) startTimer(reply.timer);

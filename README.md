@@ -170,6 +170,15 @@ The Map button in the top bar (also the first tile in Apps) opens a game-style m
 
 The Stitch pieces (count chips, icon tiles, compact rings, shimmer while loading) are now also on School's front page and on Today, Team, Grants and Volunteers.
 
+### Turn it in, and four more apps (added 2026-11-23)
+
+- **Turn it in** (`pi/submits.py`, `pi/ui/hub-work.js`, extension 0.3.2): open a Canvas assignment the hub found and press Turn it in. Type your answer or paste a link to your work, then either press Submit twice, or pick a time and schedule it. A scheduled one goes at its time through Chrome on the PC (Canvas's own submit route, with the sign-in Chrome already has) and can be cancelled any time before; if the PC is off it waits up to six hours, then says it failed. One per assignment can be scheduled at a time, and never after the due time. Only typed text and links: file uploads, quizzes, discussions and other sites are not built. Every send is logged in `hub/relays.jsonl` and listed on the assignment. **Reload the extension in Chrome after updating** (it now asks for the cookies permission, which Canvas needs for its page token).
+- **AI usage** (Apps): each subscription AI on the PC with how many times the hub asked it today and this week, and a flag the moment one says it has hit its limit. Plans don't report what's left, so there is a box to type your plan and reset time.
+- **Repo library** (Apps): paste a GitHub link and it joins a Word doc the hub keeps (`Repo library.docx` in the brain folder, also downloadable). "Ideas to try" asks your AI, using only the repo's own description.
+- **Goals** (Apps): a research goal broken into questions. "Plan it for me" asks your AI for the steps; you edit them. Each step opens as a question for your AI team and you press Go, so nothing runs by itself. A step counts as answered when that question's research answer finishes.
+- **Competitions** (Apps): twelve real programs, each matched to your research projects by words in your own notes. No dates are stored because they change yearly.
+- **Pen only**: on the Whiteboard, once a real pen has touched it, fingers and palms stop drawing.
+
 ### The island and What next (added 2026-11-23)
 
 - **The island** is the pill in the top bar (`pi/ui/hub-island.js`). It shows what is live: the research team working, an answer waiting, the next deadline, a week with three or more things due, new inbox items. It hides when nothing is live. Other code can put something on it with `islandShow(key, {text, go})`.

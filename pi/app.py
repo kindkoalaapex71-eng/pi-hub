@@ -27,7 +27,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from aiohttp import ClientSession, ClientTimeout, FormData, web
 
@@ -44,6 +44,8 @@ import missions
 import vault
 import mystuff
 import nextup
+import submits
+import extras
 
 HERE = Path(__file__).parent
 CONFIG_FILE = HERE / "config.json"
@@ -122,6 +124,8 @@ def init_db():
         vault.init(c)
         mystuff.init(c)
         nextup.init(c)
+        submits.init(c)
+        extras.init(c)
 
 
 MATERIAL = {"reply", "note", "photo", "email", "voice", "link", "source"}
@@ -1362,6 +1366,252 @@ async def school_item(request):
     if not it:
         raise AppError("That isn't saved any more. Tap Check to refresh.")
     return web.json_response(it)
+
+
+# ---------------- extras: AI usage, repo library, goals, competitions ----------------
+
+def extra_call(fn, *args, **kw):
+    try:
+        return fn(*args, **kw)
+    except extras.ExtraError as e:
+        raise AppError(str(e)) from e
+
+
+async def ai_usage(request):
+    """Every AI the hub can use and what it has used. Plans don't report what's left, so this is the hub's own count."""
+    out = {"brains": [], "chats": [], "pc": True, "office": None, "local": {"on": False}}
+    try:
+        got = await hub(request.app, "GET", "/api/brains/usage", timeout=15)
+        out["brains"], out["chats"] = got.get("brains", []), got.get("chats", [])
+    except AppError:
+        out["pc"] = False
+    with db() as c:
+        out["plans"] = {k[5:]: v for k, v in nextup.setup(c).items() if k.startswith("plan:")}
+        out["jobs_today"] = c.execute("SELECT COUNT(*) FROM jobs WHERE created > ?", (time.time() - 86400,)).fetchone()[0]
+    return web.json_response(out)
+
+
+async def ai_plan_note(request):
+    body = await request.json()
+    with db() as c:
+        c.execute("INSERT OR REPLACE INTO next_setup (key, value, at) VALUES (?,?,?)", ("plan:" + str(body.get("id") or "")[:60], str(body.get("note") or "")[:200], time.time()))
+    return web.json_response({"ok": True})
+
+
+def repo_out(c):
+    try:
+        extras.repo_export(c, brain_dir())
+    except OSError as e:
+        print(f"[repos] couldn't write the doc: {e}")
+    return {"repos": extras.repos(c), "doc": str(brain_dir() / "Repo library.docx")}
+
+
+async def repos_get(request):
+    with db() as c:
+        return web.json_response({"repos": extras.repos(c), "doc": str(brain_dir() / "Repo library.docx")})
+
+
+async def repos_add(request):
+    body = await request.json()
+    name = extra_call(extras.repo_name, body.get("repo"))
+    try:
+        meta = await hub(request.app, "GET", "/api/github/repo?name=" + name, timeout=20)
+    except AppError as e:
+        if "no public repo" in str(e):
+            raise
+        meta = {}                                  # PC off: keep the name now, the details can come later
+    with db() as c:
+        extra_call(extras.repo_add, c, name, meta)
+        return web.json_response(repo_out(c))
+
+
+async def repos_note(request):
+    body = await request.json()
+    with db() as c:
+        extras.repo_note(c, request.match_info["id"], body.get("why"), body.get("ideas"))
+        return web.json_response(repo_out(c))
+
+
+async def repos_ideas(request):
+    """Ask your AI for things to try with one repo. Suggestions, not facts: they're saved as ideas you can edit."""
+    with db() as c:
+        r = c.execute("SELECT * FROM repo_library WHERE id = ?", (int(request.match_info["id"]),)).fetchone()
+    if not r:
+        raise AppError("That repo isn't in your library any more")
+    prompt = (f"The GitHub repo {r['full_name']} is described as: {r['about'] or 'no description'}. Topics: {r['topics'] or 'none'}. Language: {r['language'] or 'unknown'}.\n"
+              "List 5 concrete, different things a high school student who builds hardware and research tools could make with it. One line each, start each line with a dash. "
+              "Only use what the description supports. If you are not sure what the repo does, say so in one line instead.")
+    got = await hub(request.app, "POST", "/api/brains/ask", {"brain": (await request.json()).get("brain") or "cli:claude", "prompt": prompt}, timeout=300)
+    with db() as c:
+        extras.repo_note(c, r["id"], ideas=(got.get("text") or "").strip())
+        return web.json_response(repo_out(c))
+
+
+async def repos_delete(request):
+    with db() as c:
+        c.execute("DELETE FROM repo_library WHERE id = ?", (int(request.match_info["id"]),))
+        return web.json_response(repo_out(c))
+
+
+async def repos_doc(request):
+    with db() as c:
+        data = extras.docx_bytes(extras.repo_markdown(c))
+    return web.Response(body=data, content_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document", headers={"Content-Disposition": 'attachment; filename="Repo library.docx"'})
+
+
+async def goals_get(request):
+    with db() as c:
+        return web.json_response({"goals": extras.goals(c, request.query.get("project") or None)})
+
+
+async def goals_save(request):
+    body = await request.json()
+    with db() as c:
+        extra_call(extras.goal_save, c, body.get("project"), body.get("goal"), body.get("steps"), body.get("id"))
+        return web.json_response({"goals": extras.goals(c, body.get("project"))})
+
+
+async def goals_plan(request):
+    """Ask your AI to break a goal into questions. You see and edit them before anything runs."""
+    body = await request.json()
+    goal = " ".join(str(body.get("goal") or "").split())
+    if not goal:
+        raise AppError("Say what the goal is first")
+    with db() as c:
+        notes = "\n\n".join(r["text"][:900] for r in c.execute("SELECT text FROM notes WHERE project = ? ORDER BY id DESC LIMIT 6", (body.get("project") or "",)))
+    got = await hub(request.app, "POST", "/api/brains/ask", {"brain": body.get("brain") or "cli:claude", "prompt": extras.plan_prompt(goal, notes)}, timeout=300)
+    steps = extras.plan_parse(got.get("text"))
+    if not steps:
+        raise AppError("The AI didn't give a usable plan. Type the questions yourself, one per line.")
+    return web.json_response({"steps": steps})
+
+
+async def goals_done(request):
+    with db() as c:
+        c.execute("UPDATE goals SET status = 'closed' WHERE id = ?", (int(request.match_info["id"]),))
+        return web.json_response({"goals": extras.goals(c)})
+
+
+async def competitions_get(request):
+    with db() as c:
+        return web.json_response({"competitions": extras.competitions(c)})
+
+
+async def competitions_track(request):
+    body = await request.json()
+    with db() as c:
+        extra_call(extras.track, c, body.get("key"), body.get("project") or "", body.get("note") or "", body.get("on") is not False)
+        return web.json_response({"competitions": extras.competitions(c)})
+
+
+# ---------------- turn it in: Canvas, now or at a time you set ----------------
+
+def submit_item(c, item_id):
+    r = c.execute("SELECT * FROM school_items WHERE id = ?", (int(item_id),)).fetchone()
+    if not r:
+        raise AppError("That assignment isn't saved any more. Tap Check to refresh.")
+    item = dict(r)
+    src = c.execute("SELECT url FROM school_sources WHERE id = ?", (item["source_id"],)).fetchone()
+    if src and item.get("url") and not urlsplit(item["url"]).scheme:          # some Canvas answers give the address without the site in front
+        item["url"] = urljoin(src["url"], item["url"])
+    return item
+
+
+async def submit_send(app, sid):
+    """Send one. -> (ok, words). A scheduled one that can't reach the PC yet stays waiting until it's too late."""
+    with db() as c:
+        r = c.execute("SELECT * FROM submits WHERE id = ?", (sid,)).fetchone()
+    if not r or r["status"] not in ("scheduled", "sending"):
+        return False, "That one isn't waiting any more"
+    try:
+        res = await hub(app, "POST", "/api/canvas-submit", submits.payload(r), timeout=60)
+        ok, words = submits.judge(res)
+    except AppError as e:
+        ok, words = False, plain_reason(e)
+        if r["status"] == "scheduled" and time.time() < (r["when_at"] or 0) + submits.LATE:
+            with db() as c:
+                c.execute("UPDATE submits SET result = ? WHERE id = ?", ("Waiting for your PC: " + words, sid))
+            return False, words
+    with db() as c:
+        submits.finish(c, sid, ok, words)
+    print(f"[submit] {r['title']!r}: {'sent' if ok else 'failed'} - {words}")
+    return ok, words
+
+
+def plain_reason(e):
+    return str(e)[:200] or "the PC didn't answer"
+
+
+async def school_submit_about(request):
+    """Ask Canvas, through Chrome, what this assignment takes. Reading only."""
+    with db() as c:
+        item = submit_item(c, request.match_info["id"])
+        waiting = [submits.row(r) for r in c.execute("SELECT * FROM submits WHERE item_id = ? ORDER BY id DESC LIMIT 5", (item["id"],))]
+    try:
+        base, api = submits.target(item)
+    except submits.SubmitError as e:
+        return web.json_response({"title": item["title"], "course": item["course"], "due": item["due"], "can": [], "why": str(e), "history": waiting})
+    res = await page_read(request.app, api + "?include[]=submission")
+    data = submits.as_json(res.get("body")) if res.get("status") == 200 and not res.get("signed_out") else None
+    if not isinstance(data, dict):
+        return web.json_response({"title": item["title"], "course": item["course"], "due": item["due"], "can": [], "history": waiting,
+                                  "why": "Chrome isn't signed in to Canvas. Sign in on the PC, then open this again." if res.get("signed_out") or res.get("status") in (401, 403) else "Canvas didn't answer about this assignment. Try again in a moment."})
+    info = submits.about(data)
+    why = ""
+    if info["locked"]:
+        info["can"], why = [], "Canvas has this one locked. " + info["why_locked"]
+    elif not info["can"]:
+        why = "This one wants " + (", ".join(t.replace("online_", "").replace("_", " ") for t in info["other"]) or "something else") + ", which can't be turned in from here yet. Typed text and links can."
+    return web.json_response({"title": item["title"], "course": item["course"], "due": item["due"], **info, "why": why, "history": waiting})
+
+
+async def school_submit(request):
+    body = await request.json()
+    if body.get("sure") is not True:
+        raise AppError("Nothing was sent. Press Submit twice to confirm.")
+    try:
+        with db() as c:
+            item = submit_item(c, body.get("item"))
+            sid = submits.create(c, item, body.get("kind"), body.get("body"), body.get("when"))
+    except submits.SubmitError as e:
+        raise AppError(str(e))
+    if body.get("when"):
+        with db() as c:
+            return web.json_response({"scheduled": True, "said": "Scheduled. It goes at that time if your PC and Chrome are on.", "list": submits.listing(c)})
+    ok, words = await submit_send(request.app, sid)
+    with db() as c:
+        return web.json_response({"sent": ok, "said": words, "list": submits.listing(c)})
+
+
+async def school_submits(request):
+    with db() as c:
+        return web.json_response({"list": submits.listing(c)})
+
+
+async def school_submit_cancel(request):
+    try:
+        with db() as c:
+            submits.cancel(c, request.match_info["id"])
+            return web.json_response({"list": submits.listing(c)})
+    except submits.SubmitError as e:
+        raise AppError(str(e))
+
+
+async def submit_loop(app):
+    """Send scheduled ones when their time comes. Only ones you scheduled yourself are ever here."""
+    while True:
+        try:
+            with db() as c:
+                waiting = submits.due(c)
+            for r in waiting:
+                if time.time() > r["when_at"] + submits.LATE:
+                    with db() as c:
+                        submits.finish(c, r["id"], False, "It couldn't be sent in time: " + (r["result"] or "your PC was off"))
+                else:
+                    await submit_send(app, r["id"])
+        except Exception as e:
+            print(f"[submit] problem: {type(e).__name__}: {e}")
+        await asyncio.sleep(float(CFG.get("submit_tick", 20)))
 
 
 async def school_find(request):
@@ -2748,6 +2998,7 @@ async def on_startup(app):
     app["housekeeping"] = asyncio.create_task(housekeeping(app))
     app["flowloop"] = asyncio.create_task(flow_loop(app))
     app["page_watch_loop"] = asyncio.create_task(page_watch_loop(app))
+    app["submit_loop"] = asyncio.create_task(submit_loop(app))
 
 
 async def on_cleanup(app):
@@ -2902,7 +3153,12 @@ def make_app():
         web.get("/api/school/pages", school_pages), web.post("/api/school/pages", school_page_add),
         web.post("/api/school/pages/{id}/check", school_page_check), web.post("/api/school/pages/{id}/delete", school_page_delete),
         web.get("/api/school/items", school_items), web.get("/api/school/items/{id}", school_item),
-        web.get("/api/school/find", school_find), web.post("/api/school/ask", school_ask),
+        web.get("/api/school/find", school_find), web.get(r"/api/school/submit/{id:\d+}", school_submit_about), web.post("/api/school/submit", school_submit),
+        web.get("/api/school/submits", school_submits), web.get("/api/ai-usage", ai_usage), web.post("/api/ai-usage/plan", ai_plan_note),
+        web.get("/api/repos", repos_get), web.post("/api/repos", repos_add), web.get("/api/repos/doc", repos_doc), web.post(r"/api/repos/{id:\d+}/note", repos_note),
+        web.post(r"/api/repos/{id:\d+}/ideas", repos_ideas), web.post(r"/api/repos/{id:\d+}/delete", repos_delete),
+        web.get("/api/goals", goals_get), web.post("/api/goals", goals_save), web.post("/api/goals/plan", goals_plan), web.post(r"/api/goals/{id:\d+}/done", goals_done),
+        web.get("/api/competitions", competitions_get), web.post("/api/competitions/track", competitions_track), web.post(r"/api/school/submits/{id:\d+}/cancel", school_submit_cancel), web.post("/api/school/ask", school_ask),
         web.get("/api/map", world_map), web.get("/api/next", next_get), web.post("/api/next/answer", next_answer), web.post("/api/next/section", next_section),
         web.get("/api/class-needs", class_needs_get), web.post("/api/class-needs", class_needs_give), web.get("/api/activities", activities_get), web.post("/api/activities", activities_save), web.post(r"/api/activities/{id:\d+}/delete", activities_delete), web.get(r"/api/notes/{id:\d+}", note_get), web.get("/api/office-link", office_link), web.post("/api/inbox/reading/clear", reading_clear),
         web.get("/api/office/{tail:.+}", office_proxy), web.post("/api/office/{tail:.+}", office_proxy),

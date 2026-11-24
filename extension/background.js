@@ -94,7 +94,7 @@ async function callTab(tab, msg) {
   return res;
 }
 
-// ---------- reading a school page (read only: it never clicks, types or submits anything) ----------
+// ---------- reading a school page (reading never clicks, types or submits anything) ----------
 // The hub asks for one address at a time, and only when you tap Check on the Pi. The page is fetched with the
 // sign-in this Chrome profile already has, so no school password or key is ever stored anywhere.
 
@@ -112,6 +112,27 @@ async function readUrl(url) {
   const body = await res.text();
   return { status: res.status, url: res.url, ctype: res.headers.get("content-type") || "", link: res.headers.get("link") || "",
     name: res.headers.get("content-disposition") || "", body: body.slice(0, READ_CAP), cut: body.length > READ_CAP };
+}
+
+// ---------- turning in one Canvas assignment ----------
+// Only runs when the hub sends "canvas_submit", which only happens after you pressed Submit twice on the touchscreen
+// or a time you scheduled arrived. It can reach exactly one kind of address (a Canvas assignment's own submit
+// route) and send exactly two kinds of work (typed text or a link). It uses the sign-in Chrome already has.
+const CANVAS_SUBMIT = /^\/api\/v1\/courses\/\d+\/assignments\/\d+\/submissions$/;
+async function canvasSubmit(cmd) {
+  const u = new URL(readable(cmd.url));
+  const local = u.hostname === "127.0.0.1" || u.hostname === "localhost";
+  if (!CANVAS_SUBMIT.test(u.pathname) || u.search || u.hash || !(local || u.hostname.endsWith(".instructure.com"))) throw new Error("That isn't a Canvas assignment");
+  if (cmd.kind !== "online_text_entry" && cmd.kind !== "online_url") throw new Error("Only typed text or a link can be turned in from the hub");
+  const work = String(cmd.body || "");
+  if (!work.trim()) throw new Error("There is nothing to turn in");
+  const form = new URLSearchParams();
+  form.set("submission[submission_type]", cmd.kind);
+  form.set(cmd.kind === "online_url" ? "submission[url]" : "submission[body]", work);
+  const headers = { Accept: "application/json", "Content-Type": "application/x-www-form-urlencoded" };
+  try { const ck = await chrome.cookies.get({ url: u.origin, name: "_csrf_token" }); if (ck && ck.value) headers["X-CSRF-Token"] = decodeURIComponent(ck.value); } catch (e) {}   // Canvas wants its own page token back
+  const res = await fetch(u.href, { method: "POST", credentials: "include", redirect: "follow", headers, body: form });
+  return { status: res.status, url: res.url, ctype: res.headers.get("content-type") || "", body: (await res.text()).slice(0, 20000) };
 }
 
 // For pages that draw themselves with script: open it in a background tab, wait, copy the words and links, close it.
@@ -139,6 +160,7 @@ async function schoolTabs() {
 async function handleCommand(cmd) {
   // Reading for School: no chat tab involved.
   if (cmd.action === "read") return cmd.tab_mode ? readTab(cmd.url) : readUrl(cmd.url);
+  if (cmd.action === "canvas_submit") return canvasSubmit(cmd);
   if (cmd.action === "school_tabs") return { tabs: await schoolTabs() };
   if (cmd.action === "open") {                             // Logins: show a sign-in page. Nothing is typed into it.
     const tab = await chrome.tabs.create({ url: readable(cmd.url), active: true });

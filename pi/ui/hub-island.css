@@ -54,3 +54,16 @@ h1.withbtn { display: flex; align-items: center; justify-content: space-between;
 .needbar textarea.field { min-height: 64px; max-height: 120px; }
 .needrow { align-items: flex-end; }
 #nextPop .askcard, #nextPop .askcard h2 { color: var(--ink); }     /* the top bar's light text must not leak into the card */
+
+/* turn it in */
+.turntext { min-height: 330px; flex: 1; font-size: 17px; line-height: 1.5; }
+.turnline { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.turnline span.grow { display: flex; flex-direction: column; min-width: 0; }
+.turnline small { opacity: .7; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.btn.sure { background: #d92d20; color: #fff; border-color: #d92d20; }
+
+/* extras: goals, repo library */
+.goalstep { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid color-mix(in srgb, var(--ink) 10%, transparent); }
+.goalstep > b { flex: none; width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: color-mix(in srgb, var(--acc) 22%, transparent); }
+.goalstep.next > b { background: var(--acc); color: var(--on-acc); }
+.ideas { max-height: 180px; overflow: auto; font-size: 15px; }

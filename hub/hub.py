@@ -19,7 +19,9 @@ import time
 import uuid
 from pathlib import Path
 
-from aiohttp import WSMsgType, web
+import re
+
+from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
 
 import brains
 import coding
@@ -348,11 +350,72 @@ async def api_brains(request):
     return web.json_response({"brains": brains.available()})
 
 
+def brain_usage(now=None):
+    """What the hub itself has asked each subscription AI, from its own log. The AIs don't report what's left on a plan."""
+    now = now or time.time()
+    day = now - (now - time.timezone) % 86400            # local midnight
+    out = {b["id"].replace("cli:", ""): {"id": b["id"], "name": b["name"], "today": 0, "week": 0, "chars_today": 0, "last": None, "limit_at": None, "limit_says": "", "last_problem": ""} for b in brains.available()}
+    try:
+        lines = LOG_FILE.read_text(encoding="utf-8").splitlines()[-4000:]
+    except OSError:
+        lines = []
+    for line in lines:
+        try:
+            e = json.loads(line)
+        except ValueError:
+            continue
+        b = out.get(e.get("brain")) if e.get("kind") == "brain" else None
+        at = e.get("at") or 0
+        if not b or at < now - 7 * 86400:
+            continue
+        if e.get("failed"):
+            b["last_problem"] = e["failed"] if at >= day else b["last_problem"]
+            if e.get("limit"):
+                b["limit_at"], b["limit_says"] = at, e["failed"]
+            continue
+        b["week"] += 1
+        b["last"] = max(b["last"] or 0, at)
+        if at >= day:
+            b["today"] += 1
+            b["chars_today"] += int(e.get("chars_in") or 0) + int(e.get("chars_out") or 0)
+        if b["limit_at"] and at > b["limit_at"]:
+            b["limit_at"], b["limit_says"] = None, ""        # it answered again after the limit: the limit has lifted
+    return list(out.values())
+
+
+async def api_brain_usage(request):
+    return web.json_response({"brains": brain_usage(), "chats": sorted({t.get("name") or t.get("site") or "" for c in profiles.values() for t in c.get("tabs", [])} - {""})})
+
+
+async def api_github_repo(request):
+    """Public facts about one GitHub repo (name, description, stars). Only the repo's name is sent to GitHub."""
+    name = request.query.get("name", "")
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]{0,38}/[A-Za-z0-9._-]{1,100}", name):
+        raise HubError("That isn't a repo name")
+    try:
+        async with ClientSession(timeout=ClientTimeout(total=15)) as http:
+            async with http.get("https://api.github.com/repos/" + name, headers={"Accept": "application/vnd.github+json", "User-Agent": "pi-hub"}) as r:
+                if r.status == 404:
+                    raise HubError("GitHub has no public repo with that name")
+                if r.status >= 400:
+                    raise HubError(f"GitHub didn't answer ({r.status}). Try again in a bit.")
+                d = await r.json()
+    except HubError:
+        raise
+    except Exception as e:
+        raise HubError(f"Can't reach GitHub ({type(e).__name__})")
+    return web.json_response({k: d.get(k) for k in ("full_name", "html_url", "description", "stargazers_count", "language", "topics")})
+
+
 async def api_brain_ask(request):
     """One question in, text out. Can take a few minutes for long material."""
     body = await request.json()
     key = str(body.get("brain", "")).replace("cli:", "")
-    text = await brains.ask(key, str(body["prompt"]))
+    try:
+        text = await brains.ask(key, str(body["prompt"]))
+    except brains.BrainError as e:
+        write_log({"kind": "brain", "brain": key, "failed": str(e)[:240], "limit": "usage limit" in str(e), "at": time.time()})
+        raise
     write_log({"kind": "brain", "brain": key, "chars_in": len(body["prompt"]), "chars_out": len(text), "at": time.time()})
     return web.json_response({"text": text})
 
@@ -456,6 +519,7 @@ async def api_tab_disconnect(request):
 
 READ_MIN = (0, 3, 0)
 OPEN_MIN = (0, 3, 1)        # opening a sign-in page for Logins
+SUBMIT_MIN = (0, 3, 2)      # turning in a Canvas assignment you pressed Submit on (or scheduled)
 SIGN_IN = ("/login", "accounts.google.com", "signin", "/saml", "/sso", "servicelogin")
 
 
@@ -493,6 +557,29 @@ async def api_read(request):
         res["profile"] = name
         res["signed_out"] = signed_out(res)
         if not res["signed_out"]:
+            return web.json_response(res)
+        last = res
+    return web.json_response(last)
+
+
+async def api_canvas_submit(request):
+    """Turn in one Canvas assignment through the Chrome that is signed in. Only ever called for a submit you pressed or scheduled on the touchscreen."""
+    body = await request.json()
+    names = [n for n, c in profiles.items() if can_read(c, SUBMIT_MIN) and (not body.get("profile") or n == body["profile"])]
+    if not names:
+        raise HubError("Reload the Research Hub Relay extension in Chrome (chrome://extensions, the round arrow) so it can turn work in" if profiles else "Chrome isn't connected to the hub. Open Chrome on the PC.")
+    last = None
+    for name in names:
+        try:
+            res = await profile_command(name, "canvas_submit", url=str(body["url"]), kind=str(body["kind"]), body=str(body["body"]))
+        except HubError as e:
+            last = last or {"status": 0, "body": "", "error": str(e), "profile": name}
+            continue
+        res = {k: v for k, v in res.items() if k not in ("ok", "id", "type")}
+        res["profile"] = name
+        res["signed_out"] = signed_out(res)
+        write_log({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "event": "canvas_submit", "profile": name, "url": str(body["url"]), "kind": str(body["kind"]), "status": res.get("status")})
+        if res.get("status") in (200, 201) or not res["signed_out"]:      # it went, or Canvas refused for a real reason: don't try another profile
             return web.json_response(res)
         last = res
     return web.json_response(last)
@@ -539,10 +626,10 @@ def make_app():
         web.post("/api/watch", api_watch),
         web.post("/api/watches/{id}/dismiss", api_watch_dismiss),
         web.get("/api/brains", api_brains),
-        web.post("/api/brains/ask", api_brain_ask),
+        web.post("/api/brains/ask", api_brain_ask), web.get("/api/brains/usage", api_brain_usage), web.get("/api/github/repo", api_github_repo),
         web.post("/api/tabs/connect", api_tab_connect),
         web.post("/api/tabs/disconnect", api_tab_disconnect),
-        web.post("/api/read", api_read),
+        web.post("/api/read", api_read), web.post("/api/canvas-submit", api_canvas_submit),
         web.post("/api/open", api_open),
         web.get("/api/school-tabs", api_school_tabs),
         web.get("/api/tasks", api_tasks),

@@ -225,6 +225,18 @@ def asks(c, now=None, limit=8):
                     "options": [{"label": "Open " + name, "main": True, "act": {"go": ["school", name]}}, _later(), _never()]})
             break
 
+    try:
+        import extras
+        for g in extras.goals(c):
+            if g["next"] is not None and g["steps"][g["next"]]["state"] == "todo":
+                step = g["steps"][g["next"]]
+                put(3, {"key": f"goal:{g['id']}:{g['next']}", "realm": "research", "kind": "work", "q": f"Step {g['next'] + 1} of your goal is next: {step['q'][:90]} Run it?",
+                        "why": f"Goal: {g['goal']}. It opens the question for your AI team; you still press Go.",
+                        "options": [{"label": "Open the step", "main": True, "act": {"ask": [g["project"], step["q"]]}}, _later(), _never()]})
+                break
+    except Exception:
+        pass
+
     # 4. things the hub still doesn't know about you
     if classes and not any(k.startswith("section:") for k in setup(c)):
         put(9, {"key": "sections", "realm": "school", "kind": "setup", "q": "Which of your classes are Wake Tech, and which are the Science Olympiad team?", "why": "School then groups them, so each has its own area.",
@@ -290,20 +302,20 @@ def features(c):
             ("Core", "Memory for every class and project", "works", "Notes, files from your PC, and everything the hub reads."), ("Core", "World map", "works", "The Map button."),
             ("Core", "The island", "works", "The pill in the top bar."), ("Core", "The hub asks you what's next", "works", "This list."), ("Core", "Search everything", "works", "On Home."),
             ("Core", "Local model on the Pi", "needs", "Needs the real Pi with its model installed."), ("Core", "Push-to-talk and Bluetooth replies", "needs", "Needs the real Pi, a USB mic and a speaker."),
-            ("Core", "Scan paper into a class", "works", "Camera in the dock, then pick the class."), ("Core", "AI usage page", "later", "One page with every AI and what's left today."),
+            ("Core", "Scan paper into a class", "works", "Camera in the dock, then pick the class."), ("Core", "AI usage page", "works", "Apps, then AI usage. Plans don't report what's left, so it counts what the hub asked and flags one that says it's out."),
             ("Core", "Command line", "later", ""), ("Core", "Light and dark modes", "later", ""), ("Core", "Its own Gmail and phone number", "needs", "You create the accounts; then they're added as connectors."),
             ("High school", "Study guides, flashcards, quizzes, Ask", "works", "In each class."), ("High school", "Grade calculator", "works", "On the School page."),
-            ("High school", "Deadlines and crowded-week warning", "works", ""), ("High school", "Submit from the hub, now or on a schedule", "later", "Canvas first. You press it or set the time; nothing submits on its own."),
+            ("High school", "Deadlines and crowded-week warning", "works", ""), ("High school", "Turn in Canvas work from the hub, now or on a schedule", "needs", "Built for typed answers and links. Needs Canvas connected and the Chrome extension reloaded. File uploads, quizzes and other sites are not built."),
             ("High school", "Grade alerts and absences", "later", "After Infinite Campus is connected and a real page has been read."), ("High school", "SAT prep by topic", "later", ""),
             ("High school", "Mistake bank", "later", ""), ("Wake Tech", "Lecture transcripts into course memory", "later", ""), ("Wake Tech", "Writing help and feedback on drafts", "works", "Ask in the class, with your draft saved as a note."),
             ("Wake Tech", "Discussion posts", "later", "The hub drafts; you press Post or schedule it."), ("Learning and college", "Activities list", "works", "On the School page."),
             ("Learning and college", "ENIGMA-U schedule and notes", "later", "Quiz prep, not quiz answers."), ("Learning and college", "HOSA resources", "later", ""),
             ("Learning and college", "Summer programs search", "later", ""), ("Research", "AI team with roles and relays", "works", "In each research project."),
-            ("Research", "Research notebook per project", "works", ""), ("Research", "Set a goal and run the steps", "later", ""), ("Research", "Competition finder and forms help", "later", ""),
+            ("Research", "Research notebook per project", "works", ""), ("Research", "Set a goal and run the steps", "works", "Apps, then Goals. You press Run on each step."), ("Research", "Competition finder", "works", "Apps, then Competitions."), ("Research", "Help filling ISEF and Conrad forms", "later", ""),
             ("Research", "Professor outreach", "later", "The hub drafts; you send each one."), ("Office", "Kind Koalas HQ and the full office", "works", ""),
             ("Office", "Talk to Coco by voice", "needs", "Needs the real Pi's mic and speaker."), ("Office", "Agent hand-offs, shifts, decks", "later", "These are changes inside the office."),
-            ("Coding", "Repos, T3 Code, coding agent", "works", "T3 Code needs its pairing link once."), ("Coding", "GitHub search and repo doc", "later", ""),
-            ("Coding", "Drone, ESP32 and other devices", "later", ""), ("Writing", "Pen and writing board", "later", "Hardware still being decided.")]
+            ("Coding", "Repos, T3 Code, coding agent", "works", "T3 Code needs its pairing link once."), ("Coding", "Repo library doc", "works", "Apps, then Repo library. Paste a repo and it goes into the Word doc."), ("Coding", "GitHub search and star-to-add", "later", ""),
+            ("Coding", "Drone, ESP32 and other devices", "later", ""), ("Writing", "Pen only on the Whiteboard", "works", "Once a pen touches it, your palm stops drawing."), ("Writing", "Pen and writing board hardware", "later", "Still being decided.")]
     for row in core:
         add(*row)
     return F

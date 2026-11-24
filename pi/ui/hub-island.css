@@ -77,3 +77,16 @@ h1.withbtn { display: flex; align-items: center; justify-content: space-between;
 .inkdot { width: 30px; height: 30px; border-radius: 50%; border: 3px solid transparent; cursor: pointer; flex: none; }
 .inkdot.on { border-color: var(--acc); box-shadow: 0 0 0 2px #fff inset; }
 textarea.code { font: 13px/1.45 ui-monospace, Consolas, monospace; min-height: 250px; white-space: pre; }
+
+/* the assistant's chat (hub-assistant.js) */
+.asstdo { display: flex; flex-direction: column; gap: 8px; border: 2px solid #ffb020; }
+.asstdo .k, .asstrun .k { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; opacity: .65; }
+.asstdo .btn { min-height: 44px; min-width: 88px; }
+.asstrun { display: flex; flex-direction: column; gap: 8px; }
+.asstline { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: baseline; font-size: 16px; }
+.asstline.late b { color: #c2410c; }
+.asstline span { opacity: .8; }
+.asstnote { font-size: 13px; }
+.msg.them.bad { border-color: #c2410c; }
+.msg.them { white-space: pre-wrap; }
+.asstdo.settled { border-color: var(--line); opacity: .8; }

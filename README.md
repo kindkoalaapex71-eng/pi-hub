@@ -559,3 +559,27 @@ runs on Trixie and is compiled on Bookworm (install.sh does this by itself).
 
 Still untested against the real Gemini / Perplexity / Claude pages and on a real
 Raspberry Pi 5 (see HANDOFF.md section 6).
+
+## The assistant
+
+The Ask button opens one conversation. It knows what is saved on the Pi (notes, deadlines, grades, goals), knows
+which class or project is on screen, and can do things on the hub.
+
+- **It asks before it changes anything.** A new deadline, a new project or filing an inbox item shows up as a card,
+  and only happens when you tap Do it. Notes and "remember this" are saved straight away and can be deleted.
+- **It opens with a rundown.** What is due today and tomorrow, grade changes, flashcards and inbox counts, and the
+  hub's next question for you. The rundown is plain rules and uses no brain.
+- **Memory.** Tell it "remember that ..." and it keeps the fact and uses it every time. The Memory button lists
+  everything it remembers, each with a Forget button.
+- **The brain is your choice** (Brain button in the sheet, or Settings):
+  - Inkling 2 Mini online through OpenRouter: paste a key. Pay as you go.
+  - A brain on a computer you own: the address of Ollama or llama-server, and the model name.
+  - The small model on the Pi (the default when nothing is set).
+- **It only runs when you ask.** Nothing calls the brain in the background, so an online brain can't spend money
+  by itself. The Brain sheet shows today's questions and tokens.
+- **An online brain never gets the Kind Koalas office's notes.** They are left out of what it can search, and the
+  answer says so.
+- It drafts; it never sends, posts or hands anything in.
+
+Find and Teach me are still there, as buttons in the same sheet. Code: `pi/assistant.py`, `pi/ui/hub-assistant.js`,
+tests in `tests/test_assistant.py`.

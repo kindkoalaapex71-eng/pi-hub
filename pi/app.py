@@ -48,6 +48,7 @@ import submits
 import extras
 import sites
 import devices
+import assistant
 
 HERE = Path(__file__).parent
 CONFIG_FILE = HERE / "config.json"
@@ -60,6 +61,9 @@ DEFAULTS = {
     "office_token": "",
     "learn_url": "",                # LearnHarness on the PC; blank = the hub's PC on port 3000
     "groq_api_key": "",
+    "assistant_url": "",      # the assistant's brain; blank = the model on this Pi (llm_url)
+    "assistant_model": "",
+    "assistant_key": "",
     "llm_url": "http://127.0.0.1:8080",   # llama-server on this Pi (install.sh sets it up)
     "llm_vision": False,                  # true once a vision model is loaded, to read photos
     "port": 8800,
@@ -130,6 +134,7 @@ def init_db():
         extras.init(c)
         sites.init(c)
         devices.init(c)
+        assistant.init(c)
 
 
 MATERIAL = {"reply", "note", "photo", "email", "voice", "link", "source"}
@@ -2679,6 +2684,106 @@ async def webhook_in(request):
 
 # ---------------- basic settings (the same page) ----------------
 
+# ---------------- the assistant (pi/assistant.py): one conversation that knows the hub and can do things on it ----------------
+
+def brain_public():
+    b = assistant.brain_cfg(CFG)
+    return {"name": b["name"], "local": b["local"], "own": b["own"], "model": b["model"], "url": "" if b["own"] else b["url"], "has_key": bool(b["key"])}
+
+
+async def open_tabs(app):
+    try:
+        state = await hub(app, "GET", "/api/state", timeout=6)
+        remember_hosts(state)
+        return [f"{p}/{t['name']}" for p, ts in state["profiles"].items() for t in ts]
+    except AppError:
+        return []
+
+
+async def assistant_ask(request):
+    body = await request.json()
+    text = str(body.get("text") or "").strip()
+    if not text:
+        raise AppError("Ask something first")
+    app = request.app
+
+    async def base(name, args, project, tabs):
+        return await run_tool(app, name, args, project, tabs)
+
+    try:
+        out = await assistant.run(app, CFG, db, base, AGENT_TOOLS, text, project=str(body.get("project") or "").strip(),
+                                  screen=str(body.get("screen") or "")[:120], history=body.get("history"), tabs=await open_tabs(app))
+    except assistant.AssistantError as e:
+        raise AppError(str(e))
+    return web.json_response(out)
+
+
+async def assistant_home(request):
+    with db() as c:
+        return web.json_response({"brain": brain_public(), "rundown": assistant.rundown(c), "memory": assistant.memory(c), "today": assistant.today_use(c)})
+
+
+async def assistant_do(request):
+    """You tapped a waiting action: now it happens."""
+    body = await request.json()
+    try:
+        with db() as c:
+            tool, args, project, label = assistant.take_action(c, body.get("id"))
+            if tool == "add_deadline":
+                c.execute("INSERT OR IGNORE INTO projects (name) VALUES (?)", (args.get("project") or project or "General",))
+                planner.add_deadline(c, args.get("project") or project or "General", args.get("title"), assistant.parse_due(args.get("due")), args.get("kind") or "assignment")
+        if tool != "add_deadline":
+            await run_tool(request.app, tool, args, project, [])
+    except (assistant.AssistantError, planner.PlanError) as e:
+        raise AppError(str(e))
+    return web.json_response({"ok": True, "said": "Done: " + label})
+
+
+async def assistant_drop(request):
+    with db() as c:
+        assistant.drop_action(c, (await request.json()).get("id") or 0)
+    return web.json_response({"ok": True})
+
+
+async def assistant_forget(request):
+    with db() as c:
+        assistant.forget(c, (await request.json()).get("id") or 0)
+        return web.json_response({"memory": assistant.memory(c)})
+
+
+async def assistant_brain(request):
+    """Pick the brain: 'own' (the model on this Pi), 'inkling' (Inkling 2 Mini online, needs a key) or 'custom' (address + model)."""
+    body = await request.json()
+    pick = body.get("pick")
+    if pick == "own":
+        changes = {"assistant_url": "", "assistant_model": "", "assistant_key": ""}
+    elif pick in assistant.PRESETS:
+        key = str(body.get("key") or "").strip()
+        if not key and not (CFG.get("assistant_key") and CFG.get("assistant_url") == assistant.PRESETS[pick]["url"]):
+            raise AppError("Paste the key first")
+        changes = {"assistant_url": assistant.PRESETS[pick]["url"], "assistant_model": assistant.PRESETS[pick]["model"]}
+        if key:
+            changes["assistant_key"] = key
+    elif pick == "custom":
+        url = str(body.get("url") or "").strip()
+        if not re.match(r"https?://[^\s/]+", url):
+            raise AppError("The address should start with http:// or https://")
+        changes = {"assistant_url": url, "assistant_model": str(body.get("model") or "").strip(), "assistant_key": str(body.get("key") or "").strip()}
+    else:
+        raise AppError("Pick a brain first")
+    write_config(changes)
+    return web.json_response({"ok": True, "brain": brain_public()})
+
+
+async def assistant_test(request):
+    try:
+        msg, _ = await assistant.chat(request.app, CFG, [{"role": "user", "content": "Reply with the one word: ready"}], timeout=120, max_tokens=400)
+    except assistant.AssistantError as e:
+        raise AppError(str(e))
+    said = assistant.clean(msg.get("content"))[:40] or "(it answered with no words)"
+    return web.json_response({"message": f"{assistant.brain_cfg(CFG)['name']} is working. It said: {said}"})
+
+
 SETTINGS = [
     {"key": "llm_url", "label": "Local brain address", "group": "Local brain", "help": "llama-server on this Pi. Leave as is unless you moved it."},
     {"key": "llm_vision", "label": "Read photos", "group": "Local brain", "type": "bool", "help": "Only if a vision model is loaded (see README). Slow on a Pi."},
@@ -2691,6 +2796,10 @@ SETTINGS = [
     {"key": "learn_url", "label": "LearnHarness address", "group": "LearnHarness (School)",
      "help": "Leave blank to use the PC hub's computer on port 3000 (shared with  tailscale serve --bg --http=3000 http://127.0.0.1:3000)."},
     {"key": "groq_api_key", "label": "Groq key", "group": "Voice", "secret": True, "help": "Free at console.groq.com. Turns speech into text."},
+    {"key": "assistant_url", "label": "Assistant brain address", "group": "Assistant brain",
+     "help": "Blank uses the model on this Pi. Anything that speaks the OpenAI chat format works. An online address means your questions and the notes it looks up go to that company."},
+    {"key": "assistant_model", "label": "Model name", "group": "Assistant brain", "help": "For example thinkingmachines/inkling-2-mini."},
+    {"key": "assistant_key", "label": "Key", "group": "Assistant brain", "secret": True, "help": "Only for an online brain."},
 ]
 
 
@@ -2770,6 +2879,8 @@ async def settings_test(request):
                 return web.json_response({"message": f"The office answered ({r.status})."})
         except Exception as e:
             raise AppError(f"Can't reach the office ({type(e).__name__}).")
+    if group == "Assistant brain":
+        return await assistant_test(request)
     if group == "Voice":
         if not CFG.get("groq_api_key"):
             raise AppError("No Groq key saved yet.")
@@ -3376,7 +3487,9 @@ def make_app():
         web.post(r"/api/devices/{id:\d+}/delete", devices_delete), web.post(r"/api/devices/{id:\d+}/say", devices_say),
         web.get("/api/ink", ink_list), web.post("/api/ink", ink_new), web.get(r"/api/ink/{id:\d+}", ink_get), web.post(r"/api/ink/{id:\d+}", ink_save),
         web.post(r"/api/ink/{id:\d+}/restore", ink_restore), web.post(r"/api/ink/{id:\d+}/delete", ink_delete), web.get("/api/school/profile", school_profile_get), web.post("/api/school/profile", school_profile_set),
-        web.get("/api/school/grades", school_grades), web.post("/api/school/grades/seen", school_grades_seen), web.get("/api/ai-usage", ai_usage), web.post("/api/ai-usage/plan", ai_plan_note),
+        web.get("/api/school/grades", school_grades), web.post("/api/school/grades/seen", school_grades_seen), web.get("/api/ai-usage", ai_usage),
+        web.post("/api/assistant", assistant_ask), web.get("/api/assistant/home", assistant_home), web.post("/api/assistant/do", assistant_do), web.post("/api/assistant/drop", assistant_drop),
+        web.post("/api/assistant/forget", assistant_forget), web.post("/api/assistant/brain", assistant_brain), web.post("/api/assistant/test", assistant_test), web.post("/api/ai-usage/plan", ai_plan_note),
         web.get("/api/repos", repos_get), web.post("/api/repos", repos_add), web.get("/api/repos/doc", repos_doc), web.post(r"/api/repos/{id:\d+}/note", repos_note),
         web.post(r"/api/repos/{id:\d+}/ideas", repos_ideas), web.post(r"/api/repos/{id:\d+}/delete", repos_delete),
         web.get("/api/goals", goals_get), web.post("/api/goals", goals_save), web.post("/api/goals/plan", goals_plan), web.post(r"/api/goals/{id:\d+}/done", goals_done),

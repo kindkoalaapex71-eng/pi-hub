@@ -170,6 +170,16 @@ The Map button in the top bar (also the first tile in Apps) opens a game-style m
 
 The Stitch pieces (count chips, icon tiles, compact rings, shimmer while loading) are now also on School's front page and on Today, Team, Grants and Volunteers.
 
+### The island and What next (added 2026-11-23)
+
+- **The island** is the pill in the top bar (`pi/ui/hub-island.js`). It shows what is live: the research team working, an answer waiting, the next deadline, a week with three or more things due, new inbox items. It hides when nothing is live. Other code can put something on it with `islandShow(key, {text, go})`.
+- **What next** (`pi/nextup.py`, `pi/ui/hub-next.js`): the hub asks you things by itself. The questions are plain rules over what is saved (no AI): a site it doesn't know yet, a deadline in two days with nothing made to study, a project with files and no summary, a class with nothing due, a project that hasn't moved in two weeks. A new question drops down from the island once, with its answer buttons; "Not now" brings it back tomorrow, "Don't ask again" ends it. Tap the island for the full list, and for every feature in the spec marked works now, needs you, or not built yet.
+- **Inside a class**, a bar at the top says what that class still needs (class page, syllabus, how it's graded, teacher, its practice site) with a box right there. What you give it is saved in the class's memory; a class page or syllabus link is also followed by School pages.
+- **School sections**: chips on the School page filter classes by High school, Wake Tech, Science Olympiad team, Learning and college. "Sort your classes" sets them.
+- **Activities**: your extracurriculars with role, years, hours, numbers, a 150-character line and proof. Total hours are worked out for you.
+- **Grade calculator**: on the School page and in each class.
+- Sites added from a question are remembered and put in Logins. For now only Canvas has a proper reader; the others are read as plain pages until a real page has been seen.
+
 ### My stuff: your own files in the hub (added 2026-11-23)
 
 Files you already have on the PC become notes in the hub, so each class and project is a place on the map and Ask can use them.

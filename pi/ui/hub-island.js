@@ -49,8 +49,8 @@ function paintIsland() {
   if (!top) { islePanel.hidden = true; island.open = false; island.last = ""; return; }
   fill(isleEl, h("i", { className: "idot " + top.kind }), h("span", { className: "itext", textContent: top.text }), all.length > 1 ? h("span", { className: "imore", textContent: "+" + (all.length - 1) }) : null);
   if (top.key !== island.last) { island.last = top.key; isleEl.classList.remove("grow"); void isleEl.offsetWidth; isleEl.classList.add("grow"); }      // something new: grow for a moment
-  isleEl.onclick = () => { if (all.length === 1) { island.open = false; islePanel.hidden = true; return go(...top.go); } island.open = !island.open; islePanel.hidden = !island.open; };
-  fill(islePanel, all.map((it) => h("button", { type: "button", className: "irow", onclick: () => { island.open = false; islePanel.hidden = true; go(...it.go); } },
+  isleEl.onclick = () => { if (all.length === 1) { island.open = false; islePanel.hidden = true; return (top.run ? top.run() : go(...top.go)); } island.open = !island.open; islePanel.hidden = !island.open; };
+  fill(islePanel, all.map((it) => h("button", { type: "button", className: "irow", onclick: () => { island.open = false; islePanel.hidden = true; it.run ? it.run() : go(...it.go); } },
     h("i", { className: "idot " + it.kind }), h("span", {}, h("b", { textContent: it.text }), it.sub ? h("small", { textContent: it.sub }) : null))));
 }
 document.addEventListener("pointerdown", (e) => { if (island.open && !e.target.closest("#island, #islandPanel")) { island.open = false; islePanel.hidden = true; } });

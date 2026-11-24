@@ -43,6 +43,7 @@ import worldmap
 import missions
 import vault
 import mystuff
+import nextup
 
 HERE = Path(__file__).parent
 CONFIG_FILE = HERE / "config.json"
@@ -120,6 +121,7 @@ def init_db():
         missions.init(c)
         vault.init(c)
         mystuff.init(c)
+        nextup.init(c)
 
 
 MATERIAL = {"reply", "note", "photo", "email", "voice", "link", "source"}
@@ -1518,6 +1520,68 @@ async def note_get(request):
     return web.json_response(dict(r))
 
 
+def next_call(fn, *args, **kw):
+    try:
+        return fn(*args, **kw)
+    except nextup.NextError as e:
+        raise AppError(str(e)) from e
+
+
+async def next_get(request):
+    """What the hub wants to ask you, and where every feature stands."""
+    with db() as c:
+        return web.json_response({"asks": nextup.asks(c), "features": nextup.features(c), "sections": nextup.sections(c), "section_names": list(nextup.SECTIONS)})
+
+
+async def next_answer(request):
+    body = await request.json()
+    with db() as c:
+        said = next_call(nextup.answer, c, body.get("key"), body.get("answer"), body.get("value") or "")
+    if body.get("answer") == "text" and str(body.get("key") or "").startswith("stale:") and (body.get("value") or "").strip():
+        add_note(str(body["key"]).split(":")[1], "note", "Next step: " + body["value"].strip())      # after the answer is saved: add_note opens the database itself
+        said = "Saved in the project"
+    with db() as c:
+        return web.json_response({"said": said or "", "asks": nextup.asks(c)})
+
+
+async def next_section(request):
+    body = await request.json()
+    with db() as c:
+        next_call(nextup.set_section, c, body.get("cls"), body.get("section"))
+        return web.json_response({"sections": nextup.sections(c)})
+
+
+async def class_needs_get(request):
+    with db() as c:
+        return web.json_response({"needs": nextup.class_needs(c, request.query.get("project") or "")})
+
+
+async def class_needs_give(request):
+    body = await request.json()
+    with db() as c:
+        label, note = next_call(nextup.give, c, body.get("project"), body.get("slot"), body.get("value"))
+    add_note(body["project"], "note", note)             # into the class's memory, so Ask and Study can use it
+    with db() as c:
+        return web.json_response({"needs": nextup.class_needs(c, body["project"]), "said": f"{label} saved in {body['project']}"})
+
+
+async def activities_get(request):
+    with db() as c:
+        return web.json_response({"activities": nextup.activities(c)})
+
+
+async def activities_save(request):
+    with db() as c:
+        next_call(nextup.save_activity, c, await request.json())
+        return web.json_response({"activities": nextup.activities(c)})
+
+
+async def activities_delete(request):
+    with db() as c:
+        c.execute("DELETE FROM activities WHERE id = ?", (int(request.match_info["id"]),))
+        return web.json_response({"activities": nextup.activities(c)})
+
+
 async def world_map(request):
     with db() as c:
         return web.json_response({"realms": worldmap.towns(c)})
@@ -2839,7 +2903,8 @@ def make_app():
         web.post("/api/school/pages/{id}/check", school_page_check), web.post("/api/school/pages/{id}/delete", school_page_delete),
         web.get("/api/school/items", school_items), web.get("/api/school/items/{id}", school_item),
         web.get("/api/school/find", school_find), web.post("/api/school/ask", school_ask),
-        web.get("/api/map", world_map), web.get(r"/api/notes/{id:\d+}", note_get), web.get("/api/office-link", office_link), web.post("/api/inbox/reading/clear", reading_clear),
+        web.get("/api/map", world_map), web.get("/api/next", next_get), web.post("/api/next/answer", next_answer), web.post("/api/next/section", next_section),
+        web.get("/api/class-needs", class_needs_get), web.post("/api/class-needs", class_needs_give), web.get("/api/activities", activities_get), web.post("/api/activities", activities_save), web.post(r"/api/activities/{id:\d+}/delete", activities_delete), web.get(r"/api/notes/{id:\d+}", note_get), web.get("/api/office-link", office_link), web.post("/api/inbox/reading/clear", reading_clear),
         web.get("/api/office/{tail:.+}", office_proxy), web.post("/api/office/{tail:.+}", office_proxy),
         web.get("/api/logins", logins_get), web.post("/api/logins", logins_add), web.post("/api/logins/check", logins_check),
         web.get("/api/logins/keeper", keeper_get), web.post("/api/logins/keeper", keeper_put),

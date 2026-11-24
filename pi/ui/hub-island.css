@@ -32,3 +32,25 @@
 .gradeout h1 { margin: 4px 0 6px; }
 h1.withbtn { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 #tabs .gradebtn { margin-left: auto; }
+
+/* what next: the question that drops from the island, the sheet, activities, school sections */
+#nextPop { position: absolute; left: 50%; top: calc(100% + 6px); transform: translateX(-50%); width: 560px; max-width: 94vw; z-index: 58; animation: isleDrop .26s cubic-bezier(.2, 1.2, .3, 1); }
+#nextPop[hidden] { display: none; }
+#nextPop .askcard { box-shadow: 0 20px 44px rgba(0, 0, 0, .4); border: 2px solid #ffb020; }
+.askcard { display: flex; flex-direction: column; gap: 8px; }
+.askcard .k { font-size: 12px; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; opacity: .65; }
+.askcard h2 { margin: 0; font-size: 20px; line-height: 1.25; }
+.askcard .row .btn { min-height: 44px; }
+.nextbox { overflow: auto; min-height: 0; flex: 1; gap: 12px; }
+.featline { display: flex; align-items: flex-start; gap: 12px; padding: 7px 0; }
+.featline .tag { flex: none; min-width: 108px; justify-content: center; text-align: center; }
+.featline span:last-child { display: flex; flex-direction: column; }
+.featline small { opacity: .7; }
+.sectline { display: flex; align-items: center; justify-content: space-between; gap: 14px; }
+.sectbar { margin: 4px 0 10px; align-items: center; }
+@media (prefers-reduced-motion: reduce) { #nextPop { animation: none; } }
+.needbar { flex: none; gap: 8px; padding: 10px 14px; margin-bottom: 10px; }
+.needbar .tag.have { opacity: .6; }
+.needbar textarea.field { min-height: 64px; max-height: 120px; }
+.needrow { align-items: flex-end; }
+#nextPop .askcard, #nextPop .askcard h2 { color: var(--ink); }     /* the top bar's light text must not leak into the card */

@@ -127,6 +127,45 @@ class DailyTests(Base):
         async with self.http.post(self.base + "/api/assistant/photo", data=b"") as r:
             self.assertEqual(r.status, 502)
 
+    async def test_tonight_is_laid_out_in_blocks_and_accepting_sets_reminders(self):
+        import datetime
+        import daily
+        await self.call("POST", "/api/projects", {"name": "Calculus", "kind": "school"})
+        four_pm = datetime.datetime.now().replace(hour=16, minute=2, second=0, microsecond=0).timestamp()
+        for title, kind, due in (("Problem set 9", "assignment", four_pm - 3600), ("Unit 6 test", "exam", four_pm + 30 * 3600), ("History project", "project", four_pm + 40 * 3600),
+                                 ("Far away essay", "assignment", four_pm + 9 * 86400)):
+            await self.call("POST", "/api/deadlines", {"project": "Calculus", "title": title, "kind": kind, "due": due})
+        with pi.db() as c:
+            t = daily.tonight(c, {"bedtime": "22:00"}, four_pm)
+            self.assertEqual((t["day"], t["from"], t["until"]), ("tonight", "4:05 pm", "10:00 pm"))
+            self.assertEqual([(b["time"], b["mins"], b["title"]) for b in t["blocks"]],
+                             [("4:05 pm", 40, "Problem set 9"), ("4:55 pm", 45, "Unit 6 test"), ("5:50 pm", 45, "History project (part 1 of 2)"), ("6:45 pm", 5, "History project (part 2 of 2)")])
+            self.assertTrue(t["blocks"][0]["late"]); self.assertEqual((t["spill"], t["minutes"], t["done_by"]), ([], 135, "6:50 pm"))        # late work first, a break after each stretch
+            short = daily.tonight(c, {"bedtime": "17:30"}, four_pm)                                                     # an early night: what doesn't fit is said, not hidden
+            self.assertEqual([b["title"] for b in short["blocks"]], ["Problem set 9"]); self.assertEqual([s["title"] for s in short["spill"]], ["Unit 6 test", "History project"])
+            late = daily.tonight(c, {"bedtime": "22:00"}, four_pm + 5.8 * 3600)                                         # nearly bedtime: plan tomorrow after school
+            self.assertEqual((late["day"], late["from"]), ("tomorrow", "4:00 pm"))
+            self.assertEqual(daily.bedtime({"bedtime": "banana"}), (22, 0)); self.assertEqual(daily.bedtime({"bedtime": "03:00"}), (22, 0))
+        st, t = await self.call("GET", "/api/assistant/tonight")
+        self.assertEqual(st, 200); self.assertIn(t["day"], ("tonight", "tomorrow"))
+        now = time.time()
+        blocks = [{"at": now + 600, "mins": 40, "title": "Problem set 9"}, {"at": now + 3600, "mins": 45, "title": "Unit 6 test"},
+                  {"at": now + 9 * 86400, "mins": 30, "title": "too far off"}, {"at": "soon", "mins": 30, "title": "bad"}, {"at": now + 900, "mins": 999, "title": "too long"}, {"at": now + 900, "mins": 30, "title": " "}]
+        st, out = await self.call("POST", "/api/assistant/tonight/accept", {"blocks": blocks})
+        self.assertEqual((out["set"], out["said"]), (2, "2 reminders set, one at the start of each block."))
+        st, home = await self.call("GET", "/api/assistant/home")
+        self.assertEqual([r["text"] for r in home["reminders"]], ["Start: Problem set 9 (40 min)", "Start: Unit 6 test (45 min)"])
+        st, out = await self.call("POST", "/api/assistant/tonight/accept", {"blocks": blocks})
+        self.assertEqual(out["set"], 0)                                                                                 # tapping twice doesn't double them
+        st, out = await self.call("POST", "/api/assistant/bedtime", {"time": "21:30"})
+        self.assertEqual((st, out["bedtime"]), (200, "21:30"))
+        st, out = await self.call("POST", "/api/assistant/bedtime", {"time": "4am"})
+        self.assertEqual(st, 502)
+        for text, opens in (("plan tonight", "tonight"), ("what should I do tonight?", "tonight"), ("focus on lab report for 40 minutes", "focus")):
+            st, out = await self.call("POST", "/api/assistant", {"text": text})
+            self.assertEqual((out["instant"], out["open"]), (True, opens), text)
+        self.assertEqual(out["focus"], {"title": "Lab report", "mins": 40})
+
     async def post_photo(self, path):
         async with self.http.post(self.base + path, data=PNG, headers={"Content-Type": "image/png"}) as r:
             return r.status, await r.json()

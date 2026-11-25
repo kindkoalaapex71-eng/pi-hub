@@ -22,16 +22,16 @@ function openNfc() {
   openSheet("nfc", "NFC shortcuts", async (body) => {
     const paint = (d) => {
       const e = nfcUi.edit || {};
-      const name = h("input", { className: "field grow", placeholder: "Name it, like Calculus binder", autocomplete: "off", value: e.name || "" });
+      const name = h("input", { className: "field grow", placeholder: "Name it, like Calculus binder", ariaLabel: "Name of the shortcut", autocomplete: "off", value: e.name || "" });
       const uid = h("input", { className: "field grow", placeholder: d.state.unknown ? "Tag id" : "Tag id (leave blank and link it later)", autocomplete: "off", value: e.uid || "" });
-      const kind = h("select", { className: "field" }, Object.entries(d.kinds).map(([k, v]) => new Option(v, k)));
+      const kind = h("select", { className: "field", ariaLabel: "What the tag does" }, Object.entries(d.kinds).map(([k, v]) => new Option(v, k)));
       kind.value = e.kind || "open";
       const argBox = h("div", { className: "row nowrap" });
       let arg = null;
       const paintArg = (keep) => {
         const k = kind.value;
-        if (k === "open") arg = h("select", { className: "field grow" }, [["home", "Home"], ["school", "School"], ["research", "Research"], ["office", "Office"], ["coding", "Coding"]].map(([v, t]) => new Option(t, v)), d.places.map((p) => new Option(p, p)));
-        else if (k === "app") arg = h("select", { className: "field grow" }, APPS.map((a) => new Option(a[1], a[0])));
+        if (k === "open") arg = h("select", { className: "field grow", ariaLabel: "What it opens" }, [["home", "Home"], ["school", "School"], ["research", "Research"], ["office", "Office"], ["coding", "Coding"]].map(([v, t]) => new Option(t, v)), d.places.map((p) => new Option(p, p)));
+        else if (k === "app") arg = h("select", { className: "field grow", ariaLabel: "Which app" }, APPS.map((a) => new Option(a[1], a[0])));
         else if (k === "command") { arg = h("input", { className: "field grow", placeholder: "A command, like timer 25 or done: water", autocomplete: "off" }); arg.setAttribute("list", "nfcCmds"); }
         else if (k === "wake") { arg = h("input", { type: "hidden", value: "PC" }); fill(argBox, arg, h("span", { className: "muted", textContent: "Sends the wake signal to your PC. It uses the PC's network card address from Connect." })); return; }
         else arg = h("input", { className: "field grow", placeholder: "What you're clocking, like Science Olympiad", autocomplete: "off" });

@@ -81,36 +81,100 @@ def clean(text):
     return re.sub(r"^.*?</think(?:ing)?>", "", text, flags=re.S | re.I).strip()
 
 
-async def chat(app, cfg, messages, tools=None, timeout=240, max_tokens=1500):
-    """One turn with the chosen brain. Returns (message, usage). Raises AssistantError with a reason a person can act on."""
+async def chat(app, cfg, messages, tools=None, timeout=240, max_tokens=1500, on_delta=None):
+    """One turn with the chosen brain. Returns (message, usage). Raises AssistantError with a reason a person can act on.
+    With on_delta, the answer is streamed: on_delta(text so far) is awaited as the words arrive."""
     b = brain_cfg(cfg)
     if not b["url"]:
         raise AssistantError("No brain is set up yet. Pick one first.")
-    body = {"messages": messages, "temperature": 0.3, "stream": False, "max_tokens": max_tokens}
+    body = {"messages": messages, "temperature": 0.3, "stream": bool(on_delta), "max_tokens": max_tokens}
+    if on_delta:
+        body["stream_options"] = {"include_usage": True}
     if b["model"]:
         body["model"] = b["model"]
     if tools:
         body["tools"] = tools
     headers = {"Authorization": "Bearer " + b["key"]} if b["key"] else {}
     try:
-        async with app["http"].post(endpoint(b["url"]), json=body, headers=headers, timeout=ClientTimeout(total=timeout)) as r:
-            data = await r.json(content_type=None)
-            if r.status in (401, 403):
-                raise AssistantError(f"{b['name']} refused the key. Check it in the brain settings.")
-            if r.status == 402:
-                raise AssistantError(f"{b['name']} says the account is out of credit.")
-            if r.status == 429:
-                raise AssistantError(f"{b['name']} is busy or over its limit. Try again in a minute.")
+        async with app["http"].post(endpoint(b["url"]), json=body, headers=headers, timeout=ClientTimeout(total=timeout, sock_read=timeout)) as r:
             if r.status != 200:
+                try:
+                    data = await r.json(content_type=None)
+                except Exception:
+                    data = {}
+                if r.status in (401, 403):
+                    raise AssistantError(f"{b['name']} refused the key. Check it in the brain settings.")
+                if r.status == 402:
+                    raise AssistantError(f"{b['name']} says the account is out of credit.")
+                if r.status == 429:
+                    raise AssistantError(f"{b['name']} is busy or over its limit. Try again in a minute.")
                 why = data.get("error") if isinstance(data, dict) else ""
                 why = why.get("message") if isinstance(why, dict) else why
                 raise AssistantError(f"{b['name']} answered with an error ({r.status}){': ' + str(why)[:160] if why else ''}")
+            if on_delta and "event-stream" in r.headers.get("Content-Type", ""):
+                return await read_stream(r, on_delta)
+            data = await r.json(content_type=None)                 # a brain that doesn't stream answers in one piece
             return data["choices"][0]["message"], data.get("usage") or {}
     except AssistantError:
         raise
     except Exception as e:
         where = "It may still be loading; try again in a minute." if b["own"] else "Is it running, and is the address right?"
         raise AssistantError(f"{b['name']} isn't answering ({type(e).__name__}). {where}")
+
+
+async def read_stream(r, on_delta):
+    """Put a streamed answer back together: the words, and any tool calls (which arrive in pieces too)."""
+    text, calls, usage = "", {}, {}
+    async for raw in r.content:
+        line = raw.decode("utf-8", "replace").strip()
+        if not line.startswith("data:"):
+            continue
+        payload = line[5:].strip()
+        if payload == "[DONE]":
+            break
+        try:
+            chunk = json.loads(payload)
+        except ValueError:
+            continue
+        if chunk.get("usage"):
+            usage = chunk["usage"]
+        for choice in chunk.get("choices") or []:
+            delta = choice.get("delta") or {}
+            if delta.get("content"):
+                text += delta["content"]
+                await on_delta(text)
+            for tc in delta.get("tool_calls") or []:
+                slot = calls.setdefault(tc.get("index", 0), {"id": "", "type": "function", "function": {"name": "", "arguments": ""}})
+                fn = tc.get("function") or {}
+                slot["id"] = tc.get("id") or slot["id"]
+                slot["function"]["name"] = fn.get("name") or slot["function"]["name"]
+                args = fn.get("arguments")
+                slot["function"]["arguments"] += json.dumps(args) if isinstance(args, dict) else (args or "")
+    msg = {"role": "assistant", "content": text}
+    if calls:
+        msg["tool_calls"] = [calls[i] for i in sorted(calls)]
+    return msg, usage
+
+
+def visible(raw):
+    """What to show while an answer is still arriving: nothing while a thinking model is still thinking."""
+    low = (raw or "").lower()
+    if "<think" in low and "</think" not in low:
+        return ""
+    return clean(raw)
+
+
+STEP_WORDS = {"search_memory": "Searching your notes", "get_brief": "Reading the project's brief", "list_projects": "Looking at your classes and projects", "whats_due": "Checking what's due",
+              "grades": "Reading your grades", "goals": "Looking at your goals", "study_status": "Checking your flashcards", "read_note": "Reading a note", "class_overview": "Looking over your classes",
+              "list_tasks": "Reading your to-do list", "list_reminders": "Checking your reminders", "habits": "Checking your habits", "calculate": "Working out the sum", "grade_needed": "Working out the grade you need",
+              "todays_calendar": "Checking today's calendar", "list_inbox": "Looking in your inbox", "remember": "Remembering that", "add_deadline": "Getting a deadline ready", "set_reminder": "Setting a reminder",
+              "study_plan": "Planning study sessions", "add_task": "Adding a to-do", "save_note": "Saving a note", "list_chats": "Looking at your open chats", "list_pc_tasks": "Seeing what your PC can do", "run_pc_task": "Asking your PC"}
+
+
+def step_words(name, args):
+    words = STEP_WORDS.get(name, "Working on it")
+    q = str((args or {}).get("query") or "").strip()
+    return f'{words} for "{q[:40]}"' if name == "search_memory" and q else words
 
 
 # ---------------- memory: things you told it to keep ----------------
@@ -334,7 +398,7 @@ def context_line(c, project, screen, now=None, style=""):
     return line + (f"\n[Things the user asked you to remember:\n{facts}]" if facts else "") + "\n"
 
 
-async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", history=None, tabs=None, max_rounds=6, style=""):
+async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", history=None, tabs=None, max_rounds=6, style="", on_event=None):
     """One question. base_tool(name, args, project, tabs) runs the Organizer's tools; base_tools is their list."""
     b = brain_cfg(cfg)
     with db() as c:
@@ -352,8 +416,12 @@ async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", 
     state = {"go": [], "remembered": [], "proposals": [], "sources": {}, "did": [], "left_out": 0, "tin": 0, "tout": 0, "prepared": False}
     tools = list(base_tools) + TOOLS + MORE_TOOLS
     reply = ""
+    wait = 900 if b["local"] else 240                       # a brain on your own computer can be slow to start; an online one that's silent this long is stuck
+    async def on_delta(raw):                                 # the answer so far, as it's being written
+        await on_event({"type": "text", "text": visible(raw)})
+
     for _ in range(max_rounds):
-        msg, usage = await chat(app, cfg, messages, tools=tools)
+        msg, usage = await (chat(app, cfg, messages, tools=tools, timeout=wait, on_delta=on_delta) if on_event else chat(app, cfg, messages, tools=tools, timeout=wait))
         state["tin"] += int(usage.get("prompt_tokens") or 0); state["tout"] += int(usage.get("completion_tokens") or 0)
         calls = msg.get("tool_calls") or []
         if not calls:
@@ -370,6 +438,8 @@ async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", 
                     args = {}
             if not isinstance(args, dict):
                 args = {}
+            if on_event:
+                await on_event({"type": "step", "text": step_words(name, args)})
             try:
                 result = await one_tool(db, base_tool, name, args, project, tabs or [], state, office)
             except Exception as e:                       # the brain hears what went wrong and can try again or tell you

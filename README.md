@@ -688,3 +688,23 @@ Code: `pi/daily.py`, `pi/ui/hub-daily.js`, `pi/ui/pi-hub-phone.html`, tests in `
   that follows the realm. With no pins set in config.json it does nothing. It has not run on real pins.
 
 Code: `pi/deck.py`, `pi/hardware.py`, `pi/ui/hub-deck.js`, tests in `tests/test_deck.py`.
+
+## Live answers, Tonight and Focus mode
+
+- **Live answers.** The assistant shows what it's doing while it works ("Searching your notes…", "Checking what's
+  due…") and the answer appears word by word, in the full sheet and under the pill. Stop really stops: the brain
+  call is dropped. A thinking model's own working is never shown. A brain on your own computer gets up to 15
+  minutes to start answering; an online one that's silent for 4 minutes is treated as stuck.
+- **Tonight** (in Apps, or type `plan tonight`). Your evening as timed blocks, built by rules from what's really
+  due: late work first, then the soonest deadline, a guess of 30 to 50 minutes each by kind of work, at most 45
+  minutes before a 10 minute break, stopping at the bedtime you set. What doesn't fit is listed, not hidden.
+  Start any block, or set a reminder at the start of each. Near bedtime it plans tomorrow from 4 pm instead.
+- **Focus mode** (in Apps, `focus on lab report`, or Start on a Tonight block). One thing, full screen, with a
+  ring that runs down. Pause, +5 min, Finish early, or Hide (the timer stays on the pill; tap it to come back).
+  When it ends: Mark it done (hands in the deadline or ticks the to-do), a 5 minute break, or the next block.
+  A finished session is logged for XP; a break earns nothing.
+- **Accessibility.** Every screen added in this work was run through the axe checker and is clean. Controls now
+  carry their labels for screen readers and voice control.
+
+Code: `pi/assistant.py` (`chat`, `read_stream`), `pi/daily.py` (`tonight`), `pi/ui/hub-focus.js`, tests in
+`tests/test_stream.py` and `tests/test_daily.py`.

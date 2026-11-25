@@ -45,7 +45,7 @@ openAssistant = function (text, mode) {
   assistant.mode = "do";
   openSheet("assistant", "Assistant", async (body, tools) => {
     const where = asstWhere();
-    const input = h("input", { className: "field grow", placeholder: where.project ? `Ask about ${where.project}, or type / for commands` : "Ask anything, or type / for commands", autocomplete: "off", enterKeyHint: "go", "aria-label": "Ask the assistant" });
+    const input = h("input", { className: "field grow", placeholder: where.project ? `Ask about ${where.project}, or type / for commands` : "Ask anything, or type / for commands", autocomplete: "off", enterKeyHint: "go", ariaLabel: "Ask the assistant" });
     const log = h("div", { className: "col" }), top = h("div", { className: "col" }), menu = h("div", { className: "asstmenu", hidden: true });
     const brainBtn = btn("Brain", "sm", () => openBrain()), memBtn = btn("Memory", "sm", () => openMemory()), remBtn = btn("Reminders", "sm", () => openReminders());
     fill(tools, brainBtn, memBtn, remBtn);
@@ -97,11 +97,14 @@ openAssistant = function (text, mode) {
       const controller = new AbortController(), m = { me: t, them: "Thinking…", waiting: true, controller }, history = asstHistory(), t0 = Date.now();
       asst.log.unshift(m); fill(top); paintLog();
       assistantPillSet("working", { text: t, stop: () => { m.cancelled = true; controller.abort(); Object.assign(m, { waiting: false, failed: true, them: "Stopped. The answer was thrown away." }); clearInterval(m.clock); asstKeep(); assistantPillSet("idle"); paintLog(); } });
-      m.clock = setInterval(() => { if (!m.waiting) return clearInterval(m.clock); const el = log.querySelector(".msg.them"); if (el && Date.now() - t0 > 2500) el.textContent = `Thinking… ${mmss((Date.now() - t0) / 1000)}`; }, 1000);
+      const live = () => { const el = log.querySelector(".msg.them"); if (!el || !m.waiting) return; el.textContent = m.live || `${m.step || "Thinking"}…${Date.now() - t0 > 2500 ? " " + mmss((Date.now() - t0) / 1000) : ""}`; el.classList.toggle("writing", !!m.live); };
+      m.clock = setInterval(() => { if (!m.waiting) return clearInterval(m.clock); live(); }, 1000);
       try {
-        const r = await api("/api/assistant", { text: t, project: where.project, screen: where.screen, history, style: opts.style || (asst.style === "normal" ? "" : asst.style), brain_only: !!opts.brain_only }, undefined, controller.signal);
+        const r = await asstStream({ text: t, project: where.project, screen: where.screen, history, style: opts.style || (asst.style === "normal" ? "" : asst.style), brain_only: !!opts.brain_only },
+          (ev) => { if (ev.type === "step") { m.step = ev.text; m.live = ""; } else if (ev.type === "text") m.live = ev.text; live(); if (sheetName !== "assistant") assistantPillLive(m.step, m.live); }, controller.signal);
+        delete m.live; delete m.step;
         if (m.cancelled) return;
-        if (r.open) { asst.log.shift(); clearInterval(m.clock); assistantPillSet("idle"); r.open === "week" ? openWeek() : openMorning(); return; }
+        if (r.open) { asst.log.shift(); clearInterval(m.clock); assistantPillSet("idle"); openByName(r.open, r); return; }
         Object.assign(m, r, { them: r.reply, waiting: false });
         if (r.prepared) { wantReview = true; await refresh(); }
         if (r.ask) setTimeout(() => ask(r.ask, { brain_only: true }), 60);
@@ -197,9 +200,9 @@ async function assistantPillAsk(text) {
     const where = asstWhere(), history = asstHistory(), m = activeMessage = { me: text, them: "Thinking…", waiting: true, controller };
     asst.log.unshift(m);
     assistantPillSet("working", { text, detail: text, stop: () => { m.cancelled = true; Object.assign(m, { waiting: false, failed: true, them: "Stopped. The answer was thrown away." }); stop(); asstKeep(); } });
-    const reply = await api("/api/assistant", { text, project: where.project, screen: where.screen, history, style: asst.style === "normal" ? "" : asst.style }, undefined, controller.signal);
+    const reply = await asstStream({ text, project: where.project, screen: where.screen, history, style: asst.style === "normal" ? "" : asst.style }, (ev) => assistantPillLive(ev.type === "step" ? ev.text : undefined, ev.type === "text" ? ev.text : ev.type === "step" ? "" : undefined), controller.signal);
     if (m.cancelled) return;
-    if (reply.open) { asst.log.shift(); assistantPillSet("idle"); closeAssistantPill(); reply.open === "week" ? openWeek() : openMorning(); return; }
+    if (reply.open) { asst.log.shift(); assistantPillSet("idle"); closeAssistantPill(); openByName(reply.open, reply); return; }
     Object.assign(m, reply, { them: reply.reply, waiting: false });
     if (reply.prepared) { wantReview = true; await refresh(); }
     if (reply.timer) startTimer(reply.timer);
@@ -265,15 +268,15 @@ async function readReminders() {
 setInterval(readReminders, 60000); setTimeout(readReminders, 4000);
 
 /* ---------- focus timer: "timer 25" in the chat; it counts down on the island ---------- */
-function startTimer(mins) { asst.timer = { end: Date.now() + mins * 60000, mins }; asstSave("asstTimer", asst.timer); tickTimer(); }
+function startTimer(mins, kind) { asst.timer = { end: Date.now() + mins * 60000, mins, kind: kind || "" }; asstSave("asstTimer", asst.timer); tickTimer(); }
 function stopTimer(quiet) { asst.timer = null; asstSave("asstTimer", null); clearInterval(asst.tick); asst.tick = 0; islandShow("timer", null); if (!quiet) toast("Timer stopped", "good"); }
 function tickTimer() {
   clearInterval(asst.tick);
   const paint = () => {
     if (!asst.timer) return;
     const left = (asst.timer.end - Date.now()) / 1000;
-    if (left <= 0) { const m = asst.timer.mins; stopTimer(true); chime(); toast(`${m} minute${m === 1 ? "" : "s"} are up. Take a break.`, "good", 12000); api("/api/focus", { mins: m }).then(() => { if (typeof readProgress === "function") readProgress(); }).catch(() => null); return; }
-    islandShow("timer", { first: 1, text: `Focus ${mmss(left)}`, sub: "Tap to stop the timer", run: () => stopTimer() });
+    if (left <= 0) { const m = Math.round(asst.timer.mins), rest = asst.timer.kind === "break"; stopTimer(true); chime(); toast(rest ? "Break's over." : `${m} minute${m === 1 ? "" : "s"} are up. Take a break.`, "good", 12000); (rest ? Promise.resolve() : api("/api/focus", { mins: m })).then(() => { if (typeof readProgress === "function") readProgress(); }).catch(() => null); return; }
+    islandShow("timer", { first: 1, text: `Focus ${mmss(left)}`, sub: typeof focus !== "undefined" && focus.on ? "Tap to go back to Focus mode" : "Tap to stop the timer", run: () => (typeof focus !== "undefined" && focus.on ? showFocus() : stopTimer()) });
   };
   paint(); asst.tick = setInterval(paint, 1000);
 }
@@ -289,7 +292,7 @@ function openBrain() {
     const key = h("input", { className: "field grow", type: "password", placeholder: b.has_key && !b.local ? "Key saved. Paste a new one to change it" : "Paste your OpenRouter key", autocomplete: "off" });
     const url = h("input", { className: "field grow", placeholder: "Address, like http://192.168.1.20:11434", autocomplete: "off", value: b.local && !b.own ? b.url : "" });
     const model = h("input", { className: "field", placeholder: "Model name, like inkling-2-mini", autocomplete: "off", value: b.local && !b.own ? b.model : "" });
-    const cap = h("input", { className: "field", type: "number", min: "0", step: "50", value: String(Math.round(home.limit / 1000)), style: "width:120px", "aria-label": "Daily limit in thousands of tokens" });
+    const cap = h("input", { className: "field", type: "number", min: "0", step: "50", value: String(Math.round(home.limit / 1000)), style: "width:120px", ariaLabel: "Daily limit in thousands of tokens" });
     const on = (yes) => (yes ? tag("In use", "good") : null);
     fill(body,
       h("div", { className: "card col" }, h("div", { className: "row" }, h("b", { textContent: "Now: " + b.name }), check), status_,
@@ -306,4 +309,23 @@ function openBrain() {
         h("span", { className: "muted", textContent: "Free, private and always there, but slow and it gets confused by harder questions." }),
         h("div", { className: "row" }, btn("Use it", "sm", () => use({ pick: "own" })))));
   });
+}
+
+/* a live answer: the hub sends one line per event (what it's doing, the answer so far), then the finished result */
+async function asstStream(body, onEvent, signal) {
+  let r; try { r = await fetch(BASE + "/api/assistant/stream", { method: "POST", headers: { ...authHeaders(), "Content-Type": "application/json" }, body: JSON.stringify(body), signal }); }
+  catch (e) { if (e.name === "AbortError") throw e; throw new Error("Pi Hub isn't answering. Check the Pi app is running."); }
+  if (!r.ok || !r.body) { const d = await r.json().catch(() => ({})); throw new Error(d.error || "The hub couldn't answer that."); }
+  const reader = r.body.getReader(), dec = new TextDecoder(); let buf = "", result = null;
+  for (;;) {
+    const { done, value } = await reader.read(); if (done) break;
+    buf += dec.decode(value, { stream: true });
+    for (let i; (i = buf.indexOf("\n")) >= 0;) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
+      let ev; try { ev = JSON.parse(line); } catch (e) { continue; }
+      if (ev.type === "done") result = ev.result; else if (ev.type === "error") throw new Error(ev.error); else onEvent(ev);
+    }
+  }
+  if (!result) throw new Error("The answer was cut off. Try again.");
+  return result;
 }

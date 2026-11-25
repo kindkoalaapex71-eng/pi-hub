@@ -42,7 +42,7 @@ const basePaintIsland = paintIsland;
 paintIsland = function () {
   basePaintIsland();
   const p = deckUi.progress, phase = isleEl.dataset.phase;
-  if (phase === "idle") { const dot = isleEl.querySelector(".idot"); if (dot) dot.replaceWith(h("span", { className: "iavatar" }, h("img", { src: "art-buddy.webp", alt: "" }), p ? h("b", { textContent: String(p.level) }) : null)); }
+  if (phase === "idle") { const dot = isleEl.querySelector(".idot"); if (dot) dot.replaceWith(h("span", { className: "iavatar", ariaHidden: "true" }, h("img", { src: "art-buddy.webp", alt: "" }), p ? h("b", { textContent: String(p.level) }) : null)); }
   const t = typeof asst !== "undefined" && asst.timer && asst.timer.end > Date.now() ? (asst.timer.end - Date.now()) / 1000 : 0;
   const split = t > 0 && (phase === "working" || phase === "done");          // the pill is busy with the assistant: the timer gets its own bubble
   isleSide.hidden = !split;
@@ -80,15 +80,15 @@ function openProgress() {
     const p = await readProgress(); if (!p) return fill(body, empty("Can't read your progress right now", "Try again in a moment."));
     const top = Math.max(10, ...p.week.map((d) => d.xp));
     fill(body, cols("430px 1fr",
-      col(scroll(h("div", { className: "col nfcleft" },
+      col(Object.assign(scroll(h("div", { className: "col nfcleft" },
         h("div", { className: "card col accent xpcard" }, h("div", { className: "xplevel" }, h("span", { className: "iavatar big" }, h("img", { src: "art-buddy.webp", alt: "" })), h("div", {}, h("div", { className: "muted", textContent: "Level" }), h("h1", { textContent: String(p.level) }))),
           h("div", { className: "xpbar" }, h("i", { style: `width:${Math.round(p.into / p.need * 100)}%` })), h("div", { className: "muted", textContent: `${p.into} of ${p.need} XP to level ${p.level + 1} · ${p.xp} XP in all` })),
         h("div", { className: "card row nowrap xpstats" }, h("div", {}, h("h1", { textContent: String(p.streak) }), h("span", { className: "muted", textContent: `day${p.streak === 1 ? "" : "s"} in a row` })), h("div", {}, h("h1", { textContent: String(p.today) }), h("span", { className: "muted", textContent: "XP today" }))),
         h("div", { className: "card col" }, lab("How XP is earned"), p.earns.map(([what, xp]) => h("div", { className: "asstline" }, h("b", { textContent: `+${xp}` }), h("span", { textContent: what }))),
-          h("span", { className: "muted small", textContent: "It's counted from what is really saved on the hub. Nothing can be tapped up." }))))),
-      col(scroll(h("div", { className: "col nfcleft" },
+          h("span", { className: "muted small", textContent: "It's counted from what is really saved on the hub. Nothing can be tapped up." })))), { tabIndex: 0, ariaLabel: "Your level and how XP is earned" })),
+      col(Object.assign(scroll(h("div", { className: "col nfcleft" },
         h("div", { className: "card col" }, lab("This week"), h("div", { className: "xpweek" }, p.week.map((d) => h("div", { className: "xpday" }, h("span", { className: "muted small", textContent: d.xp ? String(d.xp) : "" }), h("i", { style: `height:${Math.max(3, Math.round(d.xp / top * 96))}px`, className: d.xp ? "" : "none" }), h("b", { textContent: d.day }))))),
-        h("div", { className: "card col" }, lab("Lately"), p.recent.length ? p.recent.map((r) => h("div", { className: "asstline" }, h("b", { textContent: `+${r.xp}` }), h("span", { textContent: r.text }))) : h("span", { className: "muted", textContent: "Nothing yet. Hand something in, tick a to-do or a habit, or finish a focus timer." })))))));
+        h("div", { className: "card col" }, lab("Lately"), p.recent.length ? p.recent.map((r) => h("div", { className: "asstline" }, h("b", { textContent: `+${r.xp}` }), h("span", { textContent: r.text }))) : h("span", { className: "muted", textContent: "Nothing yet. Hand something in, tick a to-do or a habit, or finish a focus timer." })))), { tabIndex: 0, ariaLabel: "This week and what you did lately" }))));
   });
 }
 

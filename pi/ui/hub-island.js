@@ -19,7 +19,7 @@ isleWrap.append(isleEl, isleStop, islePanel); $("top").append(isleWrap);
 function assistantPillSet(phase, data = {}) {
   const a = island.assistant;
   a.phase = phase; a.text = data.text || ""; a.detail = data.detail || ""; a.stop = data.stop || null; a.onOpen = data.onOpen || null;
-  a.result = data.result || null; a.failed = !!data.failed; a.since = Date.now(); a.rev = (a.rev || 0) + 1;
+  a.result = data.result || null; a.failed = !!data.failed; a.since = Date.now(); a.rev = (a.rev || 0) + 1; a.step = ""; a.live = "";
   clearInterval(a.tick); clearTimeout(a.fade);
   if (phase === "working") a.tick = setInterval(paintIsland, 1000);                    // the clock on the pill
   if (phase === "done") a.fade = setTimeout(() => { if (island.assistant.phase === "done" && !island.open) assistantPillSet("idle"); }, 180000);     // an answer nobody opened steps aside after 3 minutes
@@ -90,9 +90,9 @@ function paintIsland() {
   const others = all.length - (urgent ? 1 : 0);
   fill(isleEl, h("i", { className: "idot " + dot }), h("span", { className: "itext", textContent: label }),
     a.phase === "working" ? h("span", { className: "iclock", textContent: mmssIsle((Date.now() - (a.since || Date.now())) / 1000) }) : a.phase === "done" ? h("span", { className: "iready", textContent: "Ready" }) : null,
-    others > 0 && a.phase !== "working" ? h("span", { className: "imore", textContent: String(others) }) : null);
+    others > 0 && a.phase !== "working" ? h("span", { className: "imore", ariaHidden: "true", title: `${others} more thing${others === 1 ? "" : "s"} happening`, textContent: String(others) }) : null);
   isleEl.dataset.phase = urgent ? "live" : a.phase;
-  isleEl.setAttribute("aria-label", a.phase === "done" ? `Assistant finished: ${a.text}. Open the answer` : a.phase === "working" ? `Assistant working on ${a.text}` : urgent ? `${urgent.text}. Open Pi assistant` : "Open Pi assistant");
+  isleEl.removeAttribute("aria-label"); isleEl.title = a.phase === "done" ? "The answer is ready. Open it" : a.phase === "working" ? "The assistant is working" : "Open the assistant";      // its name is the words on it, so voice control can say them
   isleStop.hidden = a.phase !== "working"; islePanel.dataset.phase = a.phase;
   isleInput.disabled = isleSend.disabled = a.phase === "working";
   isleInput.placeholder = a.phase === "working" ? "Working on it…" : a.phase === "done" ? "Ask a follow-up…" : "Ask anything, or type a command";
@@ -107,13 +107,21 @@ function paintIsland() {
 const mmssIsle = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
 const ISLE_CHIPS = [["next", "What first?"], ["due", "What's due"], ["today", "Today"], ["tasks", "To-dos"]];
 function closeAssistantPill() { island.open = false; islePanel.hidden = true; }
+/* while the brain works: what it's doing now, and the answer so far */
+function assistantPillLive(step, live) {
+  const a = island.assistant; if (a.phase !== "working") return;
+  if (step !== undefined) a.step = step; if (live !== undefined) a.live = live;
+  a.rev++; paintIsland();
+  const box = isleState.querySelector(".island-answer"); if (box) box.scrollTop = box.scrollHeight;
+}
 
 /* the top of the panel: who's talking, and the answer when there is one */
 function paintIslandState() {
   const a = island.assistant, r = a.result || {}, head = (cls, text, extra) => h("div", { className: "island-state-head" }, h("i", { className: "idot " + cls }), h("b", { textContent: text }), extra || null);
   const ask = (t) => { if (typeof assistantPillAsk === "function") assistantPillAsk(t); };
   if (a.phase === "working") return fill(isleState, head("think", "Working on it", h("span", { className: "island-elapsed", textContent: mmssIsle((Date.now() - a.since) / 1000) })),
-    h("div", { className: "island-asked", textContent: a.detail || a.text }), h("div", { className: "island-bar" }, h("i")));
+    h("div", { className: "island-asked", textContent: a.detail || a.text }),
+    a.live ? h("div", { className: "island-answer writing", textContent: a.live }) : h("div", { className: "island-state-copy", textContent: (a.step || "Thinking") + "…" }), h("div", { className: "island-bar" }, h("i")));
   if (a.phase === "idle") return fill(isleState, head("assistant", "Your assistant"), h("div", { className: "island-state-copy", textContent: "Ask in your own words, or tap one of these." }),
     h("div", { className: "island-chips" }, ISLE_CHIPS.map(([cmd, label]) => h("button", { type: "button", className: "island-chip", textContent: label, onclick: () => ask(cmd) }))));
   const settle = (p, words, row) => { p.state = words; fill(row, h("span", { className: "island-state-copy", textContent: words })); if (typeof asstKeep === "function") asstKeep(); };

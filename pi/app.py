@@ -2732,6 +2732,40 @@ async def assistant_ask(request):
     return web.json_response(out)
 
 
+async def assistant_stream(request):
+    """The same question as /api/assistant, answered as it happens: one JSON line per event.
+    step = what it's doing now, text = the answer so far, then done (the full result) or error."""
+    body = await request.json()
+    text = str(body.get("text") or "").strip()
+    if not text:
+        raise AppError("Ask something first")
+    app = request.app
+    project = str(body.get("project") or "").strip()
+    resp = web.StreamResponse(headers={"Content-Type": "application/x-ndjson; charset=utf-8", "Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+    await resp.prepare(request)
+
+    async def send(event):
+        await resp.write((json.dumps(event) + "\n").encode())
+
+    async def base(name, args, project, tabs):
+        return await run_tool(app, name, args, project, tabs)
+
+    try:
+        fast = None if body.get("brain_only") else quick_answer(text, project)
+        if fast:
+            await send({"type": "done", "result": fast})
+        else:
+            out = await assistant.run(app, CFG, db, base, AGENT_TOOLS, text, project=project, screen=str(body.get("screen") or "")[:120],
+                                      history=body.get("history"), tabs=await open_tabs(app), style=str(body.get("style") or ""), on_event=send)
+            await send({"type": "done", "result": out})
+    except (assistant.AssistantError, AppError) as e:
+        await send({"type": "error", "error": str(e)})
+    except (ConnectionResetError, ConnectionError):           # you tapped Stop or left the page: the brain call is dropped with it
+        return resp
+    await resp.write_eof()
+    return resp
+
+
 async def assistant_home(request):
     with db() as c:
         return web.json_response({"brain": brain_public(), "rundown": assistant.rundown(c), "memory": assistant.memory(c), "today": assistant.today_use(c),
@@ -2929,6 +2963,28 @@ async def nfc_events(request):
 async def daily_morning(request):
     with db() as c:
         return web.json_response(daily.morning(c))
+
+
+async def daily_tonight(request):
+    with db() as c:
+        return web.json_response(daily.tonight(c, CFG))
+
+
+async def daily_tonight_accept(request):
+    body = await request.json()
+    with db() as c:
+        n = daily.tonight_accept(c, body.get("blocks"))
+    return web.json_response({"set": n, "said": f"{n} reminder{'' if n == 1 else 's'} set, one at the start of each block." if n else "Those reminders are already set."})
+
+
+async def daily_bedtime(request):
+    """When the evening plan should stop."""
+    t = str((await request.json()).get("time") or "").strip()
+    if not re.fullmatch(r"(1[7-9]|2[0-3]):[0-5]\d", t):
+        raise AppError("Pick a time between 5 pm and midnight, like 22:00")
+    write_config({"bedtime": t})
+    with db() as c:
+        return web.json_response(daily.tonight(c, CFG))
 
 
 async def daily_week(request):
@@ -3793,9 +3849,10 @@ def make_app():
         web.get("/api/ink", ink_list), web.post("/api/ink", ink_new), web.get(r"/api/ink/{id:\d+}", ink_get), web.post(r"/api/ink/{id:\d+}", ink_save),
         web.post(r"/api/ink/{id:\d+}/restore", ink_restore), web.post(r"/api/ink/{id:\d+}/delete", ink_delete), web.get("/api/school/profile", school_profile_get), web.post("/api/school/profile", school_profile_set),
         web.get("/api/school/grades", school_grades), web.post("/api/school/grades/seen", school_grades_seen), web.get("/api/ai-usage", ai_usage),
-        web.post("/api/assistant", assistant_ask), web.get("/api/assistant/home", assistant_home), web.post("/api/assistant/do", assistant_do), web.post("/api/assistant/drop", assistant_drop),
+        web.post("/api/assistant", assistant_ask), web.post("/api/assistant/stream", assistant_stream), web.get("/api/assistant/home", assistant_home), web.post("/api/assistant/do", assistant_do), web.post("/api/assistant/drop", assistant_drop),
         web.post("/api/assistant/forget", assistant_forget), web.post("/api/assistant/brain", assistant_brain), web.post("/api/assistant/test", assistant_test),
         web.get("/api/assistant/morning", daily_morning), web.get("/api/assistant/week", daily_week), web.post("/api/assistant/week/accept", daily_week_accept),
+        web.get("/api/assistant/tonight", daily_tonight), web.post("/api/assistant/tonight/accept", daily_tonight_accept), web.post("/api/assistant/bedtime", daily_bedtime),
         web.post("/api/assistant/photo", photo_note), web.get("/phone", phone_page), web.get("/api/phone", phone_info),
         web.get("/api/macros", macros_get), web.post("/api/macros", macros_save), web.post(r"/api/macros/{id:\d+}/delete", macros_delete),
         web.get("/api/progress", progress_get), web.post("/api/focus", focus_done), web.post("/api/drop/ping", drop_ping),

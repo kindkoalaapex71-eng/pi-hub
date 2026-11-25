@@ -16,7 +16,8 @@ function openMorning() {
       const auto = store.get("morningAuto", "1") === "1";
       const start = h("div", { className: "card col accent dailyfirst" }, lab("Start with"), h("div", { className: "dailybig", textContent: m.first.text }),
         h("div", { className: "row" }, (m.first.go || []).map((g) => btn(g.label, "main", () => { closeSheet(); go(...g.route); })),
-          btn("Start a 25 minute focus", m.first.go && m.first.go.length ? "" : "main", () => { if (typeof startTimer === "function") startTimer(25); closeSheet(); toast("25 minutes on the clock", "good"); }),
+          btn("Start a 25 minute focus", m.first.go && m.first.go.length ? "" : "main", () => { const on = (m.late[0] || m.today[0] || m.tomorrow[0] || {}); closeSheet(); openFocus({ title: on.title || "Focus", project: on.project || "", mins: 25 }); }),
+          btn("Plan tonight", "", () => openTonight()),
           m.sunday ? btn("Weekly review", "", () => openWeek()) : null));
       const due = [...m.late.map((x) => dailyLine(x.title, `${x.project ? x.project + " · " : ""}late, was due ${x.when}`, "late")), ...m.today.map((x) => dailyLine(x.title, `${x.project ? x.project + " · " : ""}due ${x.when}`)),
         ...m.tomorrow.map((x) => dailyLine(x.title, `${x.project ? x.project + " · " : ""}due ${x.when}`))];
@@ -51,7 +52,7 @@ function openWeek() {
   openSheet("week", "Weekly review", async (body) => {
     const paint = (w) => {
       const keep = new Set(w.plan.map((_, i) => i));
-      const planRows = w.plan.map((p, i) => { const box = h("input", { type: "checkbox", checked: true, "aria-label": "Keep " + p.text }); box.onchange = () => (box.checked ? keep.add(i) : keep.delete(i));
+      const planRows = w.plan.map((p, i) => { const box = h("input", { type: "checkbox", checked: true, ariaLabel: "Keep " + p.text }); box.onchange = () => (box.checked ? keep.add(i) : keep.delete(i));
         return h("label", { className: "row nowrap dailyplan" }, box, h("span", { className: "grow" }, h("b", { textContent: p.text }), h("div", { className: "muted small", textContent: (p.kind === "study" ? "Reminders on " : "A reminder ") + p.when })), tag(p.kind === "study" ? "Study" : "Late", p.kind === "study" ? "acc" : "warn")); });
       const accept = btn("Accept the plan", "main", async () => { const items = w.plan.filter((_, i) => keep.has(i)); if (!items.length) return toast("Tick at least one line", "bad");
         const r = await api("/api/assistant/week/accept", { items }); chime(); toast(r.said, "good", 6000); if (typeof readReminders === "function") readReminders(); paint(r.week); });
@@ -79,7 +80,7 @@ function openPhotoNote() {
   openSheet("photonote", "Photo to notes", async (body) => {
     const [names, home] = await Promise.all([api("/api/projects").then((d) => d.projects || []).catch(() => []), api("/api/assistant/home").catch(() => null)]);
     const here = typeof asstWhere === "function" ? asstWhere().project : "";
-    const cls = h("select", { className: "field grow", "aria-label": "Which class" }, ["General", ...names.filter((n) => n !== "General")].map((n) => new Option(n, n)));
+    const cls = h("select", { className: "field grow", ariaLabel: "Which class" }, ["General", ...names.filter((n) => n !== "General")].map((n) => new Option(n, n)));
     cls.value = here && names.includes(here) ? here : names.includes(store.get("photoIn", "")) ? store.get("photoIn", "") : cls.value; cls.onchange = () => store.set("photoIn", cls.value);
     const video = h("video", { className: "camview", autoplay: true, playsInline: true, muted: true }), shot = h("canvas", { hidden: true }), out = h("div", { className: "col" });
     const send = async (blob) => {

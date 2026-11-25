@@ -3,6 +3,7 @@
 # only ever sets reminders (study sessions before tests, a nudge for anything late), which you can remove again.
 
 import datetime
+import re
 import time
 
 import assistant
@@ -125,3 +126,73 @@ def photo_messages(image_b64, mime="image/jpeg", hint=""):
     ask = "What's in this photo?" + (f" It is from my {hint} class." if hint else "")
     return [{"role": "system", "content": PHOTO_PROMPT},
             {"role": "user", "content": [{"type": "text", "text": ask}, {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{image_b64}"}}]}]
+
+
+# ---------------- tonight: what's due, laid out in timed blocks ----------------
+
+ESTIMATE = {"assignment": 40, "reading": 30, "exam": 45, "project": 50, "other": 30}      # minutes, a starting guess by kind of work
+BLOCK, BREAK = 45, 10                                                                  # the longest stretch before a break, and the break
+
+
+def bedtime(cfg):
+    m = re.fullmatch(r"\s*(\d{1,2}):(\d{2})\s*", str(cfg.get("bedtime") or "22:00"))
+    h, mi = (int(m.group(1)), int(m.group(2))) if m else (22, 0)
+    return (h, mi) if 17 <= h <= 23 and mi < 60 else (22, 0)
+
+
+def clock(ts):
+    return datetime.datetime.fromtimestamp(ts).strftime("%I:%M %p").lstrip("0").lower()
+
+
+def tonight(c, cfg, now=None):
+    """The evening as blocks: late work first, then what's due soonest, with a break after each stretch. Rules only."""
+    now = now or time.time()
+    d = datetime.datetime.fromtimestamp(now)
+    bh, bm = bedtime(cfg)
+    start = d.replace(second=0, microsecond=0) + datetime.timedelta(minutes=(5 - d.minute % 5) % 5 or 5)
+    end = d.replace(hour=bh, minute=bm, second=0, microsecond=0)
+    day = "tonight"
+    if (end - start).total_seconds() < 30 * 60:              # too late to start anything: plan tomorrow after school instead
+        nxt = d.date() + datetime.timedelta(days=1)
+        start, end, day = datetime.datetime(nxt.year, nxt.month, nxt.day, 16, 0), datetime.datetime(nxt.year, nxt.month, nxt.day, bh, bm), "tomorrow"
+    work = [{"title": x["title"], "project": x["project"], "mins": ESTIMATE.get(x["kind"], 40), "late": x["late"], "due": x["when"]}
+            for x in assistant.due_list(c, 3, now=now) if x["kind"] != "event"]
+    for r in study.review_everywhere(c, now):
+        work.append({"title": f"Review {r['due']} flashcard{'' if r['due'] == 1 else 's'}", "project": r["project"], "mins": max(10, min(30, r["due"])), "late": False, "due": ""})
+    blocks, spill, t = [], [], start
+    for w in work:
+        left, part, parts = w["mins"], 0, -(-w["mins"] // BLOCK)
+        while left > 0:
+            chunk = min(left, BLOCK)
+            if t + datetime.timedelta(minutes=chunk) > end:
+                break
+            part += 1
+            blocks.append({"at": t.timestamp(), "time": clock(t.timestamp()), "mins": chunk, "title": w["title"] + (f" (part {part} of {parts})" if parts > 1 else ""),
+                           "project": w["project"], "late": w["late"], "due": w["due"]})
+            t += datetime.timedelta(minutes=chunk + BREAK)
+            left -= chunk
+        if left > 0:
+            spill.append({"title": w["title"], "project": w["project"], "mins": left})
+    used_until = blocks[-1]["at"] + blocks[-1]["mins"] * 60 if blocks else start.timestamp()
+    return {"day": day, "from": clock(start.timestamp()), "until": clock(end.timestamp()), "done_by": clock(used_until) if blocks else "", "bedtime": f"{bh:02d}:{bm:02d}",
+            "blocks": blocks, "spill": spill, "free": max(0, int((end.timestamp() - used_until) // 60)), "minutes": sum(b["mins"] for b in blocks)}
+
+
+def tonight_accept(c, blocks, now=None):
+    """You tapped Set reminders: one reminder at the start of each block you kept."""
+    now = now or time.time()
+    n = 0
+    for b in (blocks or [])[:20]:
+        try:
+            at, mins = float(b.get("at")), int(b.get("mins"))
+        except (TypeError, ValueError):
+            continue
+        title = " ".join(str(b.get("title") or "").split())[:120]
+        if not title or not now - 60 < at < now + 2 * DAY or not 1 <= mins <= 180:
+            continue
+        text = f"Start: {title} ({mins} min)"
+        if c.execute("SELECT 1 FROM assistant_reminders WHERE done IS NULL AND text = ? AND ABS(due - ?) < 60", (text, at)).fetchone():
+            continue
+        assistant.remind(c, text, max(at, now + 5))
+        n += 1
+    return n

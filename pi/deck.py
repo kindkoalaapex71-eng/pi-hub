@@ -25,6 +25,8 @@ class DeckError(Exception):
 def init(c):
     c.execute("CREATE TABLE IF NOT EXISTS macros (id INTEGER PRIMARY KEY, name TEXT UNIQUE COLLATE NOCASE, steps TEXT, runs INTEGER DEFAULT 0, last REAL, created REAL)")
     c.execute("CREATE TABLE IF NOT EXISTS focus_log (id INTEGER PRIMARY KEY, at REAL, mins REAL)")
+    if "title" not in {r[1] for r in c.execute("PRAGMA table_info(focus_log)")}:
+        c.execute("ALTER TABLE focus_log ADD COLUMN title TEXT DEFAULT ''")      # what the session was on, so the hub can learn how long things take
 
 
 # ---------------- macros ----------------
@@ -169,7 +171,7 @@ def progress(c, now=None):
                       ["Clock an hour at a tag", XP["clock_per_hour"]], ["Write a note or take a photo note", XP["note"]]]}
 
 
-def log_focus(c, mins, now=None):
+def log_focus(c, mins, now=None, title=""):
     try:
         mins = float(mins)
     except (TypeError, ValueError):
@@ -180,4 +182,4 @@ def log_focus(c, mins, now=None):
     last = c.execute("SELECT MAX(at) FROM focus_log").fetchone()[0]
     if last and now - last < mins * 60 * 0.9:                # a session can't finish sooner than it lasts, so XP can't be farmed by tapping
         raise DeckError("That session overlaps the last one")
-    c.execute("INSERT INTO focus_log (at, mins) VALUES (?,?)", (now, mins))
+    c.execute("INSERT INTO focus_log (at, mins, title) VALUES (?,?,?)", (now, mins, " ".join(str(title or "").split())[:160]))

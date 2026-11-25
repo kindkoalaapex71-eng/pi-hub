@@ -8,6 +8,7 @@ import time
 
 import assistant
 import connectors
+import patterns
 import planner
 import quick
 import sites
@@ -155,7 +156,13 @@ def tonight(c, cfg, now=None):
     if (end - start).total_seconds() < 30 * 60:              # too late to start anything: plan tomorrow after school instead
         nxt = d.date() + datetime.timedelta(days=1)
         start, end, day = datetime.datetime(nxt.year, nxt.month, nxt.day, 16, 0), datetime.datetime(nxt.year, nxt.month, nxt.day, bh, bm), "tomorrow"
-    work = [{"title": x["title"], "project": x["project"], "mins": ESTIMATE.get(x["kind"], 40), "late": x["late"], "due": x["when"]}
+    learned = patterns.learned_estimates(c) if patterns.is_on(cfg) else {}       # how long each kind of work really took you, once it's known
+    usual, usually = (patterns.usual_start(c, now) if patterns.is_on(cfg) else None), ""
+    if usual is not None and day == "tonight":
+        at = d.replace(hour=int(usual), minute=int((usual % 1) * 60 // 5 * 5), second=0, microsecond=0)
+        if start < at < end - datetime.timedelta(minutes=30):      # you usually start later than this: the plan starts when you do
+            start, usually = at, patterns.clock_words(usual)
+    work = [{"title": x["title"], "project": x["project"], "mins": learned.get(x["kind"]) or ESTIMATE.get(x["kind"], 40), "late": x["late"], "due": x["when"]}
             for x in assistant.due_list(c, 3, now=now) if x["kind"] != "event"]
     for r in study.review_everywhere(c, now):
         work.append({"title": f"Review {r['due']} flashcard{'' if r['due'] == 1 else 's'}", "project": r["project"], "mins": max(10, min(30, r["due"])), "late": False, "due": ""})
@@ -175,7 +182,8 @@ def tonight(c, cfg, now=None):
             spill.append({"title": w["title"], "project": w["project"], "mins": left})
     used_until = blocks[-1]["at"] + blocks[-1]["mins"] * 60 if blocks else start.timestamp()
     return {"day": day, "from": clock(start.timestamp()), "until": clock(end.timestamp()), "done_by": clock(used_until) if blocks else "", "bedtime": f"{bh:02d}:{bm:02d}",
-            "blocks": blocks, "spill": spill, "free": max(0, int((end.timestamp() - used_until) // 60)), "minutes": sum(b["mins"] for b in blocks)}
+            "blocks": blocks, "spill": spill, "free": max(0, int((end.timestamp() - used_until) // 60)), "minutes": sum(b["mins"] for b in blocks),
+            "usually": usually, "learned": learned}
 
 
 def tonight_accept(c, blocks, now=None):

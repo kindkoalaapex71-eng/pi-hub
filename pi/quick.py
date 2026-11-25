@@ -13,6 +13,7 @@ import assistant
 import connectors
 import extras
 import nextup
+import patterns
 import planner
 import sites
 import study
@@ -427,7 +428,7 @@ def c_roll(c, m, ctx):
 
 
 def c_timer(c, m, ctx):
-    mins = max(1, min(int(m.group("n") or 25), 180))
+    mins = max(1, min(int(m.group("n") or patterns.focus_default(c)), 180))      # no number: your usual length, 25 until the hub knows it
     return out(f"{plural(mins, 'minute')} on the clock. It's at the top of the screen.", timer=mins)
 
 
@@ -569,7 +570,10 @@ def handle(db, text, project="", env=None):
             continue
         try:
             with db() as c:
-                return fn(c, m, ctx)
+                res = fn(c, m, ctx)
+            if isinstance(res, dict):
+                res.setdefault("cmd", fn.__name__[2:])        # which command this was, so the hub can learn what you use
+            return res
         except (assistant.AssistantError, planner.PlanError) as e:
             return out(str(e))
     return None

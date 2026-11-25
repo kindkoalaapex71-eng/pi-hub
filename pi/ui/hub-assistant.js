@@ -275,7 +275,7 @@ function tickTimer() {
   const paint = () => {
     if (!asst.timer) return;
     const left = (asst.timer.end - Date.now()) / 1000;
-    if (left <= 0) { const m = Math.round(asst.timer.mins), rest = asst.timer.kind === "break"; stopTimer(true); chime(); toast(rest ? "Break's over." : `${m} minute${m === 1 ? "" : "s"} are up. Take a break.`, "good", 12000); (rest ? Promise.resolve() : api("/api/focus", { mins: m })).then(() => { if (typeof readProgress === "function") readProgress(); }).catch(() => null); return; }
+    if (left <= 0) { const m = Math.round(asst.timer.mins), rest = asst.timer.kind === "break"; stopTimer(true); chime(); toast(rest ? "Break's over." : `${m} minute${m === 1 ? "" : "s"} are up. Take a break.`, "good", 12000); (rest ? Promise.resolve() : api("/api/focus", { mins: m, title: typeof focus !== "undefined" && focus.on ? focus.on.title : "" })).then(() => { if (typeof readProgress === "function") readProgress(); }).catch(() => null); return; }
     islandShow("timer", { first: 1, text: `Focus ${mmss(left)}`, sub: typeof focus !== "undefined" && focus.on ? "Tap to go back to Focus mode" : "Tap to stop the timer", run: () => (typeof focus !== "undefined" && focus.on ? showFocus() : stopTimer()) });
   };
   paint(); asst.tick = setInterval(paint, 1000);

@@ -32,7 +32,9 @@ function openTonight() {
           t.day === "tomorrow" ? h("div", { className: "muted", textContent: "It's too close to bedtime to start now, so this is tomorrow from 4 pm." }) : null,
           t.blocks.length ? h("div", { className: "card col" }, rows) : empty("A free evening", "Nothing is late and nothing is due in the next three days."),
           t.spill.length ? h("div", { className: "card col accent" }, lab("Won't fit before bedtime"), t.spill.map((s) => dailyLine(s.title, `${s.project ? s.project + " · " : ""}${s.mins} min left over`, "late"))) : null))),
-        col(h("div", { className: "card col" }, lab("How this was made"), h("div", { className: "muted", textContent: "Late work first, then whatever is due soonest. A guess of 30 to 50 minutes each by the kind of work, at most 45 minutes before a 10 minute break. No brain is used." })),
+        col(h("div", { className: "card col" }, lab("How this was made"), h("div", { className: "muted", textContent: "Late work first, then whatever is due soonest. A guess of 30 to 50 minutes each by the kind of work, at most 45 minutes before a 10 minute break. No brain is used." }),
+            t.usually ? h("div", { className: "muted", textContent: `It starts at ${t.usually} because that's when you usually start.` }) : null,
+            Object.keys(t.learned || {}).length ? h("div", { className: "muted", textContent: "Learned from you: " + Object.entries(t.learned).map(([k, m]) => `a typical ${k} takes you ${m} minutes`).join(", ") + "." }) : null),
           h("div", { className: "card col" }, lab("Stop planning at"), h("div", { className: "row nowrap" }, bed, h("span", { className: "muted", textContent: t.blocks.length && t.free ? `${t.free} min free after the last block` : "" }))),
           t.blocks.length ? h("div", { className: "row" }, btn("Start the first block", "main", () => rows[0].querySelector(".btn").click()), accept) : null)));
     };
@@ -84,7 +86,7 @@ function buildFocus() {
     middle = h("div", { className: "focusmid" }, ring(f.state === "paused" ? "paused" : ""), h("div", { className: "focusclock", textContent: "" }), h("div", { className: "focussub", textContent: f.state === "paused" ? "Paused" : `${f.mins} minute session` }));
     buttons = [f.state === "run" ? big("Pause", "", () => { f.left = focusLeft(); f.state = "paused"; stopTimer(true); focusSave(); paintFocus(); }) : big("Resume", "main", () => { f.state = "run"; startTimer(Math.max(1 / 60, f.left / 60), "focus"); asst.timer.mins = f.mins; asstSave("asstTimer", asst.timer); focusSave(); paintFocus(); }),
       big("+5 min", "", () => { if (f.state === "paused") f.left += 300; else if (asst.timer) { asst.timer.end += 300000; asstSave("asstTimer", asst.timer); } f.mins += 5; focusSave(); paintFocus(); }),
-      big("Finish early", "", async () => { const spent = Math.round((f.mins * 60 - focusLeft()) / 60); stopTimer(true); if (spent >= 5) await api("/api/focus", { mins: spent }).catch(() => null); f.state = "done"; focusSave(); paintFocus(); if (typeof readProgress === "function") readProgress(); }),
+      big("Finish early", "", async () => { const spent = Math.round((f.mins * 60 - focusLeft()) / 60); stopTimer(true); if (spent >= 5) await api("/api/focus", { mins: spent, title: f.title }).catch(() => null); f.state = "done"; focusSave(); paintFocus(); if (typeof readProgress === "function") readProgress(); }),
       big("Hide", "", () => hideFocus())];
   } else if (f.state === "break") {
     middle = h("div", { className: "focusmid" }, ring("rest"), h("div", { className: "focusclock", textContent: "" }), h("div", { className: "focussub", textContent: "Break. Stand up, look far away." }));
@@ -105,5 +107,5 @@ const baseStopTimerFocus = stopTimer;
 stopTimer = function (quiet) { baseStopTimerFocus(quiet); if (focus.on && focus.el && !focus.el.hidden) paintFocus(); };
 
 APPS.push(["tonight", "Tonight", "Your evening in timed blocks, from what's due", "#818cf8", '<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>', () => openTonight()],
-  ["focusmode", "Focus mode", "One thing, full screen, with a ring that runs down", "#22d3ee", '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>', () => (focus.on ? showFocus() : openFocus({ title: "Focus", mins: 25 }))]);
+  ["focusmode", "Focus mode", "One thing, full screen, with a ring that runs down", "#22d3ee", '<circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3"/>', () => (focus.on ? showFocus() : openFocus({ title: "Focus", mins: (typeof pat !== "undefined" && pat.now.focus) || 25 }))]);
 document.addEventListener("DOMContentLoaded", () => { try { const g = APP_GROUPS.find((x) => x.name === "Projects") || APP_GROUPS[0]; for (const id of ["tonight", "focusmode"]) if (!g.ids.includes(id)) g.ids.push(id); } catch (e) {} });

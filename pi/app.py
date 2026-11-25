@@ -55,6 +55,7 @@ import nfc
 import daily
 import deck
 import hardware
+import patterns
 
 HERE = Path(__file__).parent
 CONFIG_FILE = HERE / "config.json"
@@ -144,6 +145,7 @@ def init_db():
         assistant.init(c)
         nfc.init(c)
         deck.init(c)
+        patterns.init(c)
 
 
 MATERIAL = {"reply", "note", "photo", "email", "voice", "link", "source"}
@@ -3057,6 +3059,9 @@ def quick_answer(text, project=""):
     """Instant commands, plus "run <macro>": each instant step runs by rules; an ask step is handed back for the screen to send."""
     env = {"search": search_notes, "add_note": add_note, "cfg": CFG}
     fast = quick.handle(db, text, project, env)
+    if fast and patterns.is_on(CFG) and (fast.get("cmd") in patterns.COMMANDS):
+        with db() as c:
+            patterns.log(c, "cmd", fast["cmd"])
     if not fast or "macro_run" not in fast:
         return fast
     with db() as c:
@@ -3073,6 +3078,8 @@ def quick_answer(text, project=""):
         parts.append((step, r if r and "macro_run" not in r else quick.out("That step isn't a command the hub knows any more.")))
     with db() as c:
         deck.ran(c, m["id"])
+        if patterns.is_on(CFG):
+            patterns.log(c, "macro", m["name"])
     return deck.merge(m["name"], parts, ask)
 
 
@@ -3110,7 +3117,8 @@ async def focus_done(request):
     """A focus timer ran all the way to the end."""
     try:
         with db() as c:
-            deck.log_focus(c, (await request.json()).get("mins"))
+            body = await request.json()
+            deck.log_focus(c, body.get("mins"), title=body.get("title") or "")
             return web.json_response(deck.progress(c))
     except deck.DeckError as e:
         raise AppError(str(e))
@@ -3149,6 +3157,62 @@ def send_wake():
         sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
         for port in (9, 7):
             sock.sendto(packet, (target, port))
+
+
+# ---------------- patterns (pi/patterns.py): what you usually do, offered just before you'd do it ----------------
+
+async def patterns_get(request):
+    with db() as c:
+        return web.json_response(patterns.overview(c, CFG))
+
+
+async def patterns_now(request):
+    """What you'd probably do next. A lookup comes with its answer already worked out, so it's there before you ask."""
+    if not patterns.is_on(CFG):
+        with db() as c:
+            return web.json_response({"on": False, "suggestions": [], "chips": patterns.chips(c), "focus": 25})
+    with db() as c:
+        sug, chips, focus = patterns.suggest(c), patterns.chips(c), patterns.focus_default(c)
+    for s in sug:
+        if s["lookup"]:
+            r = quick.handle(db, s["act"]["cmd"], "", {"search": search_notes, "add_note": add_note, "cfg": CFG})      # by rules, and not counted as you doing it
+            s["answer"] = (r or {}).get("reply", "")
+    return web.json_response({"on": True, "suggestions": sug, "chips": chips, "focus": focus})
+
+
+async def patterns_seen(request):
+    """The screen says which class, project or realm you opened."""
+    body = await request.json()
+    if not patterns.is_on(CFG) or body.get("kind") != "open":
+        return web.json_response({"ok": False})
+    key = str(body.get("key") or "")
+    realm, _, name = key.partition("/")
+    with db() as c:
+        if realm not in ("school", "research", "office", "coding") or (name and not c.execute("SELECT 1 FROM projects WHERE name = ?", (name,)).fetchone()):
+            return web.json_response({"ok": False})
+        return web.json_response({"ok": patterns.log(c, "open", key)})
+
+
+async def patterns_feedback(request):
+    body = await request.json()
+    try:
+        with db() as c:
+            patterns.feedback(c, body.get("id"), body.get("answer"))
+            return web.json_response(patterns.overview(c, CFG))
+    except ValueError:
+        raise AppError("Unknown answer")
+
+
+async def patterns_switch(request):
+    write_config({"patterns_on": bool((await request.json()).get("on"))})
+    with db() as c:
+        return web.json_response(patterns.overview(c, CFG))
+
+
+async def patterns_forget(request):
+    with db() as c:
+        patterns.forget(c)
+        return web.json_response(patterns.overview(c, CFG))
 
 
 SETTINGS = [
@@ -3854,6 +3918,8 @@ def make_app():
         web.get("/api/assistant/morning", daily_morning), web.get("/api/assistant/week", daily_week), web.post("/api/assistant/week/accept", daily_week_accept),
         web.get("/api/assistant/tonight", daily_tonight), web.post("/api/assistant/tonight/accept", daily_tonight_accept), web.post("/api/assistant/bedtime", daily_bedtime),
         web.post("/api/assistant/photo", photo_note), web.get("/phone", phone_page), web.get("/api/phone", phone_info),
+        web.get("/api/patterns", patterns_get), web.get("/api/patterns/now", patterns_now), web.post("/api/patterns/seen", patterns_seen), web.post("/api/patterns/feedback", patterns_feedback),
+        web.post("/api/patterns/on", patterns_switch), web.post("/api/patterns/forget", patterns_forget),
         web.get("/api/macros", macros_get), web.post("/api/macros", macros_save), web.post(r"/api/macros/{id:\d+}/delete", macros_delete),
         web.get("/api/progress", progress_get), web.post("/api/focus", focus_done), web.post("/api/drop/ping", drop_ping),
         web.get("/api/hardware", hardware_get), web.post("/api/hardware/realm", hardware_realm),

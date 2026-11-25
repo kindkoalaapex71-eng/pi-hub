@@ -101,7 +101,8 @@ function paintIsland() {
   else if (a.phase === "working") { const c = isleState.querySelector(".island-elapsed"); if (c) c.textContent = mmssIsle((Date.now() - a.since) / 1000); }
   const key = a.phase + ":" + (urgent ? urgent.key : top ? top.key : "");
   if (key !== island.last) { island.last = key; isleEl.classList.remove("grow"); void isleEl.offsetWidth; isleEl.classList.add("grow"); }      // something new: a small bounce
-  fill(isleLive, all.length ? [h("div", { className: "island-live-title", textContent: "Also happening" }), all.map((it) => h("button", { type: "button", className: "irow", onclick: () => { closeAssistantPill(); it.run ? it.run() : go(...it.go); } },
+  const live = all.filter((it) => it.key !== "habit");      // a pattern is already a card at the top of the panel
+  fill(isleLive, live.length ? [h("div", { className: "island-live-title", textContent: "Also happening" }), live.map((it) => h("button", { type: "button", className: "irow", onclick: () => { closeAssistantPill(); it.run ? it.run() : go(...it.go); } },
     h("i", { className: "idot " + it.kind }), h("span", {}, h("b", { textContent: it.text }), it.sub ? h("small", { textContent: it.sub }) : null)))] : null);
 }
 const mmssIsle = (s) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, "0")}`;
@@ -122,8 +123,13 @@ function paintIslandState() {
   if (a.phase === "working") return fill(isleState, head("think", "Working on it", h("span", { className: "island-elapsed", textContent: mmssIsle((Date.now() - a.since) / 1000) })),
     h("div", { className: "island-asked", textContent: a.detail || a.text }),
     a.live ? h("div", { className: "island-answer writing", textContent: a.live }) : h("div", { className: "island-state-copy", textContent: (a.step || "Thinking") + "…" }), h("div", { className: "island-bar" }, h("i")));
-  if (a.phase === "idle") return fill(isleState, head("assistant", "Your assistant"), h("div", { className: "island-state-copy", textContent: "Ask in your own words, or tap one of these." }),
-    h("div", { className: "island-chips" }, ISLE_CHIPS.map(([cmd, label]) => h("button", { type: "button", className: "island-chip", textContent: label, onclick: () => ask(cmd) }))));
+  if (a.phase === "idle") {
+    const nowBox = h("div", { id: "islandNow" });
+    fill(isleState, nowBox, head("assistant", "Your assistant"), h("div", { className: "island-state-copy", textContent: "Ask in your own words, or tap one of these." }),
+      h("div", { className: "island-chips" }, (island.chips || ISLE_CHIPS).map(([cmd, label]) => h("button", { type: "button", className: "island-chip", textContent: label, onclick: () => ask(cmd) }))));
+    if (typeof paintNow === "function") paintNow(nowBox);
+    return;
+  }
   const settle = (p, words, row) => { p.state = words; fill(row, h("span", { className: "island-state-copy", textContent: words })); if (typeof asstKeep === "function") asstKeep(); };
   const proposals = (r.proposals || []).map((p) => {
     const row = h("div", { className: "island-chips" });

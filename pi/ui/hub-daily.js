@@ -16,7 +16,7 @@ function openMorning() {
       const auto = store.get("morningAuto", "1") === "1";
       const start = h("div", { className: "card col accent dailyfirst" }, lab("Start with"), h("div", { className: "dailybig", textContent: m.first.text }),
         h("div", { className: "row" }, (m.first.go || []).map((g) => btn(g.label, "main", () => { closeSheet(); go(...g.route); })),
-          btn("Start a 25 minute focus", m.first.go && m.first.go.length ? "" : "main", () => { const on = (m.late[0] || m.today[0] || m.tomorrow[0] || {}); closeSheet(); openFocus({ title: on.title || "Focus", project: on.project || "", mins: 25 }); }),
+          btn(`Start a ${(typeof pat !== "undefined" && pat.now.focus) || 25} minute focus`, m.first.go && m.first.go.length ? "" : "main", () => { const on = (m.late[0] || m.today[0] || m.tomorrow[0] || {}); closeSheet(); openFocus({ title: on.title || "Focus", project: on.project || "", mins: (typeof pat !== "undefined" && pat.now.focus) || 25 }); }),
           btn("Plan tonight", "", () => openTonight()),
           m.sunday ? btn("Weekly review", "", () => openWeek()) : null));
       const due = [...m.late.map((x) => dailyLine(x.title, `${x.project ? x.project + " · " : ""}late, was due ${x.when}`, "late")), ...m.today.map((x) => dailyLine(x.title, `${x.project ? x.project + " · " : ""}due ${x.when}`)),

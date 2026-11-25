@@ -276,3 +276,11 @@ textarea.code { font: 13px/1.45 ui-monospace, Consolas, monospace; min-height: 2
 .focusbtns .btn { min-height: 54px; min-width: 132px; font-size: 16px; border-radius: 16px; max-width: 420px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .focusnext { font-size: 14px; opacity: .6; }
 @media (prefers-reduced-motion: reduce) { #focus { animation: none; } .focusring .run { transition: none; } .msg.them.writing::after, .island-answer.writing::after { animation: none; } }
+
+/* patterns (hub-patterns.js) */
+#islandNow { display: flex; flex-direction: column; gap: 10px; }
+#islandNow:empty { display: none; }
+.island-now { display: flex; flex-direction: column; gap: 7px; padding: 12px 13px; border-radius: 18px; border: 1.5px solid color-mix(in srgb, #2dd4bf 70%, transparent); background: color-mix(in srgb, #2dd4bf 9%, transparent); }
+.island-now b { font-size: 16px; line-height: 1.3; } .island-now small { color: var(--mute); font-size: 12px; }
+.island-now .island-answer { max-height: 118px; font-size: 14px; }
+.patoff { opacity: .6; }

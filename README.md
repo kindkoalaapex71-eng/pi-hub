@@ -708,3 +708,27 @@ Code: `pi/deck.py`, `pi/hardware.py`, `pi/ui/hub-deck.js`, tests in `tests/test_
 
 Code: `pi/assistant.py` (`chat`, `read_stream`), `pi/daily.py` (`tonight`), `pi/ui/hub-focus.js`, tests in
 `tests/test_stream.py` and `tests/test_daily.py`.
+
+## Patterns: the hub learns what you usually do
+
+The hub keeps a small log of what you do and when, and offers things just before you'd do them yourself.
+
+- **What it notices.** A time pattern is the same thing on at least 3 different days, around the same time of
+  day, on at least 40% of the days you used the hub (weekdays and weekends are counted apart). A follow-on
+  pattern is "after A you usually do B": B within 10 minutes of A, at least 3 times and at least half the time.
+- **What it does with them.** From half an hour before your usual time, the pill says so ("Usually: open
+  Calculus") and its panel has a card for it. A lookup (what's due, grades, to-dos) comes with its answer already
+  on the card. Nothing else happens by itself: opening a page, a timer or a macro is one tap.
+- **Not now / Stop.** Not now quiets it for today, Stop for good. Both apply to the thing itself, so it doesn't
+  come back for a different reason. Something you already did today isn't offered again.
+- **What it learns quietly.** Your usual focus length (`timer` and Focus mode use it), when you usually start
+  work on a school day (Tonight's plan starts then), how long each kind of assignment really took you (Tonight
+  uses that in place of its guesses), and which lookups you use most (they become the pill's quick buttons).
+  Each needs three examples first.
+- **The Patterns app** shows everything it has noticed and why, what it has learned, how much is logged, a switch
+  to turn learning off, and Forget everything.
+- **What is logged.** Only which class or project you opened, which commands and macros you ran, and focus
+  sessions, each with the time. Never what you typed or what a note says. It stays on the Pi, is never sent to
+  a brain, and is dropped after 60 days. It is all counting; no brain is involved.
+
+Code: `pi/patterns.py`, `pi/ui/hub-patterns.js`, tests in `tests/test_patterns.py`.

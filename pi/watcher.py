@@ -36,7 +36,7 @@ WORK_RE = re.compile(r"\b(test|exam|quiz|midterm|final|essay|paper|project|lab|r
 KIND_WORDS = {"soon": "Due very soon", "late": "Late work", "pile": "Several things due one day", "clash": "Two tests on one day", "test": "A test with no study time",
               "wkend": "A deadline on a weekend", "dup": "The same deadline twice", "grade": "A grade changed", "fit": "Tonight's work doesn't fit", "page": "A watched page changed",
               "submit": "A turn-in failed", "going": "A turn-in about to go", "habit": "A streak about to end", "stale": "To-dos sitting for weeks", "cards": "Flashcards due",
-              "goal": "Goal steps", "brain": "Things the brain noticed", "detail": "Details worth remembering", "night": "The night shift's report", "rule": "Things your rules say", "note": "Notes from rules"}
+              "goal": "Goal steps", "brain": "Things the brain noticed", "detail": "Details worth remembering", "night": "The night shift's report", "rule": "Things your rules say", "note": "Notes from rules", "pilot": "Things the assistant did by itself"}
 WHENS = {"time": "At a time of day", "alert": "When the lookout flags something", "deadline": "When a new deadline appears", "grade": "When a grade changes",
          "page": "When a watched page changes", "due_in": "Some hours before something is due"}
 MAX_STEPS, MAX_RULE_RUNS = 6, 20
@@ -130,10 +130,26 @@ def undo(c, lid, now=None):
         study.delete_item(c, int(u["id"]))
     elif u["t"] == "goal":
         c.execute("DELETE FROM coach_goals WHERE id = ?", (int(u["id"]),))
+    elif u["t"] == "rows":                                   # whatever the assistant added in one step
+        for table, rid in u["rows"]:
+            if table in TRACKED:
+                c.execute(f"DELETE FROM {table} WHERE id = ?", (int(rid),))
     else:
         raise WatchError("That one can't be undone")
     c.execute("UPDATE hub_log SET undone = ? WHERE id = ?", (now or time.time(), int(lid)))
     log(c, "you", "Undid: " + r["what"], now=now)
+
+
+TRACKED = ("deadlines", "tasks", "assistant_reminders", "rules", "coach_goals", "macros", "page_watches", "assistant_memory")
+
+
+def marks(c):
+    """The newest row in each table the assistant can add to, so what one step added can be found and undone."""
+    return {t: c.execute(f"SELECT COALESCE(MAX(id), 0) FROM {t}").fetchone()[0] for t in TRACKED}
+
+
+def new_rows(c, before):
+    return [[t, r["id"]] for t in TRACKED for r in c.execute(f"SELECT id FROM {t} WHERE id > ? ORDER BY id LIMIT 20", (before.get(t, 0),))]
 
 
 # ---------------- the checks (plain rules) ----------------
@@ -860,6 +876,11 @@ async def tick(app, env, now=None, force_brain=False):
         except assistant.AssistantError as e:
             with db() as c:
                 put(c, "review_said", {"at": now, "found": 0, "error": str(e)}, now)
+        if env.get("autopilot") and cfg.get("autopilot_on", True) is not False:        # its own turn: it may do a few things, all logged
+            try:
+                await env["autopilot"](now)
+            except assistant.AssistantError:
+                pass
     with db() as c:
         todo = due_rules(c, new, happenings(c, now), now)
     for rule, ctx in todo:

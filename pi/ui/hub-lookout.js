@@ -62,6 +62,23 @@ paintNow = function (box) {
 };
 setTimeout(readLookout, 2600); setInterval(readLookout, 30000);
 
+/* the assistant runs the hub: tell the brain which apps exist, and carry out what it decided the screen should do */
+function pilotScreen(list) {
+  for (const u of (list || []).slice(0, 4)) {
+    if (u.timer) startTimer(u.timer);
+    else if (u.open) { closeAssistantPill(); openByName(u.open, u); }
+    else if (u.app) { const a = APPS.find((x) => x[0] === u.app); if (a) { closeAssistantPill(); a[5](); } }
+    else if (u.route) { closeSheet(); closeAssistantPill(); go(...u.route); }
+  }
+}
+const baseAsstStreamLook = asstStream;
+asstStream = async function (body, onEvent, signal) {
+  const r = await baseAsstStreamLook({ ...body, apps: APPS.map((a) => [a[0], a[1]]) }, onEvent, signal);
+  if (r && r.ui && r.ui.length) setTimeout(() => pilotScreen(r.ui), 500);
+  if (r && r.did && r.did.length) setTimeout(readLookout, 800);
+  return r;
+};
+
 /* =====================================================  THE LOOKOUT APP  ===================================================== */
 const LOOK_TABS = [["now", "Now"], ["rules", "Rules"], ["pages", "Pages"], ["goals", "Goals"], ["night", "Night shift"], ["log", "Activity"]];
 const RULE_IDEAS = [["Plan my evening", "time", "19:00 weekdays", "plan tonight"], ["New work to my phone", "deadline", "", "phone: New: {title} for {class}, {when}"], ["Grade watch", "grade", "", "phone: {title}\ngrades"],
@@ -87,6 +104,14 @@ function openLookout(tab) {
       return cols("430px 1fr", side(
         h("div", { className: "card col" }, lab("What this is"), h("div", { textContent: "The hub keeps watch over your deadlines, grades, to-dos, turn-ins, goals and watched pages, and tells you before you'd have to go looking." }),
           h("div", { className: "row" }, btn(d.on ? "The lookout is on" : "The lookout is off", d.on ? "main" : "", () => call("/api/lookout/settings", { on: !d.on })), btn("Check now", "sm", () => call("/api/lookout/check", {}, (r) => r.found ? `${r.found} new` : "Nothing new")))),
+        h("div", { className: "card col" }, lab("The assistant runs the hub"),
+          h("div", { className: "muted", textContent: d.pilot.auto ? "Tell it what you want and it does it: deadlines, reminders, rules, goals, timers, opening apps. Nothing waits for a tap." : "It shows a card and waits for your tap before changing anything." }),
+          h("div", { className: "row" }, btn(d.pilot.auto ? "Does it itself" : "Asks before changes", d.pilot.auto ? "main" : "", () => call("/api/lookout/settings", { auto: !d.pilot.auto }))),
+          h("div", { className: "muted", textContent: !b.ready ? "Autopilot needs a brain." : d.pilot.autopilot ? `Autopilot is on: at ${b.times.join(", ")} it takes its own turn and does up to three helpful things.` : "Autopilot is off: it only acts when you ask." }),
+          d.pilot.said ? h("div", { className: "muted small", textContent: `Last turn ${lookWhen(d.pilot.said.at)}: ` + (d.pilot.said.error ? `it couldn't (${d.pilot.said.error})` : d.pilot.said.said || "nothing needed doing") }) : null,
+          h("div", { className: "row" }, b.ready ? btn(d.pilot.autopilot ? "Autopilot is on" : "Autopilot is off", d.pilot.autopilot ? "main" : "", () => call("/api/lookout/settings", { autopilot: !d.pilot.autopilot })) : null,
+            b.ready ? btn("Give it a turn now", "sm", async (x) => { x.disabled = true; x.textContent = b.local ? "Working, this can take a few minutes…" : "Working…"; await call("/api/lookout/pilot", {}, (r) => r.pilot_ran.did.length ? "It " + r.pilot_ran.did.join("; ").slice(0, 140) : "It looked and left things as they are"); }) : null),
+          h("div", { className: "muted small", textContent: "Everything it does is in Activity with Undo. On its own turns it can't delete, mark work done, change settings, or reach outside the hub. It never emails, posts or writes graded work." })),
         h("div", { className: "card col" }, lab("The brain's second look"), h("div", { className: "muted", textContent: brainLine }),
           h("div", { className: "muted small", textContent: "It reads the same picture the checks do and adds what rules can't see. It only writes alerts and never changes anything. Office work never goes to an online brain." }),
           h("div", { className: "row" }, b.ready ? btn(b.on ? "Second look is on" : "Second look is off", b.on ? "main" : "", () => call("/api/lookout/settings", { brain: !b.on })) : null,
@@ -170,7 +195,7 @@ function openLookout(tab) {
     };
 
     const tabLog = (d) => {
-      const WHO = { checks: "Checks", brain: "Brain", rule: "Rule", night: "Night shift", you: "You" };
+      const WHO = { checks: "Checks", brain: "Brain", rule: "Rule", night: "Night shift", you: "You", assistant: "Assistant", autopilot: "Autopilot" };
       const list = d.activity.length ? d.activity.map((r) => h("div", { className: "lookrow" + (r.undone ? " lookoff" : "") }, h("small", { textContent: lookWhen(r.ts) }), tag(WHO[r.who] || r.who, r.who === "you" ? "" : "good"),
           h("span", { className: "grow" }, h("b", { textContent: r.what }), r.detail ? h("div", { className: "muted small", textContent: r.detail }) : null),
           r.can_undo ? btn("Undo", "sm", () => call("/api/lookout/undo", { id: r.id }, "Undone")) : r.undone ? h("span", { className: "muted small", textContent: "Undone" }) : null))

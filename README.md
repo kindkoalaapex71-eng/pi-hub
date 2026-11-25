@@ -774,3 +774,29 @@ Open **Lookout** in Apps. Everything it finds goes on the pill; anything urgent 
 Settings in config.json: `lookout_on`, `lookout_brain`, `lookout_tick` (seconds, 300), `night_on`, `night_at`.
 
 Code: `pi/watcher.py`, `pi/ui/hub-lookout.js`, tests in `tests/test_lookout.py`.
+
+## Pilot: the assistant runs the hub
+
+Three switches, all in Lookout under "The assistant runs the hub".
+
+- **Does it itself (on).** Changes the assistant used to show as a card to tap (a deadline, a study plan, filing
+  an inbox item, a new project) now just happen. Switch it to Asks before changes to get the cards back.
+- **The whole hub as tools.** On top of what it had, it can run any instant command (timers, focus, plans, notes,
+  to-dos, macros), open any app or screen, make, switch and remove rules, set goals and tick their steps, watch
+  a page, settle alerts, save macros, and change a few settings (bedtime, the night shift, the lookout, patterns,
+  autopilot). So one sentence can become several changes.
+- **Autopilot (on).** At 7:00, 15:00 and 19:00, after the second look, it takes its own turn: nobody asked, and
+  it does up to a few things that help (a reminder, a study plan, a to-do, a rule), then says what and why on the
+  pill. Give it a turn now does one on the spot.
+
+What stays fixed whatever the switches say:
+
+- Only `send_turnin` and `wake_pc` reach outside the hub. They run when your own message asks for exactly that.
+  Autopilot isn't offered them, and a rule it writes by itself can't contain them.
+- On its own turns it can't delete anything, mark work as done, or change settings.
+- It never emails, posts or messages anyone, and never writes graded work for you to hand in.
+- Every change is in Activity as Assistant or Autopilot, with Undo for whatever it added.
+
+Settings in config.json: `assistant_auto`, `autopilot_on`.
+
+Code: `pi/pilot.py`, the kit in `pi/app.py` (`pilot_kit`, `assistant_turn`, `autopilot_run`), tests in `tests/test_pilot.py`.

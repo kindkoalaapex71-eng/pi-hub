@@ -56,6 +56,7 @@ import daily
 import deck
 import hardware
 import patterns
+import pilot
 import watcher
 
 HERE = Path(__file__).parent
@@ -2725,12 +2726,8 @@ async def assistant_ask(request):
         if fast:
             return web.json_response(fast)
 
-    async def base(name, args, project, tabs):
-        return await run_tool(app, name, args, project, tabs)
-
     try:
-        out = await assistant.run(app, CFG, db, base, AGENT_TOOLS, text, project=project, screen=str(body.get("screen") or "")[:120],
-                                  history=body.get("history"), tabs=await open_tabs(app), style=str(body.get("style") or ""))
+        out = await assistant_turn(app, body, text, project)
     except assistant.AssistantError as e:
         raise AppError(str(e))
     return web.json_response(out)
@@ -2751,17 +2748,12 @@ async def assistant_stream(request):
     async def send(event):
         await resp.write((json.dumps(event) + "\n").encode())
 
-    async def base(name, args, project, tabs):
-        return await run_tool(app, name, args, project, tabs)
-
     try:
         fast = None if body.get("brain_only") else quick_answer(text, project)
         if fast:
             await send({"type": "done", "result": fast})
         else:
-            out = await assistant.run(app, CFG, db, base, AGENT_TOOLS, text, project=project, screen=str(body.get("screen") or "")[:120],
-                                      history=body.get("history"), tabs=await open_tabs(app), style=str(body.get("style") or ""), on_event=send)
-            await send({"type": "done", "result": out})
+            await send({"type": "done", "result": await assistant_turn(app, body, text, project, on_event=send)})
     except (assistant.AssistantError, AppError) as e:
         await send({"type": "error", "error": str(e)})
     except (ConnectionResetError, ConnectionError):           # you tapped Stop or left the page: the brain call is dropped with it
@@ -3250,7 +3242,178 @@ def lookout_env(app):
             raise AppError("no PC network card address is set")
         send_wake()
 
-    return {"db": db, "cfg": CFG, "quick": quick_answer, "wake": wake, "buzz": buzz, "ask": ask, "send_turnins": send_turnins, "is_command": quick.is_command}
+    async def autopilot(now=None):
+        return await autopilot_run(app, now)
+
+    return {"db": db, "cfg": CFG, "quick": quick_answer, "wake": wake, "buzz": buzz, "ask": ask, "send_turnins": send_turnins, "is_command": quick.is_command, "autopilot": autopilot}
+
+
+def pilot_kit(app, who, apps=None, self_run=False):
+    """What lets the assistant run the hub: the tools from pi/pilot.py, and a wrapper that writes every change to the activity log.
+    -> (base_tool, wrap, ui, did). ui is what the screen should do next; did is what changed, in words."""
+    ui, did = [], []
+    env = lookout_env(app)
+
+    async def base(name, args, project, tabs):
+        if name not in pilot.NAMES:
+            return await run_tool(app, name, args, project, tabs)
+        a = args
+        if self_run and name in pilot.OUTWARD:
+            raise AppError("That reaches outside the hub, so it only happens when the user asks.")
+        try:
+            if name == "run_command":
+                text = " ".join(str(a.get("text") or "").split())
+                r = quick_answer(text, project) if quick.is_command(text) else None
+                if not r:
+                    raise AppError("That isn't one of the instant commands: " + ", ".join(x[0] for x in quick.COMMANDS))
+                if r.get("open"):
+                    ui.append({"open": r["open"], "focus": r.get("focus")})
+                if r.get("timer"):
+                    ui.append({"timer": r["timer"]})
+                return {"reply": str(r.get("reply") or "")[:1500]}
+            if name == "open_app":
+                words = str(a.get("name") or "").strip().lower()
+                hit = [x for x in (apps or []) if isinstance(x, list) and len(x) == 2 and words and (words == str(x[0]).lower() or words in str(x[1]).lower())]
+                if not hit:
+                    raise AppError("No app matches that" + (". The apps: " + ", ".join(str(x[1]) for x in apps[:60]) if apps else ", and no screen is open to show one on."))
+                ui.append({"app": hit[0][0]})
+                return {"opened": hit[0][1]}
+            if name == "show_screen":
+                realm = str(a.get("realm") or "").strip().lower()
+                if realm not in assistant.REALMS:
+                    raise AppError("realm must be one of " + ", ".join(assistant.REALMS))
+                route, proj = ([] if realm == "home" else [realm]), str(a.get("project") or "").strip()
+                if proj and realm in ("school", "research"):
+                    with db() as c:
+                        real = c.execute("SELECT name FROM projects WHERE lower(name) = lower(?)", (proj,)).fetchone()
+                    if not real:
+                        raise AppError(f'There is no class or project called "{proj}"')
+                    route.append(real["name"])
+                ui.append({"route": route})
+                return {"showing": "/".join(route) or "home"}
+            if name == "send_turnin":
+                return {"result": await env["send_turnins"](str(a.get("words") or "").strip())}
+            if name == "wake_pc":
+                env["wake"]()
+                return {"sent": True}
+            if name == "change_setting":
+                key, value = pilot.setting(a.get("key"), a.get("value"))
+                write_config({key: value})
+                return {"set": key, "to": value}
+            with db() as c:
+                if name == "make_rule":
+                    steps = a.get("steps") if isinstance(a.get("steps"), list) else str(a.get("steps") or "").split("\n")
+                    if self_run and not pilot.inward_steps(steps):
+                        raise AppError("A rule you write by yourself can't send a turn-in or wake the PC.")
+                    watcher.rule_save(c, {"name": a.get("name"), "when_kind": a.get("when_kind"), "when_arg": a.get("when_arg") or "", "steps": steps}, quick.is_command)
+                    return {"made": a.get("name")}
+                if name == "list_rules":
+                    return [{"name": r["name"], "when": r["when_words"], "steps": r["steps"], "on": bool(r["is_on"])} for r in watcher.rules(c)] or "There are no rules yet."
+                if name == "change_rule":
+                    r = assistant.match_one(watcher.rules(c), a.get("words"), "name", "rule")
+                    if a.get("to") == "remove":
+                        watcher.rule_delete(c, r["id"])
+                    else:
+                        watcher.rule_switch(c, r["id"], a.get("to") == "on")
+                    return {"rule": r["name"], "now": a.get("to")}
+                if name == "set_goal":
+                    watcher.goal_add(c, a.get("goal"), assistant.any_due(str(a.get("when") or ""), default_hour=20), a.get("steps") if isinstance(a.get("steps"), list) else [], made_by="the assistant")
+                    return {"set": a.get("goal")}
+                if name == "tick_goal_step":
+                    flat = [{"gid": g["id"], "i": i, "text": s["text"]} for g in watcher.goals(c) for i, s in enumerate(g["steps"]) if not s["done"]]
+                    s = assistant.match_one(flat, a.get("words"), "text", "goal step")
+                    watcher.goal_step(c, s["gid"], s["i"], True)
+                    return {"ticked": s["text"]}
+                if name == "watch_page":
+                    every = a.get("every_minutes") if a.get("every_minutes") in (15, 60, 360, 1440) else 60
+                    vault.add_watch(c, {"url": a.get("url"), "title": a.get("title") or "", "interval_min": every})
+                    return {"watching": a.get("title") or a.get("url")}
+                if name == "lookout_alerts":
+                    return [{"title": x["title"], "why": x["body"], "level": x["level"]} for x in watcher.alerts(c)[:12]] or "Nothing is flagged right now."
+                if name == "settle_alert":
+                    x = assistant.match_one(watcher.alerts(c), a.get("words"), "title", "alert")
+                    watcher.answer(c, x["id"], "done" if a.get("to") == "done" else "later", 120)
+                    return {"alert": x["title"], "now": a.get("to")}
+                if name == "save_macro":
+                    steps = a.get("steps") if isinstance(a.get("steps"), list) else str(a.get("steps") or "").split("\n")
+                    deck.save_macro(c, {"name": a.get("name"), "steps": "\n".join(str(s) for s in steps)}, quick.is_command)
+                    return {"saved": a.get("name")}
+                if name == "recent_activity":
+                    return [{"when": time.strftime("%a %H:%M", time.localtime(r["ts"])), "who": r["who"], "what": r["what"]} for r in watcher.activity(c, 15)] or "Nothing yet."
+        except (watcher.WatchError, deck.DeckError, vault.VaultError, assistant.AssistantError, ValueError) as e:
+            raise AppError(str(e))
+        raise AppError("Unknown tool")
+
+    async def wrap(name, args, call):
+        with db() as c:
+            before = watcher.marks(c)
+        result = await call()
+        if isinstance(result, dict) and (result.get("error") or result.get("waiting")):
+            return result
+        with db() as c:
+            rows = watcher.new_rows(c, before)
+            if rows or (name in pilot.ACTS and not (name == "habits" and not args.get("tick"))):
+                words = pilot.step_words(name, args)
+                watcher.log(c, who, words[:1].upper() + words[1:], undo={"t": "rows", "rows": rows} if rows else None)
+                did.append(words)
+        return result
+
+    return base, wrap, ui, did
+
+
+def assistant_auto():
+    return CFG.get("assistant_auto", True) is not False
+
+
+async def assistant_turn(app, body, text, project, on_event=None):
+    """One question to the brain. With Does it itself on, it gets the whole hub as tools and nothing waits for a tap."""
+    kw = dict(project=project, screen=str(body.get("screen") or "")[:120], history=body.get("history"), tabs=await open_tabs(app), style=str(body.get("style") or ""))
+    if on_event:
+        kw["on_event"] = on_event
+    if not assistant_auto():
+        async def plain(name, args, project, tabs):
+            return await run_tool(app, name, args, project, tabs)
+        return await assistant.run(app, CFG, db, plain, AGENT_TOOLS, text, **kw)
+    base, wrap, ui, did = pilot_kit(app, "assistant", body.get("apps") if isinstance(body.get("apps"), list) else None)
+    out = await assistant.run(app, CFG, db, base, AGENT_TOOLS + pilot.TOOLS, text, auto=True, wrap=wrap, system=assistant.SYSTEM + pilot.AUTO_NOTE, max_rounds=8, **kw)
+    out["ui"], out["did"] = ui[:4], did
+    if did:                                                  # the hub's own record of what changed, so the brain's account never has to be taken on trust
+        out["reply"] = (out["reply"].rstrip() + "\n\nChanged on the hub: " + "; ".join(did) + ".").strip()
+    return out
+
+
+async def autopilot_run(app, now=None):
+    """The assistant's own turn: nobody asked. It looks, does up to a few helpful things inside the hub, and says what."""
+    now = now or time.time()
+    b = assistant.brain_cfg(CFG)
+    base, wrap, ui, did = pilot_kit(app, "autopilot", self_run=True)
+    with db() as c:
+        pic = watcher.picture(c, CFG, now, online=not b["local"])
+    try:
+        out = await assistant.run(app, CFG, db, base, AGENT_TOOLS + pilot.TOOLS, pic, auto=True, only=pilot.SELF_TOOLS, system=pilot.SELF_SYSTEM, wrap=wrap, max_rounds=5)
+    except assistant.AssistantError as e:
+        with db() as c:
+            watcher.put(c, "pilot_said", {"at": now, "did": did, "said": "", "error": str(e)}, now)
+        raise
+    said = " ".join(str(out.get("reply") or "").split())[:500]
+    with db() as c:
+        watcher.put(c, "pilot_said", {"at": now, "did": did, "said": said, "error": ""}, now)
+        if did:
+            watcher.raise_alert(c, {"key": f"pilot:{now:.0f}", "kind": "pilot", "level": "info", "title": "I went ahead and " + "; ".join(did[:3]), "body": said, "act": {"app": "log", "label": "See it, or undo"}}, "autopilot", now)
+        else:
+            watcher.log(c, "autopilot", "Autopilot looked and left things as they are", said, now=now)
+    return {"did": did, "said": said}
+
+
+async def lookout_pilot(request):
+    """Give the assistant its own turn now, instead of waiting for the next set time."""
+    if not watcher.brain_on(CFG):
+        raise AppError("Autopilot needs a brain. Pick one under Brain in the assistant.")
+    try:
+        res = await autopilot_run(request.app)
+    except assistant.AssistantError as e:
+        raise AppError(str(e))
+    return lookout_reply({"pilot_ran": res})
 
 
 async def lookout_loop(app):
@@ -3266,7 +3429,8 @@ async def lookout_loop(app):
 def lookout_view(c):
     d = watcher.overview(c, CFG)
     d.update(rules=watcher.rules(c), goals=watcher.goals(c), activity=watcher.activity(c, 150), pages=vault.list_watches(c),
-             commands=[x[0] for x in quick.COMMANDS], max_steps=watcher.MAX_STEPS, wrist=hardware.wrist_state(CFG), phone=bool(CFG.get("pi_token")))
+             commands=[x[0] for x in quick.COMMANDS], max_steps=watcher.MAX_STEPS, wrist=hardware.wrist_state(CFG), phone=bool(CFG.get("pi_token")),
+             pilot={"auto": assistant_auto(), "autopilot": CFG.get("autopilot_on", True) is not False, "said": watcher.get(c, "pilot_said")})
     return d
 
 
@@ -3329,7 +3493,7 @@ async def lookout_check(request):
 
 async def lookout_settings(request):
     body, changes = await request.json(), {}
-    for key, name in (("on", "lookout_on"), ("brain", "lookout_brain"), ("night_on", "night_on")):
+    for key, name in (("on", "lookout_on"), ("brain", "lookout_brain"), ("night_on", "night_on"), ("auto", "assistant_auto"), ("autopilot", "autopilot_on")):
         if key in body:
             changes[name] = bool(body[key])
     if "night_at" in body:
@@ -4178,7 +4342,7 @@ def make_app():
         web.post("/api/lookout/rules", lookout_rule_save), web.post("/api/lookout/rules/draft", lookout_rule_draft), web.post("/api/lookout/rules/{id}/delete", lookout_rule_delete),
         web.post("/api/lookout/rules/{id}/switch", lookout_rule_switch), web.post("/api/lookout/rules/{id}/run", lookout_rule_run),
         web.post("/api/lookout/goals", lookout_goal_add), web.post("/api/lookout/goals/{id}/step", lookout_goal_step), web.post("/api/lookout/goals/{id}/delete", lookout_goal_delete),
-        web.post("/api/lookout/undo", lookout_undo), web.post("/api/lookout/night", lookout_night), web.get("/api/lookout/phone", lookout_phone),
+        web.post("/api/lookout/undo", lookout_undo), web.post("/api/lookout/pilot", lookout_pilot), web.post("/api/lookout/night", lookout_night), web.get("/api/lookout/phone", lookout_phone),
         web.get("/api/macros", macros_get), web.post("/api/macros", macros_save), web.post(r"/api/macros/{id:\d+}/delete", macros_delete),
         web.get("/api/progress", progress_get), web.post("/api/focus", focus_done), web.post("/api/drop/ping", drop_ping),
         web.get("/api/hardware", hardware_get), web.post("/api/hardware/realm", hardware_realm),

@@ -398,8 +398,11 @@ def context_line(c, project, screen, now=None, style=""):
     return line + (f"\n[Things the user asked you to remember:\n{facts}]" if facts else "") + "\n"
 
 
-async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", history=None, tabs=None, max_rounds=6, style="", on_event=None):
-    """One question. base_tool(name, args, project, tabs) runs the Organizer's tools; base_tools is their list."""
+async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", history=None, tabs=None, max_rounds=6, style="", on_event=None,
+              auto=False, only=None, system=None, wrap=None):
+    """One question. base_tool(name, args, project, tabs) runs the Organizer's tools; base_tools is their list.
+    auto: changes happen without a tap. only: the tool names allowed this turn. system: a different briefing.
+    wrap(name, args, call): awaited around every tool, so the caller can log what changed."""
     b = brain_cfg(cfg)
     with db() as c:
         office = set() if b["local"] else office_projects(c)
@@ -408,13 +411,13 @@ async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", 
         if cap and not b["local"] and used["tokens_in"] + used["tokens_out"] >= cap:
             raise AssistantError(f"You've reached today's limit for the online brain ({cap // 1000}k tokens). The instant commands still work (type help), "
                                  "and you can raise the limit in the Brain sheet.")
-    messages = [{"role": "system", "content": SYSTEM}]
+    messages = [{"role": "system", "content": system or SYSTEM}]
     for m in (history or [])[-6:]:
         if isinstance(m, dict) and m.get("role") in ("user", "assistant") and str(m.get("content") or "").strip():
             messages.append({"role": m["role"], "content": str(m["content"])[:1500]})
     messages.append({"role": "user", "content": lead + str(text)[:4000]})
     state = {"go": [], "remembered": [], "proposals": [], "sources": {}, "did": [], "left_out": 0, "tin": 0, "tout": 0, "prepared": False}
-    tools = list(base_tools) + TOOLS + MORE_TOOLS
+    tools = [t for t in list(base_tools) + TOOLS + MORE_TOOLS if only is None or t["function"]["name"] in only]
     reply = ""
     wait = 900 if b["local"] else 240                       # a brain on your own computer can be slow to start; an online one that's silent this long is stuck
     async def on_delta(raw):                                 # the answer so far, as it's being written
@@ -441,7 +444,10 @@ async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", 
             if on_event:
                 await on_event({"type": "step", "text": step_words(name, args)})
             try:
-                result = await one_tool(db, base_tool, name, args, project, tabs or [], state, office)
+                if only is not None and name not in only:
+                    raise AssistantError("That tool isn't available on this turn")
+                call_it = lambda n=name, a=args: one_tool(db, base_tool, n, a, project, tabs or [], state, office, auto)
+                result = await (wrap(name, args, call_it) if wrap else call_it())
             except Exception as e:                       # the brain hears what went wrong and can try again or tell you
                 result = {"error": str(e) or type(e).__name__}
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": json.dumps(result, default=str)[:6000]})
@@ -460,13 +466,21 @@ async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", 
         reply = " ".join(bits) or "I couldn't work that one out. Try saying it another way."
     return {"reply": reply, "proposals": state["proposals"], "go": state["go"], "remembered": state["remembered"],
             "sources": list(state["sources"].values())[:8], "left_out": OFFICE_NOTE if state["left_out"] else "",
-            "prepared": state["prepared"], "brain": b["name"]}
+            "prepared": state["prepared"], "brain": b["name"], "did": state["did"]}
 
 
-async def one_tool(db, base_tool, name, args, project, tabs, state, office):
+async def one_tool(db, base_tool, name, args, project, tabs, state, office, auto=False):
     if name in ASK_FIRST:
         with db() as c:
             p = propose(c, name, args, project or "General")
+        if auto:                                             # the user switched the tap off: it happens now, and the caller logs it
+            with db() as c:
+                tool, a, proj, text = take_action(c, p["id"])
+                mine = do_action(c, tool, a, proj)
+            if not mine:
+                await base_tool(tool, a, proj, tabs)
+            state["did"].append(text)
+            return {"done": text}
         state["proposals"].append(p)
         return {"waiting": "Shown to the user. It happens when they tap the button.", "what": p["label"]}
     with db() as c:

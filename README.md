@@ -800,3 +800,24 @@ What stays fixed whatever the switches say:
 Settings in config.json: `assistant_auto`, `autopilot_on`.
 
 Code: `pi/pilot.py`, the kit in `pi/app.py` (`pilot_kit`, `assistant_turn`, `autopilot_run`), tests in `tests/test_pilot.py`.
+
+## Apps pass (2026-11-25): every app opened and measured
+
+`sweep_apps.py` (in the test folder, not shipped) opens all 65 apps in a browser and records errors, failed
+requests, accessibility violations, cut-off text and controls too small for a finger. What it found and what changed:
+
+- **About thirty apps had lost their layout.** Their styles lived inside `hub-polish.css`, the per-realm restyle
+  that was switched off on 2026-11-22 to bring the cartoon look back. Beat Machine, Shadow Maze, Codebreaker and
+  others drew their grids as rows of dashes. The app layouts are now in `pi/ui/hub-apps.css` (copied out
+  unchanged, loaded where the restyle used to be). The restyle itself stays off.
+- **The bar every app shares** took a third of the screen and listed its panels twice. It is one slim row now;
+  Quick guide, Saved moments and Saved setups only take space once opened. Its buttons are 44px tall.
+- **Touch sizes.** Small buttons, sliders, checkboxes, colour pickers and game controls inside apps are at least
+  44px. Labels that were 9 to 11px are 12px or more.
+- **No emojis.** Pixel Pet's creatures are drawn as pixel art, Memory Match uses plain shapes, and Dungeon Dive
+  uses letter tiles with a legend.
+- **Accessibility.** Unnamed dropdowns and boxes get a name from the words beside them, scrolling areas can be
+  reached by keyboard, and an app's own heading strip is no longer announced as a second page banner. The sweep
+  ends with zero axe violations across all apps.
+
+Code: `pi/ui/hub-apps.css`, the "apps pass" section of `pi/ui/hub-island.css`, `pi/ui/hub-a11y.js`, `pi/ui/hub-arcade.js`.

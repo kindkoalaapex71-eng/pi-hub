@@ -311,3 +311,38 @@ textarea.code { font: 13px/1.45 ui-monospace, Consolas, monospace; min-height: 2
 .lookgoal span { flex: 1; } .lookgoal.done span { text-decoration: line-through; opacity: .65; } .lookgoal small { color: var(--mute); }
 .lookoff { border-style: dashed; } .lookrow.lookoff b { text-decoration: line-through; }
 .lookrow.lookoff { border-style: solid; }
+
+/* ===== apps pass (2026-11-25): what a sweep of all 65 apps found ===== */
+/* the bar every app shares: one slim row, finger-sized buttons, and its panels only take space once opened */
+.app-companion { padding: 8px 12px; margin: 0 0 10px; gap: 8px 12px; }
+.app-companion-main b { display: none; }                      /* "Make more of X" repeated the sheet's title */
+.app-companion-main p { margin: 0; font-size: 13px; white-space: nowrap; }
+.app-companion-category { font-size: 12px; padding: 5px 10px; }
+.app-companion-actions { flex-wrap: nowrap; }
+.app-companion-actions .btn { min-height: 44px; padding: 0 13px; font-size: 13px; white-space: nowrap; }
+.app-companion details:not([open]) { display: none; }         /* the buttons open these; closed, they were three empty rows */
+.app-guide summary, .app-moments summary { display: flex; align-items: center; min-height: 40px; font-size: 14px; }
+.app-guide-copy b { font-size: 14px; } .app-guide-copy p { font-size: 13px; }
+.app-moment-meta small, .app-moment-meta p { font-size: 13px; }
+@media (max-width: 900px) { .app-companion-actions { flex-wrap: wrap; } .app-companion-main p { white-space: normal; } }
+/* touch sizes inside any app */
+#sheet .btn.sm { min-height: 44px; font-size: 14px; }
+#sheet input[type="range"] { min-height: 44px; }
+#sheet input[type="checkbox"], #sheet input[type="radio"] { width: 26px; height: 26px; }
+#sheet input[type="color"] { min-width: 48px; min-height: 44px; }
+#sheet select.field, #sheet select { min-height: 44px; }
+.palette-lock { min-width: 64px; min-height: 44px; font-size: 13px; }
+.palette-color > button:first-child { min-height: 44px; }
+/* pixel pets are drawn, not typed */
+.pixel-pet svg { width: 100%; height: 100%; max-width: 168px; max-height: 168px; image-rendering: pixelated; shape-rendering: crispEdges; }
+/* controls a finger can hit, in the apps that still had small ones */
+#sheet button.tag, #sheet .pickq { min-height: 44px; padding: 0 14px; font-size: 14px; }
+.photo-mode-tab, .photo-primary { min-height: 44px; }
+.inkdot { width: 44px; height: 44px; }
+.pixel-swatch { width: 44px; height: 44px; }
+.code-color { width: 48px; height: 48px; } .code-palette { gap: 12px; }
+.beat-step { min-height: 44px; } .beat-row > b { font-size: 13px; }
+#sheetBody .lab { font-size: 12px; }
+.palette-color > button:first-child, .palette-lock { background: #000c; }
+.palette-color > button:first-child small { font-size: 12px; }
+#sheet .btn.photo-primary { min-height: 44px; }

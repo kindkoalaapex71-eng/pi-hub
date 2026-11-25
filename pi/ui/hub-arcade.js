@@ -29,10 +29,23 @@ function openMoodRoom() {
 
 function openPixelPet() {
   openSheet("pixelpet", "Pixel Pet", (body, tools) => {
-    const key = "pixelPet", pets = ["🦊", "🐙", "🐸", "🐱", "🐉", "🐼"];
+    const key = "pixelPet", pets = [
+      ["Fox", { a: "#f97316", b: "#fff7ed", e: "#1f2937", n: "#111827" }, ["a........a", "aa......aa", "aaa....aaa", "aaaaaaaaaa", "aaeaaaaeaa", "aaaaaaaaaa", "abbaaaabba", ".bbbnnbbb.", "..bbbbbb..", "...bbbb..."]],
+      ["Octopus", { a: "#a78bfa", b: "#ddd6fe", e: "#1f2937" }, ["...aaaa...", "..aaaaaa..", ".aaaaaaaa.", ".aeaaaaea.", ".aaaaaaaa.", ".aabbbbaa.", "aaaaaaaaaa", "a.a.aa.a.a", "a.a.aa.a.a", ".a.a..a.a."]],
+      ["Frog", { a: "#4ade80", b: "#dcfce7", e: "#14532d", n: "#166534" }, [".bb....bb.", "beeb..beeb", "abbaaaabba", "aaaaaaaaaa", "aaaaaaaaaa", "annnnnnnna", "aaaaaaaaaa", ".aabbbbaa.", ".aa.bb.aa.", "aaa....aaa"]],
+      ["Cat", { a: "#fbbf24", b: "#fef3c7", e: "#1f2937", n: "#f472b6" }, ["a........a", "aa......aa", "aaaaaaaaaa", "aaaaaaaaaa", "aeeaaaaeea", "aaaaaaaaaa", "aaabnnbaaa", "aabbbbbbaa", ".aabbbbaa.", "..aaaaaa.."]],
+      ["Dragon", { a: "#f43f5e", b: "#fecdd3", e: "#fde047", n: "#881337" }, ["n..n..n..n", "nn.nnnn.nn", ".aaaaaaaa.", "aaaaaaaaaa", "aeeaaaaeea", "aaaaaaaaaa", "aaanaanaaa", ".abbbbbba.", "..bbbbbb..", "...b..b..."]],
+      ["Panda", { a: "#f8fafc", b: "#1f2937", e: "#f8fafc", n: "#1f2937" }, ["bb......bb", "bbb....bbb", ".aaaaaaaa.", "aaaaaaaaaa", "abbaaaabba", "abebaabeba", "aabaaaabaa", "aaaannaaaa", ".aaaaaaaa.", "..aaaaaa.."]],
+    ];
+    const petSprite = (i) => {
+      const [label, colours, rows] = pets[i % pets.length], NS = "http://www.w3.org/2000/svg";
+      const svg = document.createElementNS(NS, "svg"); svg.setAttribute("viewBox", "0 0 10 10"); svg.setAttribute("role", "img"); svg.setAttribute("aria-label", label);
+      rows.forEach((row, y) => [...row].forEach((ch, x) => { if (!colours[ch]) return; const r = document.createElementNS(NS, "rect"); r.setAttribute("x", x); r.setAttribute("y", y); r.setAttribute("width", 1.02); r.setAttribute("height", 1.02); r.setAttribute("fill", colours[ch]); svg.append(r); }));
+      return svg;
+    };
     let state; try { state = JSON.parse(store.get(key, "{}")); } catch (e) { state = {}; }
     state = { name: "Pip", pet: 0, happy: 65, energy: 72, snacks: 3, ...(state || {}) };
-    const pet = h("div", { className: "pixel-pet", textContent: pets[state.pet % pets.length] }), name = h("input", { className: "field pet-name", maxLength: 16, value: state.name, ariaLabel: "Pet name" }), mood = h("h2"), meters = h("div", { className: "pet-meters" }), snacks = h("span");
+    const pet = h("div", { className: "pixel-pet" }, petSprite(state.pet)), name = h("input", { className: "field pet-name", maxLength: 16, value: state.name, ariaLabel: "Pet name" }), mood = h("h2"), meters = h("div", { className: "pet-meters" }), snacks = h("span");
     const save = () => store.set(key, JSON.stringify(state));
     const paint = () => {
       name.value = state.name; mood.textContent = state.happy > 78 ? `${state.name} is glowing today` : state.energy < 25 ? `${state.name} needs a nap` : `${state.name} is happy you're here`;
@@ -43,7 +56,7 @@ function openPixelPet() {
     name.oninput = () => { state.name = name.value.trim() || "Pip"; save(); paint(); };
     const act = (action) => { action(); state.happy = Math.max(0, Math.min(100, state.happy)); state.energy = Math.max(0, Math.min(100, state.energy)); save(); paint(); };
     const buttons = h("div", { className: "row pet-actions" }, btn("Give a treat", "main", async () => act(() => { if (!state.snacks) return toast("No treats left. Play to earn one!"); state.snacks--; state.happy += 12; })), btn("Play", "", async () => act(() => { state.happy += 20; state.energy -= 18; if (Math.random() > .55) state.snacks++; })), btn("Nap", "", async () => act(() => { state.energy += 32; state.happy += 3; })));
-    const swap = btn("Meet another creature", "sm ghost", async () => { state.pet = (state.pet + 1) % pets.length; save(); pet.textContent = pets[state.pet]; paint(); });
+    const swap = btn("Meet another creature", "sm ghost", async () => { state.pet = (state.pet + 1) % pets.length; save(); fill(pet, petSprite(state.pet)); paint(); });
     fill(body, h("div", { className: "pet-home" }, pet, h("div", { className: "pet-name-row" }, name, snacks), mood, meters, buttons, swap, h("small", { className: "muted", textContent: "Your pet and its little world are saved on this device." })));
     paint();
   });
@@ -54,7 +67,7 @@ function openMemoryMatch() {
     let moves = 0, matched = 0, open = [], locked = false, deck = [];
     const bestKey = "memoryBest", best = () => Number(store.get(bestKey, "0")) || 0;
     const board = h("div", { className: "memory-board" }), score = h("div", { className: "row" }), start = btn("New game", "main", async () => reset());
-    const symbols = ["🌙", "🪐", "🦋", "🍄", "🧿", "🪼", "🌻", "🧩"];
+    const symbols = ["☾", "◆", "▲", "●", "■", "✚", "★", "♪"];
     const paint = () => {
       fill(score, h("b", { className: "grow", textContent: `${matched / 2} of 8 pairs · ${moves} moves` }), h("span", { className: "muted", textContent: best() ? `Best: ${best()} moves` : "Best: not yet" }));
       fill(board, deck.map((value, i) => h("button", { type: "button", className: "memory-card" + (open.includes(i) || deck[i] === "#" ? " up" : ""), ariaLabel: deck[i] === "#" ? `Matched pair ${value}` : open.includes(i) ? `Card ${value}` : "Face-down card", textContent: open.includes(i) || deck[i] === "#" ? value : "✦", onclick: () => flip(i) })));
@@ -93,7 +106,7 @@ function openColorLab() {
     const strip = h("div", { className: "palette-strip" }), favorites = h("div", { className: "palette-favorites" });
     const randomHex = () => "#" + Math.floor(Math.random() * 16777215).toString(16).padStart(6, "0").toUpperCase();
     const paintSaved = () => fill(favorites, h("div", { className: "lab", textContent: "Saved palettes" }), ...saved().slice(0, 8).map((colors, index) => h("button", { type: "button", className: "saved-palette", title: "Load palette", onclick: () => { palette = [...colors]; locked = [false, false, false, false, false]; paint(); } }, ...colors.map((c) => h("i", { style: `background:${c}` })), h("span", { textContent: `Palette ${saved().length - index}` }))));
-    const paint = () => fill(strip, palette.map((color, i) => h("div", { className: "palette-color", style: `--swatch:${color}` }, h("button", { type: "button", title: `Copy ${color}`, onclick: async () => { try { await navigator.clipboard.writeText(color); toast(`Copied ${color}`, "good"); } catch (e) { toast(color); } } }, h("b", { textContent: color }), h("small", { textContent: "COPY" })), h("button", { type: "button", className: "palette-lock" + (locked[i] ? " locked" : ""), title: locked[i] ? "Unlock color" : "Lock color", ariaLabel: locked[i] ? "Unlock color" : "Lock color", textContent: locked[i] ? "🔒" : "◇", onclick: () => { locked[i] = !locked[i]; paint(); } }))));
+    const paint = () => fill(strip, palette.map((color, i) => h("div", { className: "palette-color", style: `--swatch:${color}` }, h("button", { type: "button", title: `Copy ${color}`, onclick: async () => { try { await navigator.clipboard.writeText(color); toast(`Copied ${color}`, "good"); } catch (e) { toast(color); } } }, h("b", { textContent: color }), h("small", { textContent: "COPY" })), h("button", { type: "button", className: "palette-lock" + (locked[i] ? " locked" : ""), title: locked[i] ? "Unlock color" : "Lock color", ariaLabel: locked[i] ? "Unlock color" : "Lock color", textContent: locked[i] ? "Locked" : "Lock", onclick: () => { locked[i] = !locked[i]; paint(); } }))));
     function generate() { palette = palette.length ? palette.map((c, i) => locked[i] ? c : randomHex()) : Array.from({ length: 5 }, randomHex); locked = palette.map((_, i) => locked[i] || false); paint(); }
     const save = btn("Save palette", "main", async () => { const all = saved(); all.unshift([...palette]); store.set(key, JSON.stringify(all.slice(0, 8))); toast("Palette saved", "good"); paintSaved(); });
     fill(body, h("div", { className: "color-lab" }, h("p", { className: "muted", textContent: "Lock the colors you love, remix the rest, and tap a swatch to copy its hex code." }), strip, h("div", { className: "row" }, btn("Generate", "main", async () => generate()), save), favorites));
@@ -149,8 +162,8 @@ function openDungeonDive() {
     const board = h("div", { className: "dungeon-grid" }), status = h("div", { className: "row" }), message = h("p", { className: "muted" });
     const paint = () => {
       fill(status, h("b", { className: "grow", textContent: `♥ ${hp}   ◆ ${gems}/3` }), h("span", { className: "muted", textContent: `${moves} steps` }));
-      fill(board, map.map((_, i) => { const visible = revealed.has(i) || i === player || i === exitAt; let icon = visible ? (i === player ? "🧙" : i === exitAt ? (gems === 3 ? "🚪" : "🔒") : "·") : "?";
-        if (visible && i !== player && i !== exitAt) icon = gemSlots.has(i) ? "💎" : monsterSlots.has(i) ? "👾" : "·";
+      fill(board, map.map((_, i) => { const visible = revealed.has(i) || i === player || i === exitAt; let icon = visible ? (i === player ? "@" : i === exitAt ? (gems === 3 ? "▯" : "▣") : "·") : "?";
+        if (visible && i !== player && i !== exitAt) icon = gemSlots.has(i) ? "◆" : monsterSlots.has(i) ? "M" : "·";
         return h("button", { type: "button", className: `dungeon-cell${visible ? " seen" : ""}${i === player ? " here" : ""}`, textContent: icon, ariaLabel: `Dungeon tile ${i + 1}`, onclick: () => move(i % size - player % size, Math.floor(i / size) - Math.floor(player / size)) }); }));
     };
     const move = (dx, dy) => {
@@ -170,7 +183,7 @@ function openDungeonDive() {
     const keyboard = (e) => { if (sheetName !== "dungeondive") return; const m = { ArrowUp: [0, -1], w: [0, -1], ArrowDown: [0, 1], s: [0, 1], ArrowLeft: [-1, 0], a: [-1, 0], ArrowRight: [1, 0], d: [1, 0] }[e.key]; if (m) { e.preventDefault(); move(...m); } };
     window.addEventListener("keydown", keyboard);
     const cleanup = setInterval(() => { if (sheetName !== "dungeondive") { window.removeEventListener("keydown", keyboard); clearInterval(cleanup); } }, 700);
-    fill(body, h("div", { className: "dungeon" }, status, board, message, arrows, reset, h("small", { className: "muted", textContent: "Find three crystals. Use the arrows or tap an adjacent tile. Sprites cost one heart." })));
+    fill(body, h("div", { className: "dungeon" }, status, board, message, arrows, reset, h("small", { className: "muted", textContent: "Find three crystals. Use the arrows or tap an adjacent tile. Sprites cost one heart. @ is you, ◆ a crystal, M a sprite, ▣ the door (▯ once it opens)." })));
     paint();
   }, { full: true });
 }

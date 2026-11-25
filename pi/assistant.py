@@ -271,7 +271,7 @@ def due_list(c, days=7, project=None, now=None):
     out, seen = [], set()
     for d in planner.deadlines(c, project or None):
         if d["due"] and d["due"] < now + days * 86400:
-            out.append({"title": d["title"], "project": d["project"], "due": d["due"], "late": d["late"], "kind": d["kind"]})
+            out.append({"title": d["title"], "project": d["project"], "due": d["due"], "late": d["due"] < now, "kind": d["kind"]})
             seen.add(d["title"].lower())
     for i in pages.coming_up(c, now, days=days):
         if i["title"].lower() in seen or (project and i.get("course") != project):

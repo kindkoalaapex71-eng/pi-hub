@@ -732,3 +732,45 @@ The hub keeps a small log of what you do and when, and offers things just before
   a brain, and is dropped after 60 days. It is all counting; no brain is involved.
 
 Code: `pi/patterns.py`, `pi/ui/hub-patterns.js`, tests in `tests/test_patterns.py`.
+
+## Lookout: the hub keeps watch and speaks up first
+
+Open **Lookout** in Apps. Everything it finds goes on the pill; anything urgent takes over the screen.
+
+- **Checks, every 5 minutes, no brain.** Due in under 3 hours, late work, three things due one day, two tests on
+  one day, a test in the next 2 days with no study time logged, tonight's work not fitting before bedtime, a grade
+  that dropped, a deadline set on a weekend, the same deadline twice, a turn-in that failed or is about to go, a
+  streak about to end, to-dos sitting for two weeks, a goal step due or overdue, and a watched page that changed.
+  An alert clears itself when the problem goes away.
+- **The brain's second look, at 7:00, 15:00 and 19:00.** The brain you picked reads the same picture and adds up
+  to three things the checks can't see. It only writes alerts and never changes anything. It counts toward the
+  daily limit, and office work is left out for an online brain. Ask it now runs one on the spot.
+- **Three levels.** Urgent pops up over the whole screen and buzzes. Heads-up shows on the pill and the phone page
+  with one buzz. For later sits on the pill. Nothing pops up or buzzes between bedtime and 7 am, and the hub never
+  plays a sound. Each alert has Later, Done and Stop these (switches that kind off; turn it back on in Lookout).
+- **Rules: when this happens, do that.** Triggers: a time of day, a new deadline, a grade change, a watched page
+  changing, some hours before something is due, or any kind of alert. Steps: any instant command, plus
+  `show: words`, `phone: words`, `ask: a question for the brain`, `buzz`, `wake pc` and `send turn-in`.
+  `{title}`, `{class}` and `{when}` stand for whatever set the rule off. Rules run by themselves (each has an
+  Asks you first switch), once per cause and at most 20 times a day. Say a rule in your own words and Draft it
+  fills in the form: common shapes by pattern, the rest by the brain; a step the hub doesn't know is refused.
+- **`send turn-in`** sends, right then, a Canvas turn-in you already typed and scheduled in School. It never writes
+  one and can't send anything else.
+- **Details picked up.** A note that names work and a day ("Calc test on Friday") is offered as a deadline within
+  a few minutes. Nothing is added until you tap.
+- **Night shift, 2:30 am.** Reads the day's notes and offers details worth remembering, makes flashcards for a
+  class with a test in the next 3 days, and writes a short brief for the morning. Needs a brain; with none it does
+  the rule-based parts and says what it skipped.
+- **Goals.** A goal with a date, split into dated steps (by you, by the brain, or weekly check-ins). This week's
+  step shows on the pill and you're told when you fall behind.
+- **Pages.** The page watcher that was already in the Vault, with its changes now raised as alerts.
+- **Activity.** Everything the hub did by itself, newest first, with Undo for things it added.
+- **Phone.** The phone page shows urgent and heads-up alerts and vibrates when a new one arrives, while the page
+  is open. A closed page can't be reached without an outside push service, so that isn't done.
+- **Watch (placeholder, untested).** Set `"watch_url": "http://192.168.x.x/buzz"` in config.json and the hub calls
+  it with `?pattern=300,120,300` (milliseconds on, off, on). Any small Wi-Fi board with a vibration motor on a strap
+  can answer that. Only addresses on your own network are called.
+
+Settings in config.json: `lookout_on`, `lookout_brain`, `lookout_tick` (seconds, 300), `night_on`, `night_at`.
+
+Code: `pi/watcher.py`, `pi/ui/hub-lookout.js`, tests in `tests/test_lookout.py`.

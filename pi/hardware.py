@@ -63,3 +63,51 @@ def light(cfg, realm):
     except Exception as e:
         print(f"[hardware] light failed: {e}")
         return False
+
+
+# ---------------- a buzz on your wrist ----------------
+# PLACEHOLDER, untested: no watch has been picked yet. The hub buzzes anything on your own network that answers a
+# web address, which is the simplest thing a screenless band can be: a small Wi-Fi board (an ESP32, say) with a
+# vibration motor on a strap.
+#   config.json:  "watch_url": "http://192.168.1.50/buzz"
+# The hub calls  <watch_url>?pattern=300,120,300  (milliseconds on, off, on...). Only addresses on your own network
+# are ever called. With no address set this does nothing.
+
+WRIST = {"urgent": [300, 120, 300, 120, 500], "heads": [200], "tap": [60]}
+
+
+def _wrist_url(cfg):
+    import ipaddress
+    from urllib.parse import urlsplit
+    url = str(cfg.get("watch_url") or "").strip()
+    host = (urlsplit(url).hostname or "").lower()
+    if not url.startswith("http://") or not host:
+        return ""
+    if host.endswith((".local", ".lan")) or host == "localhost":
+        return url
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return ""
+    return url if ip.is_private or ip.is_loopback else ""
+
+
+def wrist_state(cfg):
+    return {"set": bool(_wrist_url(cfg))}
+
+
+def wrist(cfg, pattern="heads"):
+    """Buzz the watch, without waiting for it. Returns True if a buzz was sent on its way."""
+    url = _wrist_url(cfg)
+    if not url:
+        return False
+    import threading
+    import urllib.request
+
+    def send():
+        try:                                                # --- the part that reaches the watch (untested) ---
+            urllib.request.urlopen(url + ("&" if "?" in url else "?") + "pattern=" + ",".join(str(n) for n in WRIST.get(pattern, WRIST["heads"])), timeout=3).close()
+        except Exception as e:
+            print(f"[hardware] wrist buzz failed: {e}")
+    threading.Thread(target=send, daemon=True).start()
+    return True

@@ -56,6 +56,7 @@ import daily
 import deck
 import hardware
 import patterns
+import watcher
 
 HERE = Path(__file__).parent
 CONFIG_FILE = HERE / "config.json"
@@ -146,6 +147,7 @@ def init_db():
         nfc.init(c)
         deck.init(c)
         patterns.init(c)
+        watcher.init(c)
 
 
 MATERIAL = {"reply", "note", "photo", "email", "voice", "link", "source"}
@@ -3215,6 +3217,256 @@ async def patterns_forget(request):
         return web.json_response(patterns.overview(c, CFG))
 
 
+# ---------------- lookout (pi/watcher.py): checks, the brain's second look, your rules, the night shift, goals ----------------
+
+def lookout_env(app):
+    """What only the app can do, handed to the watcher: run a command, wake the PC, buzz, ask the brain, send a turn-in."""
+    async def ask(question):
+        b = assistant.brain_cfg(CFG)
+        with db() as c:
+            pic = watcher.picture(c, CFG, online=not b["local"])
+        return await watcher.think(app, CFG, db, [{"role": "system", "content": "Answer the student's standing question in 2 to 4 plain sentences, using only this picture of his work.\n\n" + pic},
+                                                   {"role": "user", "content": question}], 500)
+
+    async def send_turnins(words):
+        """Send, now, turn-ins that are waiting for their time. Only ones you typed and scheduled yourself are ever in that list."""
+        with db() as c:
+            rows = [dict(r) for r in c.execute("SELECT id, title FROM submits WHERE status = 'scheduled' ORDER BY when_at")]
+        rows = [r for r in rows if not words or words.lower() in r["title"].lower() or r["title"].lower() in words.lower()]
+        if not rows:
+            return "Turn-in: none is waiting" + (f" for {words}" if words else "")
+        out = []
+        for r in rows[:3]:
+            ok, said = await submit_send(app, r["id"])
+            out.append(f"{r['title']}: {'sent' if ok else said}")
+        return "Turn-in: " + "; ".join(out)
+
+    def buzz(level):
+        hardware.buzz(CFG, 300 if level == "urgent" else 80)
+        hardware.wrist(CFG, level)
+
+    def wake():
+        if not CFG.get("pc_mac"):
+            raise AppError("no PC network card address is set")
+        send_wake()
+
+    return {"db": db, "cfg": CFG, "quick": quick_answer, "wake": wake, "buzz": buzz, "ask": ask, "send_turnins": send_turnins, "is_command": quick.is_command}
+
+
+async def lookout_loop(app):
+    await asyncio.sleep(float(CFG.get("lookout_start", 25)))
+    while True:
+        try:
+            await watcher.tick(app, lookout_env(app))
+        except Exception as e:
+            print(f"[lookout] problem: {type(e).__name__}: {e}")
+        await asyncio.sleep(float(CFG.get("lookout_tick", 300)))
+
+
+def lookout_view(c):
+    d = watcher.overview(c, CFG)
+    d.update(rules=watcher.rules(c), goals=watcher.goals(c), activity=watcher.activity(c, 150), pages=vault.list_watches(c),
+             commands=[x[0] for x in quick.COMMANDS], max_steps=watcher.MAX_STEPS, wrist=hardware.wrist_state(CFG), phone=bool(CFG.get("pi_token")))
+    return d
+
+
+def lookout_reply(extra=None):
+    with db() as c:
+        return web.json_response({**lookout_view(c), **(extra or {})})
+
+
+async def lookout_get(request):
+    return lookout_reply()
+
+
+async def lookout_now(request):
+    with db() as c:
+        return web.json_response(watcher.now_view(c, CFG))
+
+
+async def lookout_alert(request):
+    body = await request.json()
+    try:
+        with db() as c:
+            watcher.answer(c, body.get("id"), body.get("answer"), body.get("mins") or 30)
+    except (watcher.WatchError, TypeError, ValueError) as e:
+        raise AppError(str(e) or "That one is gone")
+    if body.get("full"):
+        return lookout_reply()
+    with db() as c:
+        return web.json_response(watcher.now_view(c, CFG))
+
+
+async def lookout_act(request):
+    """The button on an alert, for the kinds that change something here: remember a detail, add a deadline, run a rule that asked first."""
+    aid = (await request.json()).get("id")
+    with db() as c:
+        r = c.execute("SELECT * FROM alerts WHERE id = ? AND state = 'new'", (int(aid or 0),)).fetchone()
+    if not r:
+        raise AppError("That one is gone")
+    a = json.loads(r["act"] or "{}")
+    if a.get("rule"):
+        with db() as c:
+            rule = next((x for x in watcher.rules(c) if x["id"] == a["rule"]), None)
+            c.execute("UPDATE alerts SET state = 'done' WHERE id = ?", (r["id"],))
+        if not rule:
+            raise AppError("That rule was removed")
+        said = "; ".join(await watcher.run_rule(lookout_env(request.app), rule, a.get("ctx") or {"key": "hand", "title": ""}, by_hand=True))
+    else:
+        try:
+            with db() as c:
+                said = watcher.act(c, aid)
+        except (watcher.WatchError, planner.PlanError, assistant.AssistantError) as e:
+            raise AppError(str(e))
+    return lookout_reply({"said": said})
+
+
+async def lookout_check(request):
+    body = await request.json()
+    new = await watcher.tick(request.app, lookout_env(request.app), force_brain=bool(body.get("brain")))
+    return lookout_reply({"found": len(new)})
+
+
+async def lookout_settings(request):
+    body, changes = await request.json(), {}
+    for key, name in (("on", "lookout_on"), ("brain", "lookout_brain"), ("night_on", "night_on")):
+        if key in body:
+            changes[name] = bool(body[key])
+    if "night_at" in body:
+        if not re.fullmatch(r"0?[0-6]:[0-5]\d", str(body["night_at"]).strip()):
+            raise AppError("Pick a time between 0:00 and 6:59, like 2:30")
+        changes["night_at"] = str(body["night_at"]).strip()
+    if changes:
+        write_config(changes)
+        with db() as c:
+            watcher.log(c, "you", "Changed lookout settings", ", ".join(f"{k}: {v}" for k, v in changes.items()))
+    return lookout_reply()
+
+
+async def lookout_unmute(request):
+    with db() as c:
+        watcher.unmute(c, (await request.json()).get("kind"))
+    return lookout_reply()
+
+
+async def lookout_rule_save(request):
+    try:
+        with db() as c:
+            watcher.rule_save(c, await request.json(), quick.is_command)
+    except watcher.WatchError as e:
+        raise AppError(str(e))
+    return lookout_reply()
+
+
+async def lookout_rule_draft(request):
+    """A sentence into a rule for you to look over. Common shapes by pattern; anything else by the brain. Nothing is saved here."""
+    text = " ".join(str((await request.json()).get("text") or "").split())[:500]
+    if not text:
+        raise AppError("Say what the rule should do")
+    rule, by = watcher.rule_from_words(text), "pattern"
+    if rule:
+        try:
+            watcher.rule_clean(rule, quick.is_command)
+        except watcher.WatchError:
+            rule = None
+    if not rule:
+        if not watcher.brain_on(CFG):
+            raise AppError("I couldn't turn that into a rule by pattern, and no brain is set up to help. Fill in the form below instead.")
+        try:
+            rule = watcher.pull_json(await watcher.think(request.app, CFG, db, watcher.rule_prompt(text, [x[0] for x in quick.COMMANDS]), 500))
+            rule = watcher.rule_clean(rule if isinstance(rule, dict) else {}, quick.is_command)
+            by = assistant.brain_cfg(CFG)["name"]
+        except (assistant.AssistantError, watcher.WatchError) as e:
+            raise AppError(f"The brain's draft didn't work ({e}). Fill in the form below instead.")
+    return web.json_response({"rule": rule, "by": by})
+
+
+async def lookout_rule_delete(request):
+    with db() as c:
+        watcher.rule_delete(c, request.match_info["id"])
+    return lookout_reply()
+
+
+async def lookout_rule_switch(request):
+    with db() as c:
+        watcher.rule_switch(c, request.match_info["id"], (await request.json()).get("on"))
+    return lookout_reply()
+
+
+async def lookout_rule_run(request):
+    with db() as c:
+        rule = next((x for x in watcher.rules(c) if x["id"] == int(request.match_info["id"])), None)
+    if not rule:
+        raise AppError("That rule was removed")
+    said = await watcher.run_rule(lookout_env(request.app), rule, {"key": f"hand:{time.time():.0f}", "title": rule["name"], "class": "", "when": "now"}, by_hand=True)
+    return lookout_reply({"said": said})
+
+
+async def lookout_goal_add(request):
+    body = await request.json()
+    goal = " ".join(str(body.get("goal") or "").split())
+    try:
+        due = assistant.any_due(str(body.get("when") or ""), default_hour=20)
+    except assistant.AssistantError:
+        raise AppError("Say when it should be done, like dec 20 or in 6 weeks")
+    raw = body.get("steps")
+    texts = [x.strip() for x in (raw.split("\n") if isinstance(raw, str) else raw or []) if str(x).strip()]
+    made_by = ""
+    if goal and not texts and watcher.brain_on(CFG):                 # the brain splits it; if it can't, weekly check-ins are used instead
+        try:
+            got = watcher.pull_json(await watcher.think(request.app, CFG, db, watcher.goal_prompt(goal, due), 500))
+            texts = [str(x) for x in got if isinstance(x, str)][:8] if isinstance(got, list) else []
+            made_by = assistant.brain_cfg(CFG)["name"] if texts else ""
+        except assistant.AssistantError:
+            pass
+    try:
+        with db() as c:
+            watcher.goal_add(c, goal, due, texts, body.get("project") or "", made_by)
+    except watcher.WatchError as e:
+        raise AppError(str(e))
+    return lookout_reply()
+
+
+async def lookout_goal_step(request):
+    body = await request.json()
+    try:
+        with db() as c:
+            watcher.goal_step(c, request.match_info["id"], body.get("i"), body.get("done"))
+    except (watcher.WatchError, TypeError, ValueError) as e:
+        raise AppError(str(e) or "That step is gone")
+    return lookout_reply()
+
+
+async def lookout_goal_delete(request):
+    with db() as c:
+        watcher.goal_delete(c, request.match_info["id"])
+    return lookout_reply()
+
+
+async def lookout_undo(request):
+    try:
+        with db() as c:
+            watcher.undo(c, (await request.json()).get("id"))
+    except (watcher.WatchError, TypeError, ValueError) as e:
+        raise AppError(str(e) or "That one can't be undone")
+    return lookout_reply()
+
+
+async def lookout_night(request):
+    """Run the night shift now instead of waiting for tonight."""
+    res = await watcher.night(request.app, lookout_env(request.app))
+    return lookout_reply({"ran": res})
+
+
+async def lookout_phone(request):
+    try:
+        after = int(request.query.get("after", 0))
+    except ValueError:
+        after = 0
+    with db() as c:
+        return web.json_response(watcher.phone_feed(c, after))
+
+
 SETTINGS = [
     {"key": "llm_url", "label": "Local brain address", "group": "Local brain", "help": "llama-server on this Pi. Leave as is unless you moved it."},
     {"key": "llm_vision", "label": "Read photos", "group": "Local brain", "type": "bool", "help": "Only if a vision model is loaded (see README). Slow on a Pi."},
@@ -3750,12 +4002,13 @@ async def on_startup(app):
     app["flowloop"] = asyncio.create_task(flow_loop(app))
     app["page_watch_loop"] = asyncio.create_task(page_watch_loop(app))
     app["submit_loop"] = asyncio.create_task(submit_loop(app))
+    app["lookout_loop"] = asyncio.create_task(lookout_loop(app))
     await device_door_start(app)
 
 
 async def on_cleanup(app):
     await device_door_stop(app)
-    for k in ("worker", "connectors", "housekeeping", "flowloop", "page_watch_loop"):
+    for k in ("worker", "connectors", "housekeeping", "flowloop", "page_watch_loop", "lookout_loop"):
         app[k].cancel()
     await app["http"].close()
 
@@ -3920,6 +4173,12 @@ def make_app():
         web.post("/api/assistant/photo", photo_note), web.get("/phone", phone_page), web.get("/api/phone", phone_info),
         web.get("/api/patterns", patterns_get), web.get("/api/patterns/now", patterns_now), web.post("/api/patterns/seen", patterns_seen), web.post("/api/patterns/feedback", patterns_feedback),
         web.post("/api/patterns/on", patterns_switch), web.post("/api/patterns/forget", patterns_forget),
+        web.get("/api/lookout", lookout_get), web.get("/api/lookout/now", lookout_now), web.post("/api/lookout/alert", lookout_alert), web.post("/api/lookout/act", lookout_act),
+        web.post("/api/lookout/check", lookout_check), web.post("/api/lookout/settings", lookout_settings), web.post("/api/lookout/unmute", lookout_unmute),
+        web.post("/api/lookout/rules", lookout_rule_save), web.post("/api/lookout/rules/draft", lookout_rule_draft), web.post("/api/lookout/rules/{id}/delete", lookout_rule_delete),
+        web.post("/api/lookout/rules/{id}/switch", lookout_rule_switch), web.post("/api/lookout/rules/{id}/run", lookout_rule_run),
+        web.post("/api/lookout/goals", lookout_goal_add), web.post("/api/lookout/goals/{id}/step", lookout_goal_step), web.post("/api/lookout/goals/{id}/delete", lookout_goal_delete),
+        web.post("/api/lookout/undo", lookout_undo), web.post("/api/lookout/night", lookout_night), web.get("/api/lookout/phone", lookout_phone),
         web.get("/api/macros", macros_get), web.post("/api/macros", macros_save), web.post(r"/api/macros/{id:\d+}/delete", macros_delete),
         web.get("/api/progress", progress_get), web.post("/api/focus", focus_done), web.post("/api/drop/ping", drop_ping),
         web.get("/api/hardware", hardware_get), web.post("/api/hardware/realm", hardware_realm),

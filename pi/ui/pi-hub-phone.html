@@ -58,6 +58,7 @@
     <div id="cards"></div>
   </section>
 
+  <section class="card" id="alertCard" hidden style="border:2px solid #f59e0b"><h2>Heads up</h2><div id="alerts" aria-live="polite"></div><p class="mute" style="font-size:13px;margin:8px 0 0">Keep this page open and your phone buzzes when the hub flags something.</p></section>
   <section class="card"><h2>Start with</h2><div class="first" id="first">Loading…</div></section>
   <section class="card" id="dueCard" hidden><h2>Due</h2><div id="due"></div></section>
   <section class="card" id="remCard" hidden><h2>Reminders</h2><div id="rem"></div></section>
@@ -139,7 +140,22 @@ async function load() {
 async function loadClasses() {
   try { const names = (await api("/api/projects")).projects || []; $("cls").replaceChildren(...["General", ...names.filter((n) => n !== "General")].map((n) => new Option(n, n))); } catch (e) { $("cls").replaceChildren(new Option("General", "General")); }
 }
-setMode("ask"); load(); loadClasses();
+/* what the hub's lookout has flagged: shown here, and a buzz when something new arrives while this page is open */
+let lastAlert = 0; try { lastAlert = Number(localStorage.getItem("piAlert") || 0); } catch (e) {}
+async function loadAlerts() {
+  let f; try { f = await api("/api/lookout/phone?after=" + lastAlert); } catch (e) { return; }
+  $("alertCard").hidden = !f.alerts.length;
+  $("alerts").replaceChildren(...f.alerts.map((a) => el("div", { className: "line" }, el("b", { textContent: (a.level === "urgent" ? "Now: " : "") + a.title }), el("small", { textContent: a.body || "" }))));
+  if (f.new.length) {
+    const urgent = f.alerts.some((a) => f.new.includes(a.id) && a.level === "urgent");
+    try { if (navigator.vibrate) navigator.vibrate(urgent ? [300, 120, 300, 120, 500] : [200]); } catch (e) {}
+    document.title = `(${f.alerts.length}) Pi Hub`;
+  }
+  if (!f.alerts.length) document.title = "Pi Hub";
+  lastAlert = f.last; try { localStorage.setItem("piAlert", String(lastAlert)); } catch (e) {}
+}
+setInterval(loadAlerts, 20000);
+setMode("ask"); load(); loadClasses(); loadAlerts();
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
 </script>
 </body>

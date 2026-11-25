@@ -104,6 +104,7 @@ openAssistant = function (text, mode) {
         if (r.open) { asst.log.shift(); clearInterval(m.clock); assistantPillSet("idle"); r.open === "week" ? openWeek() : openMorning(); return; }
         Object.assign(m, r, { them: r.reply, waiting: false });
         if (r.prepared) { wantReview = true; await refresh(); }
+        if (r.ask) setTimeout(() => ask(r.ask, { brain_only: true }), 60);
         if (r.timer) startTimer(r.timer);
         if (r.reminders || /remind/i.test(t)) readReminders();
         if (!r.instant && Date.now() - t0 > 20000) chime();          // a slow answer: say when it's here
@@ -202,6 +203,7 @@ async function assistantPillAsk(text) {
     Object.assign(m, reply, { them: reply.reply, waiting: false });
     if (reply.prepared) { wantReview = true; await refresh(); }
     if (reply.timer) startTimer(reply.timer);
+    if (reply.ask) { asstKeep(); assistantPillSet("idle"); closeAssistantPill(); openAssistant(); return setTimeout(() => assistantPillAsk(reply.ask), 80); }
     if (reply.reminders || /remind/i.test(text)) readReminders();
     asstKeep();
     assistantPillSet("done", { text, result: m, detail: reply.reply, onOpen: () => openAssistant() });
@@ -270,7 +272,7 @@ function tickTimer() {
   const paint = () => {
     if (!asst.timer) return;
     const left = (asst.timer.end - Date.now()) / 1000;
-    if (left <= 0) { const m = asst.timer.mins; stopTimer(true); chime(); toast(`${m} minute${m === 1 ? "" : "s"} are up. Take a break.`, "good", 12000); return; }
+    if (left <= 0) { const m = asst.timer.mins; stopTimer(true); chime(); toast(`${m} minute${m === 1 ? "" : "s"} are up. Take a break.`, "good", 12000); api("/api/focus", { mins: m }).then(() => { if (typeof readProgress === "function") readProgress(); }).catch(() => null); return; }
     islandShow("timer", { first: 1, text: `Focus ${mmss(left)}`, sub: "Tap to stop the timer", run: () => stopTimer() });
   };
   paint(); asst.tick = setInterval(paint, 1000);

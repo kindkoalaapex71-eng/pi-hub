@@ -24,8 +24,8 @@
   button { cursor: pointer; font-weight: 700; white-space: nowrap; }
   button.main { background: var(--acc); color: var(--on); border-color: transparent; }
   button:disabled { opacity: .5; }
-  .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-bottom: 10px; }
-  .tabs button { padding: 0 4px; font-size: 15px; } .tabs button[aria-pressed="true"] { background: var(--acc); color: var(--on); border-color: transparent; }
+  .tabs { display: grid; grid-template-columns: repeat(5, 1fr); gap: 5px; margin-bottom: 10px; }
+  .tabs button { padding: 0 2px; font-size: 14px; } .tabs button[aria-pressed="true"] { background: var(--acc); color: var(--on); border-color: transparent; }
   .stack { display: flex; flex-direction: column; gap: 8px; }
   #said { white-space: pre-wrap; overflow-wrap: anywhere; } #said.bad { color: var(--bad); } #said:empty { display: none; }
   .line { display: flex; justify-content: space-between; gap: 10px; padding: 9px 0; border-top: 1px solid var(--line); } .line:first-of-type { border-top: 0; }
@@ -45,10 +45,12 @@
       <button type="button" data-mode="note" aria-pressed="false">Note</button>
       <button type="button" data-mode="todo" aria-pressed="false">To-do</button>
       <button type="button" data-mode="remind" aria-pressed="false">Remind</button>
+      <button type="button" data-mode="send" aria-pressed="false">Send</button>
     </div>
     <form id="form" class="stack">
       <input id="text" autocomplete="off" enterkeyhint="send" aria-label="What to send">
       <div class="row" id="extra" hidden><select id="cls" aria-label="Which class" hidden></select><input id="when" autocomplete="off" placeholder="When: tomorrow at 4pm" aria-label="When" hidden></div>
+      <label id="photoRow" class="mute" hidden style="display:none;flex-direction:column;gap:6px;font-size:14px">Or a photo<input id="photo" type="file" accept="image/*" style="padding:10px"></label>
       <button class="main" type="submit" id="send">Ask</button>
     </form>
     <div class="chips" id="chips"></div>
@@ -66,10 +68,11 @@
 if (location.hash.startsWith("#token=")) { try { localStorage.setItem("piToken", decodeURIComponent(location.hash.slice(7))); } catch (e) {} history.replaceState(null, "", location.pathname); }
 const $ = (id) => document.getElementById(id);
 const el = (tag, props, ...kids) => { const e = Object.assign(document.createElement(tag), props || {}); e.append(...kids.filter((k) => k != null)); return e; };
-async function api(path, body) {
+async function api(path, body, raw) {
   let t = ""; try { t = localStorage.getItem("piToken") || ""; } catch (e) {}
   const opt = { method: body === undefined ? "GET" : "POST", headers: t ? { Authorization: "Bearer " + t } : {} };
-  if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
+  if (raw) { opt.headers["Content-Type"] = body.type || "image/jpeg"; opt.body = body; }
+  else if (body !== undefined) { opt.headers["Content-Type"] = "application/json"; opt.body = JSON.stringify(body); }
   let r; try { r = await fetch(path, opt); } catch (e) { throw new Error("Can't reach the hub. Is your phone on the same Wi-Fi, or on Tailscale?"); }
   const data = await r.json().catch(() => ({}));
   if (r.status === 401 || r.status === 403) throw new Error(data.error && /off/.test(data.error) ? "Remote access is off on the Pi." : "This phone isn't signed in to the hub. Open the link from the hub's Phone app once.");
@@ -77,7 +80,7 @@ async function api(path, body) {
   return data;
 }
 
-const MODES = { ask: ["Ask", "Ask, or a command like due", "Ask"], note: ["Save note", "A note to save", "Save note"], todo: ["Add to-do", "Something to do", "Add to-do"], remind: ["Set reminder", "Remind me to…", "Set reminder"] };
+const MODES = { ask: ["Ask", "Ask, or a command like due", "Ask"], note: ["Save note", "A note to save", "Save note"], todo: ["Add to-do", "Something to do", "Add to-do"], remind: ["Set reminder", "Remind me to…", "Set reminder"], send: ["Send", "A link or some words for the hub's inbox", "Send to the hub"] };
 let mode = "ask";
 function setMode(m) {
   mode = m;
@@ -85,6 +88,7 @@ function setMode(m) {
   $("text").placeholder = MODES[m][1]; $("send").textContent = MODES[m][2];
   $("cls").hidden = m !== "note"; $("when").hidden = m !== "remind"; $("extra").hidden = m !== "note" && m !== "remind";
   $("chips").hidden = m !== "ask";
+  $("photoRow").hidden = m !== "send"; $("photoRow").style.display = m === "send" ? "flex" : "none";
   $("text").focus();
 }
 document.querySelectorAll(".tabs button").forEach((b) => { b.onclick = () => setMode(b.dataset.mode); });
@@ -100,10 +104,14 @@ function showCards(r) {
   }));
 }
 async function send(text) {
-  const t = String(text || "").trim(); if (!t) return $("text").focus();
-  $("send").disabled = true; say(mode === "ask" ? "Thinking…" : "Saving…"); $("cards").replaceChildren();
+  const t = String(text || "").trim(), file = mode === "send" ? $("photo").files[0] : null; if (!t && !file) return $("text").focus();
+  $("send").disabled = true; say(mode === "ask" ? "Thinking…" : mode === "send" ? "Sending…" : "Saving…"); $("cards").replaceChildren();
   try {
-    if (mode === "remind") {
+    if (mode === "send") {                              // lands in the hub's inbox, and the hub's screen shows it arriving
+      if (file) { await api("/api/inbox/photo" + (t ? "?caption=" + encodeURIComponent(t) : ""), file, true); await api("/api/drop/ping", { what: "photo" }); $("photo").value = ""; }
+      else { await api("/api/inbox/text", { text: t }); await api("/api/drop/ping", { what: /^https?:\/\/\S+$/i.test(t) ? "link" : "note" }); }
+      say("Sent. It's in your hub's inbox.");
+    } else if (mode === "remind") {
       if (!$("when").value.trim()) throw new Error("Say when, like tomorrow at 4pm.");
       await api("/api/assistant/reminder", { act: "add", text: t, when: $("when").value.trim() }); say("Reminder set."); $("when").value = "";
     } else {

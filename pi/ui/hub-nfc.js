@@ -14,6 +14,8 @@ const NFC_IDEAS = [   // starting points: tapping one fills in the form, nothing
   ["Workbench", "clock", "", "Tap in when you start, tap out when you stop, and the hours add up. Name what you're clocking."],
   ["Decision coin", "command", "flip a coin", "Heads or tails, settled by the hub."],
   ["Sketchpad", "app", "ink", "A tag on your stylus case opens Pages, ready to write."],
+  ["PC card", "wake", "PC", "A card that wakes your PC from across the room."],
+  ["Macro token", "command", "run ", "Runs one of your macros. Finish the command with the macro's name."],
 ];
 
 function openNfc() {
@@ -31,6 +33,7 @@ function openNfc() {
         if (k === "open") arg = h("select", { className: "field grow" }, [["home", "Home"], ["school", "School"], ["research", "Research"], ["office", "Office"], ["coding", "Coding"]].map(([v, t]) => new Option(t, v)), d.places.map((p) => new Option(p, p)));
         else if (k === "app") arg = h("select", { className: "field grow" }, APPS.map((a) => new Option(a[1], a[0])));
         else if (k === "command") { arg = h("input", { className: "field grow", placeholder: "A command, like timer 25 or done: water", autocomplete: "off" }); arg.setAttribute("list", "nfcCmds"); }
+        else if (k === "wake") { arg = h("input", { type: "hidden", value: "PC" }); fill(argBox, arg, h("span", { className: "muted", textContent: "Sends the wake signal to your PC. It uses the PC's network card address from Connect." })); return; }
         else arg = h("input", { className: "field grow", placeholder: "What you're clocking, like Science Olympiad", autocomplete: "off" });
         if (keep) arg.value = keep;
         fill(argBox, arg);

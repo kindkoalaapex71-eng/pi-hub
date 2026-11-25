@@ -36,7 +36,7 @@ class NfcTests(Base):
     async def test_setting_up_tags(self):
         st, out = await self.call("GET", "/api/nfc")
         self.assertEqual((out["tags"], out["state"]), ([], {"reader": False, "reader_ever": False, "unknown": ""}))
-        self.assertEqual(set(out["kinds"]), {"open", "app", "command", "clock"})
+        self.assertEqual(set(out["kinds"]), {"open", "app", "command", "clock", "wake"})
         await self.call("POST", "/api/projects", {"name": "Calculus", "kind": "school"})
         out, t = await self.add(name="Calc binder", uid="04:A2:1B:9C", kind="open", arg="calculus")
         self.assertEqual((t["uid"], t["arg"], t["does"]), ("04a21b9c", "Calculus", "Opens Calculus"))                   # the id is tidied, the class matched to its real name

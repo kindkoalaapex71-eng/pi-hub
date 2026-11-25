@@ -58,6 +58,7 @@ COMMANDS = [
     ("usage", "How much the brain was used today"),
     ("morning", "The morning page: today at a glance"),
     ("weekly review", "The last seven days, and a plan for the next seven"),
+    ("run homework start", "Run one of your macros by name"),
     ("help", "This list"),
 ]
 
@@ -440,6 +441,10 @@ def c_review(c, m, ctx):
     return out("Opening your weekly review.", open="week")
 
 
+def c_run(c, m, ctx):
+    return {"macro_run": m.group("rest"), "strict": bool(m.group("sep"))}       # the app runs the macro's steps (pi/deck.py)
+
+
 def c_usage(c, m, ctx):
     u, cap = assistant.today_use(c, ctx["now"]), assistant.daily_cap(ctx["cfg"])
     used = u["tokens_in"] + u["tokens_out"]
@@ -512,6 +517,7 @@ RULES = [  # (regex on the whole message, function, needs the database)
     (rf"(timer|focus|pomodoro)(\s+(for\s+)?(?P<n>\d+)(\s*min(ute)?s?)?)?{_Q}", c_timer),
     (rf"(what )?(time|date|day)( is it)?{_Q}|what'?s the (time|date){_Q}", c_time),
     (rf"(usage|how much have i used){_Q}", c_usage),
+    (r"(run|macro)\s*(?P<sep>[:\-])?\s+(?P<rest>.+)", c_run),
     (rf"(good )?morning( page| screen)?{_Q}", c_morning),
     (rf"(my )?(weekly|week in) review{_Q}|review (my|the) week{_Q}", c_review),
     (rf"(recent|latest|newest)( notes)?(\s+in\s+(?P<rest>.+?))?{_Q}", c_recent),

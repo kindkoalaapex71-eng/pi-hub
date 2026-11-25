@@ -19,7 +19,7 @@ import json
 import re
 import time
 
-KINDS = {"open": "Open a class, project or realm", "app": "Open an app", "command": "Run an assistant command", "clock": "Tap in, tap out (count hours)"}
+KINDS = {"open": "Open a class, project or realm", "app": "Open an app", "command": "Run an assistant command", "clock": "Tap in, tap out (count hours)", "wake": "Wake the PC"}
 REALMS = ("home", "school", "research", "office", "coding")
 READER_FRESH = 90            # the reader says hello every 30 s; quiet for longer than this means it's not connected
 
@@ -57,6 +57,8 @@ def describe(t):
         return f"Opens the {arg} app"
     if kind == "command":
         return f'Runs "{arg}"'
+    if kind == "wake":
+        return "Wakes the PC"
     return f"Clocks {arg} in and out"
 
 
@@ -78,6 +80,8 @@ def check(c, kind, arg, is_command):
     arg = " ".join(str(arg or "").split())
     if kind not in KINDS:
         raise NfcError("Pick what the tag does")
+    if kind == "wake":
+        return "PC"
     if not arg:
         raise NfcError({"open": "Pick what it opens", "app": "Pick the app", "command": "Type the command", "clock": "Name what you're clocking, like Science Olympiad"}[kind])
     if kind == "open" and arg.lower() not in REALMS:
@@ -180,6 +184,8 @@ def tapped(c, tag, now=None):
             return {"kind": "clock", "say": f"Stopped {arg}: {span(now - running['start'])} this time, {span(total)} in total."}
         c.execute("INSERT INTO nfc_sessions (tag_id, label, start) VALUES (?,?,?)", (tag["id"], arg, now))
         return {"kind": "clock", "say": f"Started {arg}. Tap again when you stop."}
+    if kind == "wake":
+        return {"kind": "wake", "say": ""}                   # the app sends the wake signal
     return {"kind": "command", "command": arg}
 
 

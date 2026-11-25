@@ -53,6 +53,8 @@ import assistant
 import quick
 import nfc
 import daily
+import deck
+import hardware
 
 HERE = Path(__file__).parent
 CONFIG_FILE = HERE / "config.json"
@@ -141,6 +143,7 @@ def init_db():
         devices.init(c)
         assistant.init(c)
         nfc.init(c)
+        deck.init(c)
 
 
 MATERIAL = {"reply", "note", "photo", "email", "voice", "link", "source"}
@@ -2714,7 +2717,7 @@ async def assistant_ask(request):
     app = request.app
     project = str(body.get("project") or "").strip()
     if not body.get("brain_only"):                      # plain commands are answered by rules: instant, free, and they work with no brain at all
-        fast = quick.handle(db, text, project, {"search": search_notes, "add_note": add_note, "cfg": CFG})
+        fast = quick_answer(text, project)
         if fast:
             return web.json_response(fast)
 
@@ -2862,9 +2865,17 @@ def nfc_do(tag=None, uid=None):
     with db() as c:
         payload = nfc.tapped(c, tag) if tag else nfc.unknown(c, uid)
     if payload["kind"] == "command":
-        result = quick.handle(db, payload["command"], "", {"search": search_notes, "add_note": add_note, "cfg": CFG})
+        result = quick_answer(payload["command"], "")
+        if result and result.pop("ask", None):               # a tag never calls the brain: the macro's ask step is left out
+            result["reply"] = result["reply"].rsplit("Now asking the brain:", 1)[0].rstrip() + "\n\n(The ask step was skipped: a tag never calls the brain. Run it from the Macros app for that.)"
         payload["result"] = result or quick.out("That command isn't one the hub knows any more. Edit this tag in NFC shortcuts.")
         payload["say"] = payload["result"]["reply"]
+    if payload["kind"] == "wake":
+        try:
+            send_wake()
+            payload["say"] = "Wake signal sent to the PC."
+        except AppError as e:
+            payload["say"], payload["bad"] = str(e), True
     with db() as c:
         nfc.event(c, tag, payload)
     return payload
@@ -2892,6 +2903,7 @@ async def nfc_tap(request):
     with db() as c:
         nfc.reader_seen(c)
         tag = nfc.find(c, uid=uid)
+    hardware.buzz(CFG)                                       # a real tap gets a real buzz, when a motor is wired up
     return web.json_response(nfc_do(tag, uid))
 
 
@@ -2981,6 +2993,106 @@ async def phone_info(request):
     """What the Phone app on the hub shows: where to point your phone, and whether the remote door is on."""
     port = request.url.port or 8800
     return web.json_response({"remote_on": bool(CFG.get("pi_token")), "wifi": f"http://{lan_address()}:{port}/phone"})
+
+
+# ---------------- macros, progress, things sent from the phone, and the pins (pi/deck.py, pi/hardware.py) ----------------
+
+def quick_answer(text, project=""):
+    """Instant commands, plus "run <macro>": each instant step runs by rules; an ask step is handed back for the screen to send."""
+    env = {"search": search_notes, "add_note": add_note, "cfg": CFG}
+    fast = quick.handle(db, text, project, env)
+    if not fast or "macro_run" not in fast:
+        return fast
+    with db() as c:
+        try:
+            m = deck.find_macro(c, fast["macro_run"])
+        except deck.DeckError as e:
+            return quick.out(str(e)) if fast.get("strict") else None      # "run me through the chain rule" is a question, not a macro
+    parts, ask = [], ""
+    for step in m["steps"]:
+        if re.match(r"ask\s*:", step, re.I):
+            ask = step.split(":", 1)[1].strip()
+            continue
+        r = quick.handle(db, step, project, env)
+        parts.append((step, r if r and "macro_run" not in r else quick.out("That step isn't a command the hub knows any more.")))
+    with db() as c:
+        deck.ran(c, m["id"])
+    return deck.merge(m["name"], parts, ask)
+
+
+def macros_view(c):
+    return {"macros": deck.macros(c), "commands": [x[0] for x in quick.COMMANDS], "max_steps": deck.MAX_STEPS}
+
+
+async def macros_get(request):
+    with db() as c:
+        return web.json_response(macros_view(c))
+
+
+async def macros_save(request):
+    body = await request.json()
+    try:
+        with db() as c:
+            deck.save_macro(c, body, quick.is_command)
+            return web.json_response(macros_view(c))
+    except deck.DeckError as e:
+        raise AppError(str(e))
+
+
+async def macros_delete(request):
+    with db() as c:
+        deck.delete_macro(c, request.match_info["id"])
+        return web.json_response(macros_view(c))
+
+
+async def progress_get(request):
+    with db() as c:
+        return web.json_response(deck.progress(c))
+
+
+async def focus_done(request):
+    """A focus timer ran all the way to the end."""
+    try:
+        with db() as c:
+            deck.log_focus(c, (await request.json()).get("mins"))
+            return web.json_response(deck.progress(c))
+    except deck.DeckError as e:
+        raise AppError(str(e))
+
+
+DROPS = {"note": "a note", "link": "a link", "photo": "a photo"}
+
+
+async def drop_ping(request):
+    """The phone page just put something in the inbox: tell the hub's screens so they can show it arriving."""
+    what = DROPS.get((await request.json()).get("what"))
+    if not what:
+        raise AppError("Unknown kind of drop")
+    with db() as c:
+        nfc.event(c, None, {"kind": "drop", "say": f"From your phone: {what}. It's in your inbox."})
+    hardware.buzz(CFG)
+    return web.json_response({"ok": True})
+
+
+async def hardware_get(request):
+    return web.json_response(hardware.state(CFG))
+
+
+async def hardware_realm(request):
+    """The Pi's own screen changed realm: the desk light follows (when one is wired up)."""
+    if not is_local(request):
+        return web.json_response({"ok": False})
+    return web.json_response({"ok": hardware.light(CFG, str((await request.json()).get("realm") or ""))})
+
+
+def send_wake():
+    import socket
+    packet = magic_packet(CFG.get("pc_mac"))
+    target = CFG.get("pc_broadcast") or "255.255.255.255"
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for port in (9, 7):
+            sock.sendto(packet, (target, port))
 
 
 SETTINGS = [
@@ -3161,13 +3273,7 @@ def magic_packet(mac):
 
 async def pc_wake(request):
     """Wake-on-LAN: works when the Pi and PC share a network and the PC allows it (often wired only)."""
-    import socket
-    packet = magic_packet(CFG.get("pc_mac"))
-    target = CFG.get("pc_broadcast") or "255.255.255.255"
-    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        for port in (9, 7):
-            sock.sendto(packet, (target, port))
+    send_wake()
     return web.json_response({"message": "Wake signal sent. If the PC wakes, the PC hub dot turns green in a minute."})
 
 
@@ -3691,6 +3797,9 @@ def make_app():
         web.post("/api/assistant/forget", assistant_forget), web.post("/api/assistant/brain", assistant_brain), web.post("/api/assistant/test", assistant_test),
         web.get("/api/assistant/morning", daily_morning), web.get("/api/assistant/week", daily_week), web.post("/api/assistant/week/accept", daily_week_accept),
         web.post("/api/assistant/photo", photo_note), web.get("/phone", phone_page), web.get("/api/phone", phone_info),
+        web.get("/api/macros", macros_get), web.post("/api/macros", macros_save), web.post(r"/api/macros/{id:\d+}/delete", macros_delete),
+        web.get("/api/progress", progress_get), web.post("/api/focus", focus_done), web.post("/api/drop/ping", drop_ping),
+        web.get("/api/hardware", hardware_get), web.post("/api/hardware/realm", hardware_realm),
         web.get("/api/nfc", nfc_get), web.post("/api/nfc", nfc_save), web.post(r"/api/nfc/{id:\d+}/delete", nfc_delete), web.post(r"/api/nfc/{id:\d+}/link", nfc_link),
         web.post(r"/api/nfc/{id:\d+}/try", nfc_try), web.post("/api/nfc/tap", nfc_tap), web.post("/api/nfc/reader", nfc_reader_hello), web.get("/api/nfc/events", nfc_events),
         web.post("/api/assistant/reminder", assistant_reminder), web.post("/api/assistant/limit", assistant_limit), web.post("/api/ai-usage/plan", ai_plan_note),

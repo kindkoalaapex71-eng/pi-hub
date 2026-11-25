@@ -39,7 +39,7 @@ class DailyTests(Base):
         self.assertIn("Nothing is due this week", m["first"]["text"]); self.assertIn(m["hello"], ("Good morning", "Good afternoon", "Good evening"))
         await self.call("POST", "/api/projects", {"name": "Calculus", "kind": "school"})
         await self.call("POST", "/api/deadlines", {"project": "Calculus", "title": "Problem set 9", "kind": "assignment", "due": time.time() - 3600})
-        await self.call("POST", "/api/deadlines", {"project": "Calculus", "title": "Unit 6 quiz", "kind": "exam", "due": time.time() + 26 * 3600})
+        await self.call("POST", "/api/deadlines", {"project": "Calculus", "title": "Unit 6 quiz", "kind": "exam", "due": time.time() + 20 * 3600})      # today or tomorrow, whatever the hour
         await self.call("POST", "/api/habits", {"title": "Read 20 minutes"})
         await self.call("POST", "/api/assistant/reminder", {"act": "add", "text": "Email Ms Lee", "when": "in 1 minute"})
         st, m = await self.call("GET", "/api/assistant/morning")

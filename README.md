@@ -662,3 +662,29 @@ chat. The dock's Assistant button is gone; Camera, Recorder and Note now sit bef
   (the Pi's own screen, or remote access turned on).
 
 Code: `pi/daily.py`, `pi/ui/hub-daily.js`, `pi/ui/pi-hub-phone.html`, tests in `tests/test_daily.py`.
+
+## Macros, progress, boot screen and the rest of the deck
+
+- **Macros** (in Apps). One big button that runs several steps. A step is an instant command; at most one line
+  can start with `ask:` to send a question to the brain after the other steps. Run one by tapping it, by typing
+  `run` and its name, or from an NFC tag (a tag skips the `ask:` step, since a tag never calls the brain).
+- **Progress** (in Apps). XP, level and a day streak. Nothing is stored: XP is counted from what's really saved
+  (a deadline handed in 25, a to-do 8, a habit day 5, a finished 25 minute focus timer 10, an hour clocked at a
+  tag 10, a note 2). Undo the thing and its XP goes too. Your level shows on the pill's avatar.
+- **Boot screen.** The first time the page opens in a sitting, an energy core shows while the hub checks the Pi,
+  memory, the PC hub and the brain. Tap the core to boost it, or Skip. It never waits longer than about 3.5
+  seconds. Turn it off in Controls.
+- **Pill.** Your avatar and level when idle; while the assistant is busy, a running focus timer gets its own
+  bubble beside the pill.
+- **Controls** (tap the clock). Wake the PC, sounds, the morning page and boot screen switches, the Pi's
+  temperature and memory, and what's wired to the pins.
+- **Swipe the review queue.** Drag a waiting message right to send it, left to cancel. The buttons still work.
+- **Fuel gauge.** The Brain sheet shows how much of today's limit an online brain has left.
+- **NFC.** A tag can now wake the PC, and a tag can run a macro (`run` and its name).
+- **Send from your phone.** The phone page has a Send tab: a link, some words or a photo lands in the hub's
+  inbox, and the hub's screen shows a ripple along the top edge. Stick an NFC sticker that holds the `/phone`
+  link on the hub and tapping your phone to it opens the page.
+- **Pins (placeholder).** `pi/hardware.py` has a buzz for a vibration motor (on a tap or a drop) and a desk light
+  that follows the realm. With no pins set in config.json it does nothing. It has not run on real pins.
+
+Code: `pi/deck.py`, `pi/hardware.py`, `pi/ui/hub-deck.js`, tests in `tests/test_deck.py`.

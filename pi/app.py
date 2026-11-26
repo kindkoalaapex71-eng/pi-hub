@@ -3182,6 +3182,8 @@ async def patterns_seen(request):
     key = str(body.get("key") or "")
     realm, _, name = key.partition("/")
     with db() as c:
+        if realm == "app":                                   # an app from the Apps page, by its name (letters, digits and spaces only)
+            return web.json_response({"ok": bool(re.fullmatch(r"[\w &'+-]{2,40}", name)) and patterns.log(c, "open", key)})
         if realm not in ("school", "research", "office", "coding") or (name and not c.execute("SELECT 1 FROM projects WHERE name = ?", (name,)).fetchone()):
             return web.json_response({"ok": False})
         return web.json_response({"ok": patterns.log(c, "open", key)})

@@ -21,7 +21,7 @@ function paintNow(box) {
   if (!box) return;
   fill(box, (pat.now.suggestions || []).map((s) => {
     const say = async (answer) => { try { await api("/api/patterns/feedback", { id: s.id, answer }); } catch (e) {} toast(answer === "never" ? "Okay, I won't suggest that again." : "Okay, not today.", "good"); readPatterns(); };
-    const run = () => { if (s.act.go) { closeAssistantPill(); go(...s.act.go); patternsSoon(6500); } else assistantPillAsk(s.act.cmd); };
+    const run = () => { if (s.act.app) { const a = APPS.find((x) => x[1] === s.act.app); closeAssistantPill(); if (a) a[5](); else toast("That app isn't here any more", "bad"); } else if (s.act.go) { closeAssistantPill(); go(...s.act.go); patternsSoon(6500); } else assistantPillAsk(s.act.cmd); };
     return h("div", { className: "island-now" }, h("b", { textContent: s.text }), h("small", { textContent: s.why }),
       s.answer ? h("div", { className: "island-answer", textContent: s.answer }) : null,
       h("div", { className: "island-chips" }, h("button", { type: "button", className: "island-chip main", textContent: s.answer ? "Show it in full" : s.label, onclick: run }),

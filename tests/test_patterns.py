@@ -189,6 +189,20 @@ class PatternTests(Base):
             late = daily.tonight(c, {"bedtime": "22:00"}, base.replace(hour=20).timestamp())                            # already past your usual time: start now
             self.assertEqual((late["usually"], late["blocks"][0]["time"]), ("", "8:05 pm"))
 
+    async def test_an_app_you_usually_open_is_offered_by_name(self):
+        st, r = await self.call("POST", "/api/patterns/seen", {"kind": "open", "key": "app/Flashcards"})
+        self.assertEqual(r, {"ok": True})
+        st, r = await self.call("POST", "/api/patterns/seen", {"kind": "open", "key": "app/<script>"})
+        self.assertEqual(r, {"ok": False})                                                                          # only plain names are logged
+        with pi.db() as c:
+            c.execute("DELETE FROM activity")
+            for i, t in enumerate(self.days):
+                midnight = datetime.datetime.combine(datetime.datetime.fromtimestamp(t).date(), datetime.time()).timestamp()
+                c.execute("INSERT INTO activity (ts, kind, key) VALUES (?, 'cmd', 'tasks')", (max(midnight + 60, t - 6 * 3600),))
+                if i < 6:
+                    c.execute("INSERT INTO activity (ts, kind, key) VALUES (?, 'open', 'app/Flashcards')", (t - 300,))
+            got = patterns.suggest(c, self.now)
+        self.assertEqual([(s["act"], "open Flashcards" in s["text"]) for s in got], [({"app": "Flashcards"}, True)])
 
 if __name__ == "__main__":
     unittest.main()

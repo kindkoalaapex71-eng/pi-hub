@@ -821,3 +821,23 @@ requests, accessibility violations, cut-off text and controls too small for a fi
   ends with zero axe violations across all apps.
 
 Code: `pi/ui/hub-apps.css`, the "apps pass" section of `pi/ui/hub-island.css`, `pi/ui/hub-a11y.js`, `pi/ui/hub-arcade.js`.
+
+## Things every app can do (2026-11-25)
+
+Added to the bar at the top of each of the 65 apps, so they all get these at once (`pi/ui/hub-app-extras.js`):
+
+- **Ask.** Ask the assistant about what's on this app's screen. The screen's words go with the question, except in
+  project apps when the brain is online (they can show office work), where only the question is sent.
+- **To notes.** Saves the words on screen as a note in a class or project you pick.
+- **Remind me.** A reminder to come back to this app: in an hour, tonight, tomorrow, or a time you type.
+- **More.** The guide, saved moments and saved setups (moved here), how much you've used this app with a five-week
+  heat map and a streak, and **Today's three**: three apps picked for the day, two minutes in each.
+- **Nudges.** After 45 minutes in one app, a line suggesting a break. After 20 minutes in a game, a line that says
+  what's due next. Each shows once per sitting.
+- **Patterns learns apps.** Opening an app is logged by its name, so the pill can offer the app you usually open
+  about now.
+
+Ask needs a brain; nothing else does. Use counts and Today's three stay in the browser. Logins gets none of the
+reading features. The ideas came from open-source apps on GitHub: the heat map and streak from Pomotroid and
+neumanos, the break reminder and the play nudge from Super Productivity, daily quests from neumanos, and saving
+to linked notes from anywhere from Logseq. No code was copied.

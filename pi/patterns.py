@@ -157,6 +157,8 @@ def _quiet(c, now):
 
 def action(p, focus_mins=25):
     """What one tap would do."""
+    if p["kind"] == "open" and p["key"].startswith("app/"):        # an app, opened by its name
+        return {"app": p["key"][4:]}
     if p["kind"] == "open":
         return {"go": p["key"].split("/", 1)}
     if p["kind"] == "macro":

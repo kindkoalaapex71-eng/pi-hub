@@ -346,3 +346,15 @@ textarea.code { font: 13px/1.45 ui-monospace, Consolas, monospace; min-height: 2
 .palette-color > button:first-child, .palette-lock { background: #000c; }
 .palette-color > button:first-child small { font-size: 12px; }
 #sheet .btn.photo-primary { min-height: 44px; }
+
+/* things every app can do (hub-app-extras.js) */
+.appx-panel { grid-column: 1 / -1; display: flex; flex-direction: column; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 14px; background: color-mix(in srgb, var(--surface) 92%, var(--acc)); }
+.appx-panel[hidden] { display: none; }
+.appx-panel .grow { min-width: 0; } .appx-panel .field { width: 100%; }
+.appx-two { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; } .appx-two .col { gap: 6px; }
+.appx-heat { display: grid; grid-template-columns: repeat(35, minmax(0, 1fr)); gap: 3px; max-width: 520px; }
+.appx-heat i { aspect-ratio: 1; border-radius: 4px; background: color-mix(in srgb, var(--mute) 22%, transparent); }
+.appx-heat i.on { background: #2dd4bf; }
+#sheet .btn.appx-done { border-color: #2dd4bf; }
+#sheetBody.app-focus-view .appx-panel { display: none; }
+@media (max-width: 760px) { .appx-two { grid-template-columns: 1fr; } }

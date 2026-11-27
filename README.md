@@ -841,3 +841,7 @@ Ask needs a brain; nothing else does. Use counts and Today's three stay in the b
 reading features. The ideas came from open-source apps on GitHub: the heat map and streak from Pomotroid and
 neumanos, the break reminder and the play nudge from Super Productivity, daily quests from neumanos, and saving
 to linked notes from anywhere from Logseq. No code was copied.
+
+### Coding is shown as Projects (2026-11-27)
+
+The fourth realm holds hardware builds as well as code, so everywhere you see its name it now says **Projects**: the Home card, the page heading, the trail at the top, What's next, NFC tags, the feature list and the T3 Code messages. Only the name changed. Inside, the key is still `coding` (the address is `#/coding`, the files are `hub/coding.py` and friends), so saved home order, NFC tags, patterns and rules keep working. "open projects", "open builds" and "open hardware" go there, "open coding" still does, and the assistant accepts either word. Where this README says Coding, read Projects.

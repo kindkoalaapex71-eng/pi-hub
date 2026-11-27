@@ -52,7 +52,7 @@ def span(secs):
 def describe(t):
     kind, arg = t["kind"], t["arg"] or ""
     if kind == "open":
-        return "Opens " + (arg.capitalize() if arg.lower() in REALMS else arg)
+        return "Opens " + (("Projects" if arg.lower() == "coding" else arg.capitalize()) if arg.lower() in REALMS else arg)
     if kind == "app":
         return f"Opens the {arg} app"
     if kind == "command":

@@ -76,7 +76,7 @@
   const waitPill = h("button", { id: "pl-wait", type: "button" });
   let current = "", lastFocus = null;
 
-  const REALM_NAME = { home: "Home", school: "School", research: "Research", office: "Office", coding: "Coding" };
+  const REALM_NAME = { home: "Home", school: "School", research: "Research", office: "Office", coding: "Projects" };
   const PANELS = {
     brain: { title: "Your second brain", project: true },
     apps: { title: "Apps" },

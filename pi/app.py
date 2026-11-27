@@ -3282,6 +3282,7 @@ def pilot_kit(app, who, apps=None, self_run=False):
                 return {"opened": hit[0][1]}
             if name == "show_screen":
                 realm = str(a.get("realm") or "").strip().lower()
+                realm = "coding" if realm == "projects" else realm          # the Coding realm is shown as Projects
                 if realm not in assistant.REALMS:
                     raise AppError("realm must be one of " + ", ".join(assistant.REALMS))
                 route, proj = ([] if realm == "home" else [realm]), str(a.get("project") or "").strip()

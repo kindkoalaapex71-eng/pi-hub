@@ -68,7 +68,7 @@ async def _call(method, path, *, token=None, form=None, body=None, query=None, b
             async with http.request(method, url, headers=headers, data=form, json=body, params=query) as r:
                 data = await r.json(content_type=None)
                 if r.status == 401:
-                    raise T3Error("T3 Code no longer accepts this connection. Pair again on the T3 Code page in Coding.")
+                    raise T3Error("T3 Code no longer accepts this connection. Pair again on the T3 Code page in Projects.")
                 if r.status >= 400:
                     why = (data or {}).get("reason") or (data or {}).get("message") or (data or {}).get("_tag") if isinstance(data, dict) else ""
                     raise T3Error(f"T3 Code said no ({r.status}{': ' + str(why) if why else ''})")
@@ -125,7 +125,7 @@ def _token():
     if not s.get("token"):
         raise T3Error("NOT_PAIRED")
     if (s.get("expires") or 0) <= time.time():
-        raise T3Error("The connection to T3 Code ran out. Pair again on the T3 Code page in Coding.")
+        raise T3Error("The connection to T3 Code ran out. Pair again on the T3 Code page in Projects.")
     return s["token"], s.get("base") or base_url(s)
 
 

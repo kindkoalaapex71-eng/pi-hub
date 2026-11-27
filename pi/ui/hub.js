@@ -79,7 +79,7 @@ function critter(seed, size, color) {
 const creature = (seed, size, color) => h("span", { className: "mon-body", innerHTML: critter(hash(String(seed)), size, color) });
 
 /* ---------- navigation ---------- */
-const REALMS = { school: "School", research: "Research", office: "Office", coding: "Coding" };
+const REALMS = { school: "School", research: "Research", office: "Office", coding: "Projects" };          // the key stays "coding"; it shows as Projects (software and hardware)
 const VIEWS = {};                       // realm -> async (route) => void, filled in by hub-realms.js
 const view = $("view");
 let route = [], renderId = 0, paintedId = -1, ticker = null, onState = null, lastRealm = "home";
@@ -220,7 +220,7 @@ const ART = {
   office: `<div class="art"></div><svg class="draw" viewBox="0 0 290 330" preserveAspectRatio="none"><rect x="150" y="30" width="112" height="92" rx="8" fill="#1b2740" stroke="#44372a" stroke-width="3"/><path d="M150 76h112M206 30v92" stroke="#44372a" stroke-width="3"/><circle cx="232" cy="52" r="7" fill="#f6e7c1" opacity=".8"/><g class="lamp"><path d="M40 150l34-84 34 84z" fill="#f5a524" opacity=".16"/><path d="M58 66h32l10 26H48z" fill="#f5a524"/></g><path d="M74 92v60M56 152h36" stroke="#b1a28d" stroke-width="4" stroke-linecap="round"/><rect x="0" y="152" width="290" height="6" fill="#44372a"/></svg>`,
   coding: `<div class="art"></div><svg class="draw" viewBox="0 0 290 330" preserveAspectRatio="none"><rect x="24" y="26" width="242" height="150" rx="12" fill="#16112a" stroke="#302757" stroke-width="2"/><g stroke-width="7" stroke-linecap="round"><path d="M44 54h66" stroke="#b99cf5"/><path d="M60 76h110" stroke="#7fe0e6"/><path d="M60 98h72" stroke="#8ce8b0"/><path d="M60 120h130" stroke="#b99cf5" opacity=".6"/><path d="M44 142h40" stroke="#f5c97b"/></g><rect class="caret" x="92" y="134" width="9" height="16" fill="#ece7fb"/></svg>`,
 };
-const REALM_LINE = { school: "Deadlines, notes and study, class by class.", research: "Ask your AI team. Read what they found.", office: "Kind Koalas HQ: Coco, the team, grants and volunteers.", coding: "Your repos, your PC, your coding agent." };
+const REALM_LINE = { school: "Deadlines, notes and study, class by class.", research: "Ask your AI team. Read what they found.", office: "Kind Koalas HQ: Coco, the team, grants and volunteers.", coding: "Software and hardware builds: repos, devices, your PC." };
 VIEWS.home = async (r, show) => {
   const hr = new Date().getHours(), hello = hr < 5 ? "Up late" : hr < 12 ? "Good morning" : hr < 17 ? "Good afternoon" : "Good evening";
   let now = { deadlines: [], flows: [], inbox: 0, tasks: [], events: [] };
@@ -264,6 +264,7 @@ function localIntent(text) {
   const t = text.toLowerCase().replace(/[.!?]+$/, "").trim(), m = t.match(/^(?:open|go to|show(?: me)?|take me to)\s+(?:the\s+|my\s+)?(.+)$/); if (!m) return null;
   const what = m[1].replace(/\s+(realm|page|screen|app)$/, "");
   if (REALMS[what]) return () => go(what);
+  if (/^(projects?|builds?|hardware)$/.test(what)) return () => go("coding");          // the realm is shown as Projects
   if (what === "home") return () => go();
   if (/^(connect|connectors?|settings)$/.test(what)) return () => { location.href = "/connectors"; };
   if (/idea/.test(what)) return openIdeas;

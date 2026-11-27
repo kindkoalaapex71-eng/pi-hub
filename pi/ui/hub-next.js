@@ -43,7 +43,7 @@ function askCard(a, after) {
     return send(act.answer, act.value);
   })));
   buttons();
-  fill(card, h("span", { className: "k", textContent: { school: "School", research: "Research", office: "Office", coding: "Coding", home: "Pi Hub" }[a.realm] || "Pi Hub" }), h("h2", { textContent: a.q }), a.why ? h("div", { className: "muted", textContent: a.why }) : null, row);
+  fill(card, h("span", { className: "k", textContent: { school: "School", research: "Research", office: "Office", coding: "Projects", home: "Pi Hub" }[a.realm] || "Pi Hub" }), h("h2", { textContent: a.q }), a.why ? h("div", { className: "muted", textContent: a.why }) : null, row);
   return card;
 }
 

@@ -27,7 +27,7 @@ TOOLS = [
         "run a macro, set a reminder, quiz, check habits, and so on. Examples: 'timer 25', 'focus on essay draft', 'plan tonight', 'todo: buy poster board', 'run homework start', 'quiz me calculus'.",
         {"text": _S}, ["text"]),
     _fn("open_app", "Open one of the hub's apps on the screen right now. name is a few words from the app's name.", {"name": _S}, ["name"]),
-    _fn("show_screen", "Go to a place on the screen right now. realm is home, school, research, office or coding; project is a class or project name.", {"realm": _S, "project": _S}, ["realm"]),
+    _fn("show_screen", "Go to a place on the screen right now. realm is home, school, research, office or coding (coding is the realm shown as Projects: software and hardware builds); project is a class or project name.", {"realm": _S, "project": _S}, ["realm"]),
     _fn("make_rule", "Make a rule that runs by itself: when something happens, do steps. when_kind: time (when_arg 'HH:MM daily|weekdays|weekends'), deadline (a new deadline appears), "
         "grade (a grade changes), page (a watched page changes), due_in (when_arg = hours before something is due), alert (when_arg = any). "
         "Each step is an instant command, or 'show: words', 'phone: words', 'ask: question', 'buzz'. {title} {class} {when} stand for what set it off.",

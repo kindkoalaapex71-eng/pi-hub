@@ -224,7 +224,7 @@ TOOLS = [
     _fn("goals", "The user's goals and their steps.", {"project": _S}),
     _fn("study_status", "How many flashcards are due for review, class by class."),
     _fn("remember", "Keep a fact the user told you for later (a rule, a preference, how a class works).", {"text": _S, "project": _S}, ["text"]),
-    _fn("open_screen", "Offer a button that opens a screen. realm is home, school, research, office or coding. project is a class or project name. "
+    _fn("open_screen", "Offer a button that opens a screen. realm is home, school, research, office or coding (coding is the realm shown as Projects: software and hardware builds). project is a class or project name. "
         "tab is notes, study or deadlines for a class; memory or ask for a research project.", {"realm": _S, "project": _S, "tab": _S}, ["realm"]),
 ]
 REALMS = ("home", "school", "research", "office", "coding")
@@ -370,6 +370,7 @@ def own_tool(c, name, args, project, state):
         return {"remembered": True}
     if name == "open_screen":
         realm = str(args.get("realm") or "").strip().lower()
+        realm = "coding" if realm == "projects" else realm          # the Coding realm is shown as Projects
         if realm not in REALMS:
             raise AssistantError("realm must be one of " + ", ".join(REALMS))
         route = [] if realm == "home" else [realm]

@@ -151,13 +151,13 @@ class AssistantTests(Base):
         self.assertEqual([d["title"] for d in home["rundown"]["due"]], ["Unit 6 quiz"]); self.assertEqual(home["rundown"]["later"], 1)
         self.assertIn(home["rundown"]["title"], ("This morning", "This afternoon", "This evening"))
         self.assertTrue(home["rundown"]["ask"]["q"]); self.assertEqual(b.seen, [])
-        self.assertEqual(home["brain"], {"name": "The Pi's own brain", "local": True, "own": True, "model": "", "url": "", "has_key": False})
+        self.assertEqual(home["brain"], {"name": "The Pi's own brain", "local": True, "own": True, "model": "", "url": "", "has_key": False, "relay": False, "fell_back": ""})
 
     async def test_picking_a_brain(self):
         st, out = await self.call("POST", "/api/assistant/brain", {"pick": "inkling"})
         self.assertEqual(st, 502)                                                                                      # online needs a key
         st, out = await self.call("POST", "/api/assistant/brain", {"pick": "inkling", "key": "sk-secret-123"})
-        self.assertEqual(out["brain"], {"name": "inkling 2 mini (online)", "local": False, "own": False, "model": "thinkingmachines/inkling-2-mini", "url": "https://openrouter.ai/api", "has_key": True})
+        self.assertEqual(out["brain"], {"name": "inkling 2 mini (online)", "local": False, "own": False, "model": "thinkingmachines/inkling-2-mini", "url": "https://openrouter.ai/api", "has_key": True, "relay": False, "fell_back": ""})
         st, home = await self.call("GET", "/api/assistant/home")
         st, settings = await self.call("GET", "/api/settings")
         self.assertNotIn("sk-secret-123", json.dumps(home) + json.dumps(settings))                                      # the key is never sent back

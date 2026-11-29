@@ -84,6 +84,9 @@ class LookoutTests(Base):
         with pi.db() as c:
             planner.add_deadline(c, "Calculus", "Problem set 7", self.now + 2 * 3600)
             watcher.sync(c, watcher.scan(c, pi.CFG, self.now), self.now)
+            for x in watcher.alerts(c, self.now):                           # run on a Saturday or Sunday, the "set for a weekend, is that right?" check joins it
+                if x["kind"] == "wkend":
+                    watcher.answer(c, x["id"], "done", now=self.now)
             a = watcher.alerts(c, self.now)[0]
         st, now = await self.call("GET", "/api/lookout/now")
         self.assertEqual((st, now["on"], now["count"]), (200, True, 1))

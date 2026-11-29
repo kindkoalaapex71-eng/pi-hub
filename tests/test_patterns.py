@@ -82,7 +82,8 @@ class PatternTests(Base):
         kind = "wd" if datetime.datetime.fromtimestamp(self.now).weekday() < 5 else "we"
         self.assertEqual({k for k in found if k.startswith("time|")}, {f"time|cmd|tasks|{kind}", f"time|open|school/Calculus|{kind}", f"time|cmd|due|{kind}", f"time|cmd|timer|{kind}"})
         cal = found[f"time|open|school/Calculus|{kind}"]
-        self.assertEqual((cal["days"], cal["of"]), (6, 8)); self.assertTrue(cal["text"].startswith("You usually open Calculus around "))
+        self.assertEqual(cal["days"], 6); self.assertIn(cal["of"], (7, 8));          # 8 weekend days reach back past the four weeks it looks at
+        self.assertTrue(cal["text"].startswith("You usually open Calculus around "))
         self.assertEqual(found["then|cmd|due|cmd|timer"]["text"], "After you check what's due, you usually start a focus timer.")
         self.assertEqual(found["then|cmd|due|cmd|timer"]["why"], "4 of the last 5 times.")
 

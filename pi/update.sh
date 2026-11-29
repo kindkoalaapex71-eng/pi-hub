@@ -13,6 +13,8 @@ APP_DIR="$(pwd)"
 ZIP="${1:-}"
 [ -n "$ZIP" ] && [ -f "$ZIP" ] || { echo "Usage: bash update.sh path/to/pi-hub-pi-XXXX.zip"; exit 1; }
 
+# Everything below sits inside { ... } so bash reads it all before running it: this file replaces itself half way through.
+{
 echo "== Backing up the brain first =="
 mkdir -p backups
 if [ -f memory.db ]; then
@@ -22,6 +24,12 @@ src = sqlite3.connect("memory.db"); dst = sqlite3.connect(f"backups/memory-{time
 src.backup(dst); dst.close(); src.close()
 PY
 fi
+
+echo "== Keeping a copy of the version you have now (to go back to if the new one won't start) =="
+OLD="backups/code-before-update"
+rm -rf "$OLD"; mkdir -p "$OLD"
+cp "$APP_DIR"/*.py "$APP_DIR"/*.html "$APP_DIR"/*.sh "$OLD"/ 2>/dev/null || true
+[ -d "$APP_DIR/ui" ] && cp -r "$APP_DIR/ui" "$OLD/ui"
 
 echo "== Unpacking the new version =="
 TMP="$(mktemp -d)"
@@ -47,6 +55,22 @@ fi
 
 echo "== Restarting =="
 systemctl --user restart researchhub.service
-sleep 3
+PORT="$(.venv/bin/python -c "import json;print(json.load(open('config.json')).get('port', 8800))" 2>/dev/null || echo 8800)"
+UP=""
+for _ in $(seq 1 30); do                               # give it a minute to come up
+  sleep 2
+  if curl -fs -o /dev/null --max-time 3 "http://127.0.0.1:$PORT/"; then UP=1; break; fi
+done
+if [ -z "$UP" ]; then
+  echo "!! The new version didn't start. Putting the old one back."
+  cp "$OLD"/*.py "$OLD"/*.html "$OLD"/*.sh "$APP_DIR"/ 2>/dev/null || true
+  [ -d "$OLD/ui" ] && cp -r "$OLD"/ui/* "$APP_DIR/ui"/
+  systemctl --user restart researchhub.service
+  echo "The old version is back and running. Nothing of yours was changed. Tell Claude what the log says:"
+  journalctl --user -u researchhub.service -n 25 --no-pager || true
+  exit 1
+fi
 bash doctor.sh || true
 echo "Updated. Reload the touch screen page (or reboot) to see the new screens."
+exit 0
+}

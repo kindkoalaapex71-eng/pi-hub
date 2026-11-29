@@ -19,7 +19,14 @@ case "$MODEL_NAME" in
   *) echo "Note: built and tuned for a Raspberry Pi 5. It should still work, but the local brain may be slow." ;;
 esac
 if [ -z "${BRAIN:-}" ] && [ "$MEM_MB" -lt 6000 ]; then BRAIN=small; echo "Under 6 GB RAM: using the smaller 1.5B model."; fi
-if [ "${BRAIN:-}" = "small" ]; then
+LLM_EXTRA=""
+if [ "${BRAIN:-}" = "minicpm" ]; then
+  # MiniCPM5 2B (OpenBMB, Apache 2.0): stronger at tools and code than the Qwen models, but it thinks before every answer,
+  # so it suits the background jobs (Lookout, night shift) better than chat. Run with:  BRAIN=minicpm ./install.sh
+  # Without --min-p 0 and --repeat-penalty 1.15 it repeats itself forever (OpenBMB's own note).
+  MODEL_REPO="openbmb/MiniCPM5-2B-GGUF"; LLM_EXTRA=" --min-p 0 --repeat-penalty 1.15"
+  if [ "$MEM_MB" -lt 6000 ]; then MODEL_FILE="MiniCPM5-2B-Q4_K_M.gguf"; else MODEL_FILE="MiniCPM5-2B-Q8_0.gguf"; fi
+elif [ "${BRAIN:-}" = "small" ]; then
   MODEL_FILE="qwen2.5-1.5b-instruct-q4_k_m.gguf"; MODEL_REPO="Qwen/Qwen2.5-1.5B-Instruct-GGUF"
 else
   MODEL_FILE="qwen2.5-3b-instruct-q4_k_m.gguf"; MODEL_REPO="Qwen/Qwen2.5-3B-Instruct-GGUF"
@@ -97,7 +104,7 @@ Description=Research Hub local brain (llama-server)
 [Service]
 Environment=LD_LIBRARY_PATH=$(dirname "$LLAMA_BIN")
 # -np 1: one conversation slot, so the cached Organizer instructions are reused on every request.
-ExecStart=$LLAMA_BIN -m $APP_DIR/models/$MODEL_FILE --jinja -c 8192 -np 1 -t 4 --host 127.0.0.1 --port 8080
+ExecStart=$LLAMA_BIN -m $APP_DIR/models/$MODEL_FILE --jinja -c 8192 -np 1 -t 4$LLM_EXTRA --host 127.0.0.1 --port 8080
 Nice=5
 Restart=always
 RestartSec=5

@@ -56,6 +56,9 @@ import daily
 import deck
 import hardware
 import patterns
+import cards
+import lessons
+import watchlist
 import pilot
 import watcher
 
@@ -71,6 +74,9 @@ DEFAULTS = {
     "learn_url": "",                # LearnHarness on the PC; blank = the hub's PC on port 3000
     "groq_api_key": "",
     "assistant_url": "",      # the assistant's brain; blank = the model on this Pi (llm_url)
+    "voice_words": "",        # extra words for speech-to-text (commas between); class and project names are added by themselves
+    "assistant_relay": False,  # True: the address is a free pool (FreeLLMAPI) that passes questions on to online companies
+    "assistant_fallback": True,  # the chosen brain is down or over its limit: the Pi's own brain answers instead
     "assistant_model": "",
     "assistant_key": "",
     "assistant_daily_tokens": 200000,     # an online brain stops for the day after this many tokens; 0 = no limit
@@ -662,6 +668,20 @@ async def relay_cancel(request):
     return web.json_response(await hub(request.app, "POST", f"/api/pending/{pid}/cancel", {}))
 
 
+def hotwords():
+    """The names you say most (classes, research projects, repos, plus your own list), given to the speech-to-text as a hint.
+    Office names are left out, since the audio goes to an online service."""
+    try:
+        with db() as c:
+            office = assistant.office_projects(c)
+            names = [r["name"] for r in c.execute("SELECT name FROM projects WHERE kind IN ('school', 'research') ORDER BY name") if r["name"] not in office]
+    except Exception:
+        names = []
+    extra = [w.strip() for w in str(CFG.get("voice_words") or "").split(",") if w.strip()]
+    out = ", ".join(dict.fromkeys(extra + names))
+    return out[:600].rsplit(",", 1)[0] if len(out) > 600 else out
+
+
 async def transcribe(request):
     if not CFG["groq_api_key"]:
         raise AppError("The Groq key isn't set in config.json, so voice is off")
@@ -671,6 +691,9 @@ async def transcribe(request):
     form = FormData()
     form.add_field("file", audio, filename="speech.webm", content_type=request.content_type or "audio/webm")
     form.add_field("model", "whisper-large-v3-turbo")
+    words = hotwords()
+    if words:                                # your own names, so "AP Chem" isn't heard as "a p come"
+        form.add_field("prompt", words)
     try:
         async with request.app["http"].post("https://api.groq.com/openai/v1/audio/transcriptions", data=form,
                                             headers={"Authorization": "Bearer " + CFG["groq_api_key"]},
@@ -2700,9 +2723,22 @@ async def webhook_in(request):
 
 # ---------------- the assistant (pi/assistant.py): one conversation that knows the hub and can do things on it ----------------
 
+async def card_get(request):
+    """One answer card, filled in from what is saved (pi/cards.py). The same cards the assistant can put in the chat."""
+    q = request.query
+    try:
+        with db() as c:
+            return web.json_response(cards.build(c, q.get("card"), q.get("project") or "", q.get("days")))
+    except cards.CardError as e:
+        raise AppError(str(e))
+
+
 def brain_public():
     b = assistant.brain_cfg(CFG)
-    return {"name": b["name"], "local": b["local"], "own": b["own"], "model": b["model"], "url": "" if b["own"] else b["url"], "has_key": bool(b["key"])}
+    fell = assistant.FELL_BACK if not b["own"] and assistant.FELL_BACK.get("at", 0) > time.time() - 3600 else {}
+    return {"name": b["name"], "local": b["local"], "own": b["own"], "model": b["model"], "url": "" if b["own"] else b["url"], "has_key": bool(b["key"]),
+            "relay": bool(CFG.get("assistant_relay")), "fell_back": fell.get("why", "")}
+
 
 
 async def open_tabs(app):
@@ -2825,19 +2861,30 @@ async def assistant_brain(request):
     body = await request.json()
     pick = body.get("pick")
     if pick == "own":
-        changes = {"assistant_url": "", "assistant_model": "", "assistant_key": ""}
+        changes = {"assistant_url": "", "assistant_model": "", "assistant_key": "", "assistant_relay": False}
     elif pick in assistant.PRESETS:
         key = str(body.get("key") or "").strip()
         if not key and not (CFG.get("assistant_key") and CFG.get("assistant_url") == assistant.PRESETS[pick]["url"]):
             raise AppError("Paste the key first")
-        changes = {"assistant_url": assistant.PRESETS[pick]["url"], "assistant_model": assistant.PRESETS[pick]["model"]}
+        changes = {"assistant_url": assistant.PRESETS[pick]["url"], "assistant_model": assistant.PRESETS[pick]["model"], "assistant_relay": False}
         if key:
             changes["assistant_key"] = key
     elif pick == "custom":
         url = str(body.get("url") or "").strip()
         if not re.match(r"https?://[^\s/]+", url):
             raise AppError("The address should start with http:// or https://")
-        changes = {"assistant_url": url, "assistant_model": str(body.get("model") or "").strip(), "assistant_key": str(body.get("key") or "").strip()}
+        changes = {"assistant_url": url, "assistant_model": str(body.get("model") or "").strip(), "assistant_key": str(body.get("key") or "").strip(), "assistant_relay": False}
+    elif pick == "pool":
+        # FreeLLMAPI on your own computer: many companies' free tiers behind one address. It is on your network, but what
+        # you ask still goes out to those companies, so it is treated as an online brain (office notes are never sent).
+        url, key = str(body.get("url") or "").strip(), str(body.get("key") or "").strip()
+        if not re.match(r"https?://[^\s/]+", url):
+            raise AppError("The address should start with http://, like http://your-pc:3001/v1")
+        if not key and not (CFG.get("assistant_key") and CFG.get("assistant_relay") and CFG.get("assistant_url") == url):
+            raise AppError("Paste the pool's key first (FreeLLMAPI shows it on its dashboard)")
+        changes = {"assistant_url": url, "assistant_model": str(body.get("model") or "").strip() or "auto", "assistant_relay": True}
+        if key:
+            changes["assistant_key"] = key
     else:
         raise AppError("Pick a brain first")
     write_config(changes)
@@ -3646,6 +3693,8 @@ SETTINGS = [
     {"key": "learn_url", "label": "LearnHarness address", "group": "LearnHarness (School)",
      "help": "Leave blank to use the PC hub's computer on port 3000 (shared with  tailscale serve --bg --http=3000 http://127.0.0.1:3000)."},
     {"key": "groq_api_key", "label": "Groq key", "group": "Voice", "secret": True, "help": "Free at console.groq.com. Turns speech into text."},
+    {"key": "voice_words", "label": "Words it should know", "group": "Voice",
+     "help": "Names and odd words you say a lot, with commas between them. Your class and project names are added by themselves."},
     {"key": "assistant_url", "label": "Assistant brain address", "group": "Assistant brain",
      "help": "Blank uses the model on this Pi. Anything that speaks the OpenAI chat format works. An online address means your questions and the notes it looks up go to that company."},
     {"key": "assistant_model", "label": "Model name", "group": "Assistant brain", "help": "For example thinkingmachines/inkling-2-mini."},
@@ -4187,6 +4236,8 @@ def make_app():
     app["login_state"] = {}      # what the last Logins check found (kept in memory only)
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)
+    lessons.setup(app, db)       # Lessons: step-by-step lessons, class paths, wiring guides (pi/lessons.py)
+    watchlist.setup(app, db)     # Watchlist: YouTube videos, notes, finds, followed channels (pi/watchlist.py)
     app.add_routes([
         web.get("/", index),
         web.get("/classic", classic),
@@ -4199,6 +4250,7 @@ def make_app():
         web.post("/api/watch", watch),
         web.post("/api/watches/{id}/dismiss", watch_dismiss),
         web.post("/api/transcribe", transcribe),
+        web.get("/api/card", card_get),
         web.post("/api/coco", coco),
         web.get("/api/projects", projects),
         web.post("/api/projects", project_add),

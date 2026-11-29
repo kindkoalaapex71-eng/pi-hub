@@ -83,6 +83,7 @@ openAssistant = function (text, mode) {
       h("div", { className: "msg them" + (m.failed ? " bad" : ""), textContent: m.them }),
       m.quiz ? quiz(m) : null,
       (m.proposals || []).map((p) => proposal(m, p)),
+      (m.cards || []).map((k) => typeof asstCard === "function" ? asstCard(k) : null),
       (m.go || []).length ? h("div", { className: "row" }, m.go.map((g) => btn(g.label, "sm", () => { closeSheet(); go(...g.route); }))) : null,
       (m.remembered || []).map((t) => h("div", { className: "muted asstnote", textContent: "Remembered: " + t })),
       (m.sources || []).length ? h("div", { className: "col", style: "gap:6px" }, m.instant ? null : h("span", { className: "muted asstnote", textContent: "From your notes" }), m.sources.slice(0, m.instant ? 8 : 4).map(source)) : null,
@@ -294,14 +295,20 @@ function openBrain() {
     const model = h("input", { className: "field", placeholder: "Model name, like inkling-2-mini", autocomplete: "off", value: b.local && !b.own ? b.model : "" });
     const cap = h("input", { className: "field", type: "number", min: "0", step: "50", value: String(Math.round(home.limit / 1000)), style: "width:120px", ariaLabel: "Daily limit in thousands of tokens" });
     const on = (yes) => (yes ? tag("In use", "good") : null);
+    const poolUrl = h("input", { className: "field grow", placeholder: "Address, like http://your-pc:3001/v1", autocomplete: "off", value: b.relay ? b.url : "" });
+    const poolKey = h("input", { className: "field", type: "password", placeholder: b.relay && b.has_key ? "Key saved" : "The pool's key", autocomplete: "off" });
     fill(body,
       h("div", { className: "card col" }, h("div", { className: "row" }, h("b", { textContent: "Now: " + b.name }), check), status_,
+        b.fell_back ? h("span", { className: "muted", textContent: "In the last hour this brain didn't answer, so the small brain on the Pi answered instead. Reason: " + b.fell_back }) : null,
         h("span", { className: "muted", textContent: `Today: ${t.questions} question${t.questions === 1 ? "" : "s"}, ${Math.round((t.tokens_in + t.tokens_out) / 1000)}k tokens. The brain only runs when you ask it something, and instant commands never use it.` }),
         h("div", { className: "row" }, h("span", { textContent: "Answers:" }), seg([["short", "Short"], ["normal", "Normal"], ["detailed", "Detailed"]], asst.style, (v) => { asst.style = v; store.set("asstStyle", v); })),
         h("div", { className: "row" }, h("span", { textContent: "Daily limit for an online brain (thousand tokens, 0 for none):" }), cap, btn("Save", "sm", async () => { await api("/api/assistant/limit", { tokens: Math.max(0, Number(cap.value) || 0) * 1000 }); toast("Limit saved", "good"); }))),
       h("div", { className: "card col" }, h("div", { className: "row" }, h("b", { textContent: "Inkling 2 Mini, online" }), on(!b.local && /inkling/i.test(b.model))),
         h("span", { className: "muted", textContent: "Smart and quick, and works with the PC off. Pay as you go through OpenRouter, well under a cent a question. Your questions and the notes it looks up go to that company. Kind Koalas office notes are never sent." }),
         h("div", { className: "row nowrap" }, key, btn("Use it", "main sm", () => use({ pick: "inkling", key: key.value.trim() })))),
+      h("div", { className: "card col" }, h("div", { className: "row" }, h("b", { textContent: "Free pool, online" }), on(b.relay)),
+        h("span", { className: "muted", textContent: "Free. FreeLLMAPI is a program you run on your PC that shares out the free allowances of many AI companies and switches when one runs out. Your questions and the notes it looks up go to those companies. Kind Koalas office notes are never sent." }),
+        h("div", { className: "row nowrap" }, poolUrl, poolKey, btn("Use it", "main sm", () => use({ pick: "pool", url: poolUrl.value.trim(), key: poolKey.value.trim() })))),
       h("div", { className: "card col" }, h("div", { className: "row" }, h("b", { textContent: "A brain on a computer you own" }), on(b.local && !b.own)),
         h("span", { className: "muted", textContent: "Free and private. Any computer on your network running Ollama or llama-server, for example Inkling 2 Mini on a computer with enough memory for it." }),
         h("div", { className: "row nowrap" }, url, model, btn("Use it", "main sm", () => use({ pick: "custom", url: url.value.trim(), model: model.value.trim() })))),

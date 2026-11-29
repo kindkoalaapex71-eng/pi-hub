@@ -26,10 +26,12 @@ import pages
 import planner
 import sites
 import study
+import cards
 
 PRESETS = {
     "inkling": {"name": "Inkling 2 Mini (online)", "url": "https://openrouter.ai/api", "model": "thinkingmachines/inkling-2-mini"},
 }
+FELL_BACK = {}          # the last time the chosen brain failed and the Pi's own brain answered instead: {"at", "why"}
 ASK_FIRST = {"add_deadline", "create_project", "file_inbox", "study_plan", "finish_deadline"}          # shown to you before they happen
 OFFICE_NOTE = "Notes from the Kind Koalas office were left out, because this brain is online."
 
@@ -64,8 +66,9 @@ def brain_cfg(cfg):
     if not url:
         return {"url": cfg.get("llm_url") or "", "model": "", "key": "", "local": True, "name": "The Pi's own brain", "own": True}
     model = (cfg.get("assistant_model") or "").strip()
-    local = is_local(url)
-    name = model.split("/")[-1].replace("-", " ").strip() or "your brain"
+    relay = bool(cfg.get("assistant_relay"))                 # a pool on your own computer that passes questions on to online companies
+    local = is_local(url) and not relay
+    name = "Free pool" if relay else model.split("/")[-1].replace("-", " ").strip() or "your brain"
     return {"url": url, "model": model, "key": (cfg.get("assistant_key") or "").strip(), "local": local, "own": False,
             "name": name + ("" if local else " (online)")}
 
@@ -87,6 +90,24 @@ async def chat(app, cfg, messages, tools=None, timeout=240, max_tokens=1500, on_
     b = brain_cfg(cfg)
     if not b["url"]:
         raise AssistantError("No brain is set up yet. Pick one first.")
+    if b["own"] or not cfg.get("llm_url") or cfg.get("assistant_fallback") is False:
+        return await chat_once(app, b, messages, tools, timeout, max_tokens, on_delta)
+    try:
+        return await chat_once(app, b, messages, tools, timeout, max_tokens, on_delta)
+    except AssistantError as e:
+        # The chosen brain is down, over its limit or out of credit: the Pi's own brain answers instead, so the hub keeps
+        # working with no internet. What was going to an online brain is safe to keep on the Pi.
+        own = {"url": cfg["llm_url"], "model": "", "key": "", "local": True, "name": "The Pi's own brain", "own": True}
+        try:
+            out = await chat_once(app, own, messages, tools, timeout, max_tokens, on_delta)
+        except AssistantError:
+            raise e
+        FELL_BACK.update(at=time.time(), why=str(e))
+        return out
+
+
+async def chat_once(app, b, messages, tools=None, timeout=240, max_tokens=1500, on_delta=None):
+    """One turn with one brain (b is a brain_cfg). chat() is the one to call."""
     body = {"messages": messages, "temperature": 0.3, "stream": bool(on_delta), "max_tokens": max_tokens}
     if on_delta:
         body["stream_options"] = {"include_usage": True}
@@ -368,6 +389,8 @@ def own_tool(c, name, args, project, state):
         remember(c, args.get("text"), p)
         state["remembered"].append(" ".join(str(args.get("text")).split())[:400])
         return {"remembered": True}
+    if name == "show_card":                       # a ready-made card, filled in by the hub; the brain never sees what's on it (pi/cards.py)
+        return cards.from_assistant(c, args, project, state)
     if name == "open_screen":
         realm = str(args.get("realm") or "").strip().lower()
         realm = "coding" if realm == "projects" else realm          # the Coding realm is shown as Projects
@@ -417,8 +440,8 @@ async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", 
         if isinstance(m, dict) and m.get("role") in ("user", "assistant") and str(m.get("content") or "").strip():
             messages.append({"role": m["role"], "content": str(m["content"])[:1500]})
     messages.append({"role": "user", "content": lead + str(text)[:4000]})
-    state = {"go": [], "remembered": [], "proposals": [], "sources": {}, "did": [], "left_out": 0, "tin": 0, "tout": 0, "prepared": False}
-    tools = [t for t in list(base_tools) + TOOLS + MORE_TOOLS if only is None or t["function"]["name"] in only]
+    state = {"go": [], "remembered": [], "proposals": [], "sources": {}, "did": [], "left_out": 0, "tin": 0, "tout": 0, "prepared": False, "cards": []}
+    tools = [t for t in list(base_tools) + TOOLS + MORE_TOOLS + [cards.TOOL] if only is None or t["function"]["name"] in only]
     reply = ""
     wait = 900 if b["local"] else 240                       # a brain on your own computer can be slow to start; an online one that's silent this long is stuck
     async def on_delta(raw):                                 # the answer so far, as it's being written
@@ -467,7 +490,7 @@ async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", 
         reply = " ".join(bits) or "I couldn't work that one out. Try saying it another way."
     return {"reply": reply, "proposals": state["proposals"], "go": state["go"], "remembered": state["remembered"],
             "sources": list(state["sources"].values())[:8], "left_out": OFFICE_NOTE if state["left_out"] else "",
-            "prepared": state["prepared"], "brain": b["name"], "did": state["did"]}
+            "prepared": state["prepared"], "brain": b["name"], "did": state["did"], "cards": state["cards"]}
 
 
 async def one_tool(db, base_tool, name, args, project, tabs, state, office, auto=False):

@@ -1,0 +1,66 @@
+/* Pi Hub - Lessons (hub-lessons.js): the player, the path, the breadboard. Touch first: every control is 48px or more. */
+.les { display: flex; flex-direction: column; gap: 12px; height: 100%; min-height: 0; }
+.les-top { flex: 0 0 auto; }
+.les-top select.field { min-width: 240px; }
+.les-scroll { flex: 1; min-height: 0; overflow-y: auto; padding-bottom: 8px; }
+.les-mute { color: var(--mute); font-size: 14px; margin: 0; }
+.les-title { overflow-wrap: anywhere; }
+.les-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 12px; }
+.les-card { min-height: 132px; justify-content: space-between; }
+.les-spin { width: 22px; height: 22px; border-radius: 50%; border: 3px solid var(--line); border-top-color: var(--acc); animation: les-spin 1s linear infinite; flex: none; }
+@keyframes les-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .les-spin { animation: none; } }
+
+/* the player */
+.les-stage { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 14px; padding: 4px 2px; }
+.les-say { font-size: 22px; line-height: 1.45; margin: 0; user-select: text; }
+.les-text { font-size: 18px; margin: 0; white-space: pre-wrap; user-select: text; }
+.les-list { margin: 0; padding-left: 28px; font-size: 18px; display: flex; flex-direction: column; gap: 6px; user-select: text; }
+.les-code { margin: 0; padding: 14px 16px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); font: 16px/1.5 ui-monospace, Consolas, monospace; overflow-x: auto; user-select: text; white-space: pre; }
+.les-math { padding: 14px 18px; border-radius: 12px; background: var(--surface2); border: 1px solid var(--line); font: 20px/1.7 ui-monospace, Consolas, monospace; user-select: text; }
+.les-tablebox { overflow-x: auto; }
+.les-table { border-collapse: collapse; font-size: 17px; user-select: text; }
+.les-table th, .les-table td { border: 1px solid var(--line); padding: 8px 14px; text-align: left; }
+.les-table th { background: var(--surface2); }
+.les-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.les-ask { gap: 10px; }
+.les-q { font-size: 20px; }
+.les-choices { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.les-choices .btn:disabled { opacity: 1; cursor: default; }
+.les-verdict { gap: 12px; font-size: 17px; }
+.les-controls { flex: 0 0 auto; gap: 14px; padding-top: 6px; border-top: 1px solid var(--line); }
+.btn.les-big { min-height: 60px; min-width: 120px; font-size: 18px; }
+.les-scrub { height: 48px; accent-color: var(--acc); cursor: pointer; }
+.les-count { color: var(--mute); font-weight: 600; min-width: 112px; text-align: center; }
+.les-end { align-items: flex-start; justify-content: center; }
+
+/* the path */
+.les-path { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 14px; position: relative; }
+.les-node { position: relative; }
+.les-node:not(:last-child)::after { content: ""; position: absolute; left: 35px; bottom: -15px; width: 3px; height: 14px; background: var(--line); }
+.les-dot { flex: none; width: 36px; height: 36px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; border: 2px solid var(--line); }
+.les-ready .les-dot { border-color: var(--acc); color: var(--acc); }
+.les-done .les-dot { border-color: var(--ok); background: var(--ok); color: var(--bg); }
+.les-steps { list-style: none; margin: 0; padding: 0; }
+
+/* wiring */
+.les-warn { flex: 0 0 auto; padding: 12px 16px; border-radius: 12px; border: 2px solid var(--warn); background: color-mix(in srgb, var(--warn) 14%, transparent); font-size: 16px; }
+.les-wire { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 2.3fr) minmax(0, 1fr); gap: 16px; align-items: start; overflow-y: auto; }
+.les-boardbox { min-width: 0; }
+.les-wirestep { gap: 10px; }
+.les-part { font-size: 24px; }
+.les-off { display: flex; flex-direction: column; gap: 2px; padding: 10px 14px; border-radius: 12px; border: 1.5px dashed var(--acc); font-size: 17px; }
+.les-form { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.bb { width: 100%; height: auto; display: block; }
+.bb-board { fill: var(--surface2); stroke: var(--line); stroke-width: 2; }
+.bb-gap { fill: var(--bg2); }
+.bb-hole { fill: var(--bg2); stroke: var(--line); stroke-width: 1.5; }
+.bb-strip { fill: var(--hi); stroke: var(--acc); stroke-width: 1; stroke-dasharray: 4 3; }
+.bb-rail-p, .bb-rail-n { stroke-width: 3; opacity: .55; }
+.bb-rail-p { stroke: #ef4444; } .bb-rail-n { stroke: #3b82f6; }
+.bb-rail-on { stroke-width: 9; opacity: .9; }
+.bb-lab, .bb-num { fill: var(--mute); font: 600 14px var(--font); }
+.bb-p { fill: #ef4444; font-size: 18px; } .bb-n { fill: #3b82f6; font-size: 18px; }
+.bb-wire { stroke: var(--acc); stroke-width: 5; stroke-linecap: round; }
+.bb-on { fill: var(--acc); stroke: var(--ink); stroke-width: 2; }
+.bb-tip { fill: var(--ink); font: 700 13px var(--font); }

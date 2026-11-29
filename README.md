@@ -845,3 +845,39 @@ to linked notes from anywhere from Logseq. No code was copied.
 ### Coding is shown as Projects (2026-11-27)
 
 The fourth realm holds hardware builds as well as code, so everywhere you see its name it now says **Projects**: the Home card, the page heading, the trail at the top, What's next, NFC tags, the feature list and the T3 Code messages. Only the name changed. Inside, the key is still `coding` (the address is `#/coding`, the files are `hub/coding.py` and friends), so saved home order, NFC tags, patterns and rules keep working. "open projects", "open builds" and "open hardware" go there, "open coding" still does, and the assistant accepts either word. Where this README says Coding, read Projects.
+
+### Watchlist, Lessons, wiring guides, answer cards and a tougher brain (2026-11-29)
+
+Ideas taken from a batch of videos about AI tools, built the hub's own way. No code was copied.
+
+- **Watchlist** (Research, and the Apps page). Paste a YouTube link and the hub keeps its title and channel. Paste a
+  summary or your notes and it pulls out every link and GitHub repo as a **find** you can mark To try / Tried /
+  Skip, search, or send to a project's notes. **Import a document** splits a long pasted document into one entry
+  per video. **Channels** follows a channel through its free feed and shows new uploads for you to save or dismiss;
+  nothing is saved by itself. The hub can't watch a video: there is no free way to get what was said, so it never
+  claims to have summarised one. `pi/watchlist.py`, `pi/ui/hub-watchlist.js`.
+- **Lessons** (School, a class, Projects, and the Apps page). Type a topic and the brain writes a short lesson you
+  play one step at a time, with a scrubber and a "what do you think happens?" question before each reveal. The
+  brain can only pick from blocks the hub knows how to draw (text, list, code, working, table, compare); anything
+  else is dropped, and nothing it writes is treated as HTML. **Path** is an ordered list of topics for a class, made
+  by the brain from your notes or by hand. `pi/lessons.py`, `pi/ui/hub-lessons.js`.
+- **Wiring guides** (Projects). A guide is a list of steps (part, from, to, note) played on a drawn breadboard that
+  lights up the holes for each step. Type one by hand, or let the brain draft it. A drafted guide always carries a
+  line telling you to check it against the part's datasheet before powering anything.
+- **Answer cards.** The assistant can put a ready-made card in the chat: due, grades, flashcards, goals, tasks, or
+  a project's newest notes. It only names the card; the hub fills it in, so the list never goes to the brain.
+  `pi/cards.py`, `GET /api/card?card=due`.
+- **Free pool brain.** A new choice in the brain sheet for FreeLLMAPI, a program on your PC that shares out many
+  companies' free allowances. It sits on your network but passes questions on, so the hub treats it as online and
+  never sends office notes.
+- **The Pi's brain steps in.** When the chosen brain is down, over its limit or out of credit, the small brain on
+  the Pi answers instead and the brain sheet says so. Turn off with `"assistant_fallback": false` in config.json.
+- **MiniCPM5 2B on the Pi (optional).** `BRAIN=minicpm ./install.sh` loads it with the two settings it needs
+  (`--min-p 0 --repeat-penalty 1.15`). It thinks before every answer, so it suits background jobs more than chat.
+  Not yet tried on a real Pi.
+- **Words the mic should know.** Speech-to-text is given your class and project names (never office ones) plus a
+  list of your own in Settings, Voice.
+- **Cut in.** Opening the mic stops anything the hub is saying.
+- **Idle clock.** Also shows alerts waiting and jobs the Pi's brain is still doing.
+- **Safer updates.** `update.sh` keeps a copy of the version you had and puts it back by itself if the new one
+  doesn't start within a minute.

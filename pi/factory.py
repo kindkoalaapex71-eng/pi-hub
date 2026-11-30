@@ -290,7 +290,7 @@ async def start_build(app, t, feedback=None):
 async def step_queued(app, t):
     info = await pc(app, "POST", where(t) + "prepare", ident(t))
     with app["db"]() as c:
-        setstate(c, t["id"], "building", branch=info["branch"], base_branch=info["base_branch"], base_sha=info["base_sha"], round=1)
+        setstate(c, t["id"], "building", branch=info["branch"], base_branch=info["base_branch"], base_sha=info["base_sha"], round=1, loop_marks="[]")
         record(c, t["id"], "started", f"Started in its own copy on branch {info['branch']}, from {info['base_branch']} at {info['base_sha'][:7]}.")
     await start_build(app, t, json.loads(t["notes"] or "[]") or None)
 
@@ -362,6 +362,17 @@ async def step_checking(app, t):
             import factory_flow
             notes = [f'The check "{r["label"]}" failed when the hub ran it. The end of its output:\n{r["tail"][-1200:]}' for r in failed]
             last = " · ".join(f"{r['label']}: " + ((r["tail"] or "").strip().splitlines() or ["no output"])[-1][:160] for r in failed)
+            import loopguard                      # the same check failing the same way two rounds running isn't built a third time
+            guard = loopguard.Guard(json.loads(t["loop_marks"] or "[]") if "loop_marks" in t.keys() else [])
+            for r in failed:
+                guard.saw("check", {"check": r["id"]}, r["tail"] or "")
+            stuck = not t["recheck"] and any(guard.blocked("check", {"check": r["id"]}) for r in failed)
+            setstate(c, t["id"], "checking", loop_marks=json.dumps(guard.history))
+            if stuck and t["round"] < factory_flow.cap(t):
+                setstate(c, t["id"], "needs_you", f"{failed[0]['label']} fails the same way every round", notes=json.dumps(notes), recheck=0)
+                record(c, t["id"], "needs_you", f"Round {t['round']} of {factory_flow.cap(t)}: the check failed with exactly the same output as last round ({last}). "
+                       "The loop guard stopped it rather than build the same thing again. It's your call now.")
+                return
             if t["recheck"] or t["round"] >= factory_flow.cap(t):
                 setstate(c, t["id"], "needs_you", f"{failed[0]['label']} fails" + ("" if t["recheck"] else f" after {t['round']} rounds"), notes=json.dumps(notes), recheck=0)
                 record(c, t["id"], "needs_you", f"Round {t['round']} of {factory_flow.cap(t)}: the check still fails ({last}). It's your call now.")

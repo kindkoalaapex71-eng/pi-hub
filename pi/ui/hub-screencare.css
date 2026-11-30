@@ -1,0 +1,38 @@
+/* Pi Hub - screen care (hub-screencare.js), time bars (hub-timebars.js) and sticky "needs you" slots (hub-sticky.js). */
+
+/* ---------- burn-in care ---------- */
+#idle.dim { filter: brightness(var(--sc-dim, .4)); }
+/* the night clock: a dim clock on black, nothing else lit, drifting a little every 2 minutes */
+body #idle.night { background: #000; color: #4b5466; }
+body #idle.night::before { display: none; }
+body #idle.night .day, body #idle.night .next { display: none; }
+body #idle.night .big { font-size: 118px; color: #4b5466; text-shadow: none; translate: var(--sc-x, 0) var(--sc-y, 0); }
+@media (prefers-reduced-motion: no-preference) {
+  #idle { transition: filter 3s ease; }
+  body #idle.night .big { transition: translate 4s ease; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #idle, #idle .big { transition: none !important; }
+}
+.sc-form .field { width: auto; }
+
+/* ---------- time bars ---------- */
+.timebars { display: flex; align-items: center; gap: 12px; flex: none; height: 34px; padding: 0 12px; border: 1px solid var(--line, #ffffff1f); border-radius: 12px;
+  background: color-mix(in srgb, var(--surface, #0f1626) 70%, transparent); color: var(--ink); font: inherit; cursor: pointer; }
+.timebars .tb { display: flex; align-items: center; gap: 5px; white-space: nowrap; }
+.timebars .tb small { font: 600 10px var(--mono, monospace); letter-spacing: .06em; text-transform: uppercase; color: var(--mute); }
+.timebars .tb i { display: block; width: 38px; height: 6px; border-radius: 3px; background: #ffffff1c; overflow: hidden; }
+.timebars .tb i b { display: block; height: 100%; border-radius: 3px; background: var(--acc, #38bdf8); }
+.timebars .tb em { font: 600 11px var(--mono, monospace); font-style: normal; min-width: 28px; }
+.timebars .tb.unset em { color: var(--mute); }
+.timebars.big { flex-direction: column; align-items: stretch; height: auto; padding: 0; border: 0; background: none; cursor: default; gap: 14px; margin-bottom: 14px; }
+.timebars.big .tb { display: grid; grid-template-columns: 70px 1fr 48px 150px; gap: 12px; }
+.timebars.big .tb small { font-size: 13px; }
+.timebars.big .tb i { width: auto; height: 14px; border-radius: 7px; }
+.timebars.big .tb em { font-size: 15px; text-align: right; }
+
+/* ---------- sticky "needs you" slots ---------- */
+.needs2.slots-kept { justify-content: flex-start; mask-image: linear-gradient(90deg, #000 calc(100% - 22px), transparent); }
+.needs2 .chip2.leaving { opacity: .4; pointer-events: none; filter: saturate(.3); }
+.needs2 .chip2.slot-free { visibility: hidden; width: 150px; pointer-events: none; }
+@media (prefers-reduced-motion: no-preference) { .needs2 .chip2.leaving { transition: opacity .6s ease, filter .6s ease; } }

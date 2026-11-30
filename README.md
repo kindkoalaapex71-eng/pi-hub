@@ -1178,3 +1178,76 @@ list and the last run; it can't start a run.
   remove it. Same privacy rule as reading photos: office photos never go to an online brain.
   `pi/photomarks.py`, `pi/ui/hub-marks.js`.
 - **Fixed:** `hub-study-plus.js` never loaded (a name clash with `hub-island.js`), so its screens were missing.
+
+### Hands-on lessons, words on photos, screen care and more (2026-11-30)
+
+- **Lessons you do, not read** (School > Lessons). Ideas from how Brilliant teaches, built from scratch, with none
+  of its content or look:
+  - **Try first.** Every lesson opens with a problem, and most steps ask you to try something before the
+    explanation shows: pick one, pick all that fit, type a number on the keypad, fill a gap, put steps in order,
+    sort into groups, or move a slider and watch a graph redraw.
+  - **Checking.** Tap **Check**. A wrong answer gets a note about that exact mistake and another try, and **Show me**
+    is always there. Two-choice questions get one try, so you can't just tap both.
+  - **Grading on the Pi.** The Pi grades everything, and the screen doesn't get the answers until you've tried.
+  - **Mistakes.** A first-try miss goes in the mistakes notebook, so it comes back in 1, 3, 7, 16 and 35 days.
+  - **Practice 5.** Pulls questions from your lessons, the ones you missed first, mixed across lessons.
+  - **Mastery.** Each topic on a Path shows how well you know it. One lucky answer can't max it out (it counts your
+    last 5 first tries, newest most). "You're here" marks the first topic you haven't mastered.
+  - **XP, streaks and badges.** XP comes from your own tries: 10 for right first time, 5 after a retry, 20 for
+    finishing a lesson, once a day each. There's a daily goal (a lesson or 5 problems) and a streak, with a freeze
+    for every 7 days in a row (2 at most). There are levels and a few badges.
+  - **No leaderboard.** It only compares you with your own last week.
+  - **Look and sound.** A progress bar runs across the top, and the right and wrong sounds are made by the browser
+    (no audio files). Sound can be muted.
+  - **Old lessons** still play; their guess questions count as pick-one.
+  - **Files:** `pi/lessonplay.py` (grading, XP, practice), `pi/lessons.py` (new question kinds in the brain's lesson
+    shape), `pi/ui/hub-lessons.js`.
+- **Words on photos, read on the Pi** (`pi/photoread.py`). It uses indra-ocr, a 1M-parameter reader that runs on the
+  CPU with nothing sent anywhere (code Apache-2.0, weights free for personal use). `install.sh` and `update.sh`
+  install it. The first read downloads about 76 MB of models.
+  - **Search.** A photo no brain could read still gets its words written into the note, so search finds it.
+  - **Pointing.** On Mark up, "question 3" or "mitochondria" is found in the words first, with no brain. That works
+    offline and on office photos too. **Show the words** lays the lines over the photo; tap one to box it.
+  - **Inbox.** Inbox photos get their words when photo reading is off, so they can still be sorted.
+  - **Settings.** Turn it off under Settings > Local brain > "Read the words on photos on the Pi".
+- **Screen care** (Apps).
+  - **Burn-in.** The picture moves by up to 2px every 2 minutes.
+  - **Dimming.** The idle clock dims after 10 minutes, and from 22:00 to 06:00 it's a dim clock on black. This
+    darkens the picture only; a web page can't turn the backlight down.
+  - **Files:** `pi/screencare.py`, `pi/ui/hub-screencare.js`.
+- **Time bars** (Home, and Apps). Day, week, month, year and school year. Set the first and last day of school by
+  tapping the bars; until then it says so instead of guessing. `pi/ui/hub-timebars.js`.
+- **Sticky "needs you".** Chips keep their spot. A new one takes the first free spot, and a done one fades for 5
+  seconds before it goes. `pi/ui/hub-sticky.js`.
+- **Loop guard.** If the assistant, autopilot or the Organizer asks for the same thing a third time and got the same
+  answer twice, the hub stops it and says so. A Factory ticket whose check fails the same way two rounds running
+  comes to you instead of being built again. `pi/loopguard.py`.
+- **No secrets in memory.** Card numbers, passwords, API keys and SSNs are never saved as memories, notebook findings
+  or Dreams lessons. "Remember" tells you it didn't save it. `pi/secretish.py`.
+- **Any site (api-anything).** The Pi can read websites that have no API, like a book search or a bus times page.
+  It uses api-anything (free, MIT), which runs on the PC, not the Pi.
+  - **Starting it.** On the PC, double-click `hub\start_apianything.cmd` and leave the window open. The first run
+    installs it, which needs Node 22.13 or newer.
+  - **What it can do.** It only listens on 127.0.0.1 and nothing goes to api-anything's shared catalogue. It can't
+    post, buy or delete anything.
+  - **After a restart.** It doesn't start with Windows, so run it again.
+  - **On the Pi: Apps > Any site.**
+    - **Sites:** tick the exact things the Pi may read. Nothing is allowed until you tick it.
+    - **Try:** run one, see the answer as a table, then save it as a card.
+    - **Cards:** each card re-checks itself every 30 minutes and always says "as of". A failed check keeps the old
+      answer with its old time, plus what to do.
+  - **Signing in** (school or library sites). Do it on the PC with `api-anything login <site> --window`. "Sign in again
+    on the PC" on a card means exactly that.
+  - **Repairs.** If a site changes, api-anything may repair its reader. The card says so, and Undo puts the old one
+    back.
+  - **Keys.** The PC keeps api-anything's key; the Pi never sees it.
+  - **Not tried yet:** a real self-repair and its Undo, and live sign-in errors.
+  - **Files:** `pi/apianything.py`, `hub/apianything_pc.py`, `pi/ui/hub-apianything.js`.
+- **3D-printable talk button box and screen stand** (`parts/`). They're made with sand3d on the PC, since it doesn't
+  run on the Pi. The STL files are in `parts/out/`.
+  - **Measure first.** The sizes you must measure (button hole, screen thickness and width) are marked at the top
+    of each script; the screen ones are placeholders.
+  - **Untested.** Nothing has been test-printed yet.
+  - **Instructions:** `parts/README.md`.
+- **Known test failures.** `test_heartbeat` "unchanged state" and `test_lookout` "new deadline" fail late at night (after
+  the 22:00 bedtime mute) on the old code too. They depend on the clock and aren't new.

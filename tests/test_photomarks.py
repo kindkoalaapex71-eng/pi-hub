@@ -28,13 +28,13 @@ class CleanTests(unittest.TestCase):
 
 
 class MarkTests(Base):
-    KEYS = ("assistant_url", "assistant_model", "assistant_key", "assistant_relay", "llm_vision")
+    KEYS = ("assistant_url", "assistant_model", "assistant_key", "assistant_relay", "llm_vision", "photo_ocr")
 
     async def asyncSetUp(self):
         await super().asyncSetUp()
         self.real_chat = assistant.chat
         self.keep = {k: pi.CFG.get(k) for k in self.KEYS}
-        pi.CFG.update({"assistant_url": "", "assistant_relay": False, "llm_vision": True})
+        pi.CFG.update({"assistant_url": "", "assistant_relay": False, "llm_vision": True, "photo_ocr": False})     # the words reader is tested in test_photoread
         assistant.chat = Script(say("Question 3: draw the circuit."))
         async with self.http.post(self.base + "/api/assistant/photo?project=General", data=PNG, headers={"Content-Type": "image/png"}) as r:
             self.note = (await r.json())["note"]

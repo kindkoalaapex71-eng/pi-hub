@@ -60,10 +60,14 @@ import hardware
 import patterns
 import cards
 import lessons
+import lessonplay
 import watchlist
 import talkbutton
 import sparequota
+import apianything     # Any site: website reads through api-anything on the PC (pi/apianything.py)
+import screencare
 import photomarks
+import photoread
 import pilot
 import watcher
 import factory
@@ -93,6 +97,8 @@ DEFAULTS = {
     "assistant_daily_tokens": 200000,     # an online brain stops for the day after this many tokens; 0 = no limit
     "llm_url": "http://127.0.0.1:8080",   # llama-server on this Pi (install.sh sets it up)
     "llm_vision": False,                  # true once a vision model is loaded, to read photos
+    "photo_ocr": True,                    # read the words on photos on the Pi with indra-ocr, when it is installed (pi/photoread.py)
+    "ocr_threads": 4,                     # cores the photo reader may use
     "port": 8800,
     "pi_token": "",                 # needed for any access that isn't the Pi's own screen
     "brain_dir": "",                # where the markdown copy goes; default: brain/ next to this file
@@ -2593,7 +2599,11 @@ async def run_agent(app, text, project, tabs, max_rounds=5):
     system = AGENT_SYSTEM_TEXT
     messages = [{"role": "system", "content": system}, {"role": "user", "content": agent_context(project, tabs) + text}]
     actions, done = [], []
+    import loopguard
+    guard = loopguard.Guard()             # the same call a third time with the same answer stops it, and says so
     for _ in range(max_rounds):
+        if guard.stopped:
+            return {"reply": ("Done: " + "; ".join(done) + ". " if done else "") + guard.stopped, "actions": actions, "loop_stopped": guard.stopped}
         msg = await brain.llm_chat(app, CFG, messages, tools=AGENT_TOOLS, timeout=300)
         if msg is None:
             raise AppError("The local brain model isn't answering. It may still be loading; try again in a minute.")
@@ -2614,6 +2624,8 @@ async def run_agent(app, text, project, tabs, max_rounds=5):
                     args = json.loads(args or "{}")
                 except json.JSONDecodeError:
                     args = {}
+            if guard.blocked(name, args, name):
+                break
             if prepared and name in ("prepare_relay", "prepare_message"):
                 result = {"error": "One send is already prepared for this request."}
             else:
@@ -2626,9 +2638,12 @@ async def run_agent(app, text, project, tabs, max_rounds=5):
                 except (AppError, brain.BrainError, KeyError, ValueError, TypeError) as e:
                     result = {"error": str(e)}
                     actions.append(f"{name} (failed)")
+            guard.saw(name, args, result)
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": json.dumps(result, default=str)[:4000]})
         if prepared:  # a send is waiting for your tap: stop here rather than let it keep going
             return {"reply": "Done: " + "; ".join(done) + ".", "actions": actions}
+    if guard.stopped:
+        return {"reply": ("Done: " + "; ".join(done) + ". " if done else "") + guard.stopped, "actions": actions, "loop_stopped": guard.stopped}
     if done:
         return {"reply": "Done: " + "; ".join(done) + ". (I stopped there.)", "actions": actions}
     return {"reply": "I couldn't work that one out. Try saying it more simply.", "actions": actions}
@@ -3158,10 +3173,25 @@ async def photo_note(request):
                 c.execute("INSERT INTO assistant_log (ts, brain, tokens_in, tokens_out) VALUES (?,?,?,?)", (time.time(), b["name"], int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)))
         except assistant.AssistantError as e:
             why = str(e)
+    words = None
+    if not text and photoread.is_on(CFG):         # no brain looked: the Pi reads the words itself, so the note can be searched
+        try:
+            words = await photoread.read_file(CFG, path)
+        except Exception as e:
+            print("photo words:", e)
     title = f"Photo, {time.strftime('%d %b %I:%M %p').lstrip('0')}"
-    body = text if text else f"(This photo wasn't read: {why}.)"
+    if text:
+        body = text
+    elif words and words["text"].strip():
+        body = photoread.HEAD + "\n" + words["text"]
+    else:
+        body = f"(This photo wasn't read: {why}.)"
     nid = add_note(project, "photo", f"{title}\n\n{body}\n\n![[{path.name}]]")
-    return web.json_response({"note": nid, "project": project, "read": bool(text), "text": text, "why": why, "brain": b["name"]})
+    if words:
+        with db() as c:
+            photoread.store(c, nid, words)
+    return web.json_response({"note": nid, "project": project, "read": bool(text), "text": text or (words or {}).get("text", ""),
+                              "words": bool(words and words["text"].strip()), "why": why, "brain": b["name"]})
 
 
 async def phone_page(request):
@@ -3764,6 +3794,7 @@ async def lookout_phone(request):
 SETTINGS = [
     {"key": "llm_url", "label": "Local brain address", "group": "Local brain", "help": "llama-server on this Pi. Leave as is unless you moved it."},
     {"key": "llm_vision", "label": "Read photos", "group": "Local brain", "type": "bool", "help": "Only if a vision model is loaded (see README). Slow on a Pi."},
+    {"key": "photo_ocr", "label": "Read the words on photos on the Pi", "group": "Local brain", "type": "bool", "help": "Uses indra-ocr, a small reader that runs on the Pi with nothing sent anywhere. Photos no brain read still get their words, so search finds them."},
     {"key": "hub_url", "label": "PC hub address", "group": "PC hub (chat tabs)"},
     {"key": "hub_token", "label": "PC hub token", "group": "PC hub (chat tabs)", "secret": True, "help": "From hub_token.txt on the PC."},
     {"key": "pc_mac", "label": "PC network card address (optional, for Wake PC)", "group": "PC hub (chat tabs)",
@@ -4336,10 +4367,16 @@ def make_app():
     study.setup(app, db)         # Study: mistake notebook and recite mode routes (end of pi/study.py)
     for m in (ahead, pulses, heartbeat): m.setup(app, db)    # Coco works ahead: tray, own check-ins, heartbeat (pi/ahead.py, pulses.py, heartbeat.py)
     lessons.setup(app, db)       # Lessons: step-by-step lessons, class paths, wiring guides (pi/lessons.py)
+    lessonplay.setup(app, db)    # Playing lessons hands-on: graded tries, practice sets, XP and streaks (pi/lessonplay.py)
     smarts.setup(app, db)        # Coco learns: welcome.py, nowdoing.py, dreams.py, ideatourney.py routes, loop and chat listener (pi/smarts.py)
     watchlist.setup(app, db)     # Watchlist: YouTube videos, notes, finds, followed channels (pi/watchlist.py)
     sparequota.setup(app, db, add_note)   # Spare allowance: queued jobs run on a plan's leftover asks just before it resets (pi/sparequota.py)
+    apianything.setup(app, db)   # Any site: ticked read-only site calls via the PC, saved cards refresh on a schedule (pi/apianything.py)
+    screencare.setup(app, db)    # Screen care and time bars: burn-in settings and the school year dates (pi/screencare.py)
     photomarks.setup(app, db, brain_dir)   # Marked-up photos: boxes on a photo note, drawn by you or the brain that sees photos (pi/photomarks.py)
+    photoread.setup(app, db)     # Words on photos read on the Pi itself with indra-ocr: search, pointing, unread photos (pi/photoread.py)
+    app["after_note_change"] = lambda c, project: brain.export_project(c, project, brain_dir())
+    app["photo_words"] = lambda path: photoread.read_file(CFG, path)
     talkbutton.setup(app, db)    # Talk button: a real push button on a GPIO pin starts and stops the mic (pi/talkbutton.py)
     app.add_routes([
         web.get("/", index),

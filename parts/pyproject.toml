@@ -1,0 +1,8 @@
+[project]
+name = "kk-parts"
+version = "0.1.0"
+requires-python = ">=3.13"
+dependencies = [
+    "numpy-stl>=4.1.4",
+    "sand3d>=1.7.0",
+]

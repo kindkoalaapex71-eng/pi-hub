@@ -200,17 +200,18 @@ setInterval(tickClock, 10000); tickClock();
 
 /* ---------- idle clock: a calm screen when nobody's using it; dims at night ---------- */
 let idleAt = Date.now();
-const IDLE_AFTER = Number(new URLSearchParams(location.search).get("idle") || 180) * 1000;
+let IDLE_AFTER = Number(new URLSearchParams(location.search).get("idle") || 180) * 1000;           // hub-screencare.js sets these two from its settings
+let nightNow = (d) => d.getHours() >= 22 || d.getHours() < 6;
 function wake() { idleAt = Date.now(); if ($("idle").classList.contains("on")) { $("idle").classList.remove("on"); refresh(); } }
 for (const ev of ["pointerdown", "keydown", "wheel"]) addEventListener(ev, wake, true);
 setInterval(async () => {
   const idle = $("idle"), now = new Date();
-  if (idle.classList.contains("on")) { $("idleTime").textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }); idle.classList.toggle("night", now.getHours() >= 22 || now.getHours() < 6); return; }
+  if (idle.classList.contains("on")) { $("idleTime").textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }); idle.classList.toggle("night", nightNow(now)); return; }
   if (Date.now() - idleAt < IDLE_AFTER || sheetName === "review") return;
   $("idleTime").textContent = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
   $("idleDay").textContent = now.toLocaleDateString([], { weekday: "long", month: "long", day: "numeric" });
   let next = ""; try { const d = (await api("/api/now")).deadlines[0]; if (d) next = `NEXT DUE · ${d.title} · ${dueWords(d)}`.toUpperCase(); } catch (e) {}
-  $("idleNext").textContent = next; idle.classList.toggle("night", now.getHours() >= 22 || now.getHours() < 6); idle.classList.add("on");
+  $("idleNext").textContent = next; idle.classList.toggle("night", nightNow(now)); idle.classList.add("on");
 }, 5000);
 const dueDays = (d) => Math.floor((d.due * 1000 - new Date().setHours(0, 0, 0, 0)) / 864e5);      // whole days from today, in this screen's own time zone
 const dueWords = (d) => { const n = dueDays(d); return d.late ? (n < 0 ? `${-n} day${n === -1 ? "" : "s"} late` : "late") : n <= 0 ? "today" : n === 1 ? "tomorrow" : `in ${n} days`; };

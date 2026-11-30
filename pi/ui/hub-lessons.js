@@ -1,5 +1,7 @@
-/* Pi Hub - Lessons. A topic becomes a short lesson you play one step at a time, with a "guess first" question
-   before some reveals; a path of topics for a class; and pin-by-pin wiring walkthroughs on a drawn breadboard.
+/* Pi Hub - Lessons. A topic becomes a short lesson you play hands-on: most steps ask you to try something first
+   (pick, type a number, fill a gap, put in order, sort, move a slider on a graph), the Pi checks it, then the step
+   explains. Wrong answers get their own explanation and another try; "Show me" is always there. Misses go in the
+   mistakes notebook, practice sets bring them back, and XP, a daily goal and a streak count your own work; a path of topics for a class; and pin-by-pin wiring walkthroughs on a drawn breadboard.
    Server side: pi/lessons.py (routes under /api/lessons). The brain only picks from a fixed set of things this file
    knows how to draw; everything is set with textContent, never as HTML. Brain work runs in the background and this
    file checks on it every few seconds, so you can keep using the hub while it thinks.
@@ -80,7 +82,7 @@ async function lesPaint() {
       let page;
       if (les.tab === "path") page = les.project ? lesPath(await api("/api/lessons/path?project=" + esc(les.project))) : empty("Pick a class first", "A path is a list of topics for one class. Choose the class above.");
       else if (les.tab === "wiring") page = wireList(await api(lesQ("/api/lessons/wiring")));
-      else page = lesLibrary(await api(lesQ("/api/lessons")));
+      else { const [d, st] = await Promise.all([api(lesQ("/api/lessons")), api("/api/lessons/stats").catch(() => null)]); page = lesLibrary(d, st); }
       inner = [h("div", { className: "row les-top" }, lesTabs(), h("div", { className: "grow" }), lesPicker()), page];
     }
   } catch (e) {
@@ -105,7 +107,28 @@ function lesJobCards(list, kinds) {
       h("div", { className: "row" }, j.kind === "lesson" ? btn("Try again", "", async () => { les.hidden.add(j.id); await lesMake(j.topic, j.project, j.node); }) : null,
         btn("OK", "", () => { les.hidden.add(j.id); lesPaint(); }))));
 }
-function lesLibrary(d) {
+function lesRing(done, need) {
+  const f = Math.max(0, Math.min(1, done / need)), R = 22, C = 2 * Math.PI * R;
+  const svg = svgEl("svg", { viewBox: "0 0 56 56", class: "les-ring", role: "img", "aria-label": `Daily goal ${Math.round(f * 100)} percent` });
+  svg.append(svgEl("circle", { cx: 28, cy: 28, r: R, class: "les-ring-bg" }));
+  svg.append(svgEl("circle", { cx: 28, cy: 28, r: R, class: "les-ring-fg", "stroke-dasharray": `${(f * C).toFixed(1)} ${C.toFixed(1)}`, transform: "rotate(-90 28 28)" }));
+  return svg;
+}
+function lesStats(st) {
+  if (!st) return null;
+  const g = st.goal, lv = st.level, met = g.met;
+  const vs = st.last_week ? (st.week >= st.last_week ? `ahead of last week (${st.last_week})` : `${st.last_week - st.week} behind last week`) : "first week counted";
+  return h("div", { className: "card les-stats row nowrap" },
+    h("div", { className: "row nowrap les-goal" }, lesRing(met ? 1 : Math.max(g.lessons, g.problems / g.need_problems), 1),
+      h("div", { className: "col tight" }, h("b", { textContent: met ? "Daily goal done" : "Daily goal" }),
+        h("span", { className: "les-mute", textContent: met ? `${g.problems} problems today` : `A lesson, or ${g.need_problems - g.problems} more problems` }))),
+    h("div", { className: "les-big-num" }, h("b", { textContent: String(st.streak.days) }), h("span", { textContent: "day streak" + (st.streak.freezes ? ` · ${st.streak.freezes} freeze${st.streak.freezes > 1 ? "s" : ""}` : "") })),
+    h("div", { className: "col tight grow les-level" }, h("b", { textContent: `Level ${lv.level}` }), h("div", { className: "les-meter" }, h("i", { style: `width:${Math.min(100, (lv.into / lv.need) * 100).toFixed(1)}%` })),
+      h("span", { className: "les-mute", textContent: `${st.week} XP this week, ${vs}` })),
+    btn("Badges", "", () => openSheet("lesbadges", "Badges", (body) => fill(body, h("div", { className: "les-badges" }, st.badges.map((b) =>
+      h("div", { className: "card col" + (b.have ? "" : " les-locked") }, h("b", { textContent: b.name }), h("span", { className: "les-mute", textContent: b.what }), tag(b.have ? "Earned" : "Not yet", b.have ? "ok" : ""))))))));
+}
+function lesLibrary(d, st) {
   lesWatchAll(d.jobs);
   const topic = h("input", { className: "field grow", type: "text", placeholder: "A topic, like: how fractions divide", maxLength: 200, ariaLabel: "Lesson topic" });
   const go = btn("Make a lesson", "main", async () => { const t = topic.value.trim(); if (!t) { toast("Type a topic first.", "bad"); return; } await lesMake(t, les.project); });
@@ -118,67 +141,319 @@ function lesLibrary(d) {
   const names = Object.keys(groups).sort((a, b) => (a === "") - (b === "") || a.localeCompare(b));
   const list = names.length ? names.map((n) => h("div", { className: "col" }, lab(n || "No class"), h("div", { className: "les-grid" }, groups[n].map(lesCard))))
     : [empty("No lessons yet", "Type a topic above and the brain makes a short lesson you can play step by step.")];
-  return h("div", { className: "les-scroll col" }, make, lesJobCards(d.jobs, ["lesson"]), list);
+  const practise = d.lessons.length ? btn(les.project ? `Practice ${les.project}` : "Practice", "", () => {
+    if (!les.project) { toast("Pick a class above to practise it.", "bad"); return; }
+    lesPractice({ project: les.project }).catch((e) => toast(e.message, "bad"));
+  }) : null;
+  return h("div", { className: "les-scroll col" }, lesStats(st), make, practise ? h("div", { className: "row" }, practise, h("span", { className: "les-mute", textContent: "5 questions from your lessons, the ones you missed first." })) : null,
+    lesJobCards(d.jobs, ["lesson"]), list);
 }
 function lesCard(l) {
   const started = !l.done && l.pos > 0;
   const status = l.done ? tag(l.total ? `Done, ${l.score} of ${l.total} right` : "Done", "ok") : started ? tag(`Stopped at step ${l.pos + 1} of ${l.count}`, "warn") : tag("Not done", "");
   return h("div", { className: "card col les-card" }, h("b", { className: "les-title", textContent: l.title }),
-    h("div", { className: "row tight" }, status, h("span", { className: "les-mute", textContent: `${l.count} steps${l.predicts ? `, ${l.predicts} to guess` : ""}` })),
+    h("div", { className: "row tight" }, status, h("span", { className: "les-mute", textContent: `${l.count} steps${l.predicts ? `, ${l.predicts} to try` : ""}` })),
     h("div", { className: "row" }, btn(started ? "Keep going" : l.done ? "Play again" : "Play", "main", () => lesOpen(l.id)),
       btn("Delete", "", async () => { if (!confirm(`Delete the lesson "${l.title}"?`)) return; await api("/api/lessons/delete", { id: l.id }); toast("Deleted.", "good"); lesPaint(); })));
 }
 
-/* ---------- player ---------- */
+/* ---------- player: try first, then the explanation. The Pi grades (pi/lessonplay.py); the screen never has the answers. ---------- */
+const lesSound = {
+  on: localStorage.getItem("lesMute") !== "1", ctx: null,
+  play(kind) {
+    if (!this.on) return;
+    try {
+      this.ctx = this.ctx || new (window.AudioContext || window.webkitAudioContext)();
+      const notes = kind === "right" ? [[660, 0], [880, 0.09]] : kind === "done" ? [[523, 0], [659, 0.1], [784, 0.2], [1047, 0.3]] : [[220, 0]];
+      for (const [f, at] of notes) {
+        const o = this.ctx.createOscillator(), g = this.ctx.createGain(), t = this.ctx.currentTime + at;
+        o.type = kind === "wrong" ? "triangle" : "sine"; o.frequency.value = f;
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.18, t + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, t + (kind === "wrong" ? 0.35 : 0.22));
+        o.connect(g).connect(this.ctx.destination); o.start(t); o.stop(t + 0.4);
+      }
+    } catch (e) { /* no sound on this screen */ }
+  },
+};
+function lesConfetti() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  const box = h("div", { className: "les-confetti", ariaHidden: "true" });
+  const colors = ["var(--acc)", "var(--ok)", "#f59e0b", "#f472b6", "#22d3ee"];
+  for (let i = 0; i < 40; i++) {
+    box.append(h("i", { style: `left:${Math.random() * 100}%;background:${colors[i % colors.length]};animation-delay:${(Math.random() * 0.25).toFixed(2)}s;--dx:${(Math.random() * 160 - 80).toFixed(0)}px;--r:${(Math.random() * 720 - 360).toFixed(0)}deg` }));
+  }
+  document.body.append(box);
+  setTimeout(() => box.remove(), 1800);
+}
+
+/* a tiny safe formula reader for graphs and sliders: numbers, x, one variable, + - * / ^ ( ) and a few functions */
+const LES_FN = { sqrt: Math.sqrt, sin: Math.sin, cos: Math.cos, tan: Math.tan, abs: Math.abs, log: Math.log10, ln: Math.log, exp: Math.exp, round: Math.round, min: Math.min, max: Math.max };
+function lesFormula(src) {
+  const toks = String(src || "").toLowerCase().match(/\d+\.?\d*|\.\d+|[a-z]+|[-+*/^(),]/g) || [];
+  let i = 0;
+  const peek = () => toks[i], take = () => toks[i++];
+  const atom = () => {
+    const t = take();
+    if (t === undefined) throw new Error("end");
+    if (t === "(") { const v = expr(); take(); return v; }
+    if (t === "-") { const v = power(); return (s) => -v(s); }
+    if (/^[\d.]/.test(t)) { const n = Number(t); return () => n; }
+    if (t === "pi") return () => Math.PI;
+    if (t === "e") return () => Math.E;
+    if (LES_FN[t]) {
+      take(); const args = [expr()]; while (peek() === ",") { take(); args.push(expr()); } take();
+      return (s) => LES_FN[t](...args.map((a) => a(s)));
+    }
+    return (s) => (t in s ? s[t] : NaN);
+  };
+  const power = () => { const b = atom(); if (peek() === "^") { take(); const e = power(); return (s) => Math.pow(b(s), e(s)); } return b; };
+  const term = () => {
+    let v = power();
+    for (;;) {
+      const t = peek();
+      if (t === "*" || t === "/") { take(); const r = power(), l = v; v = t === "*" ? (s) => l(s) * r(s) : (s) => l(s) / r(s); }
+      else if (t !== undefined && (/^[\d.a-z(]/.test(t)) && t !== ",") { const r = power(), l = v; v = (s) => l(s) * r(s); }   // 2x, 3(x+1)
+      else return v;
+    }
+  };
+  const expr = () => {
+    let v = term();
+    while (peek() === "+" || peek() === "-") { const t = take(), r = term(), l = v; v = t === "+" ? (s) => l(s) + r(s) : (s) => l(s) - r(s); }
+    return v;
+  };
+  try { const f = expr(); return i === toks.length ? f : null; } catch (e) { return null; }
+}
+function lesGraph(g, vars, yFix) {
+  const W = 600, H = 340, [x0, x1] = g.x || [-10, 10];
+  const fns = (g.fns || []).map(lesFormula).filter(Boolean);
+  const ys = [];
+  const sample = (f, s) => { const out = []; for (let k = 0; k <= 160; k++) { const x = x0 + (x1 - x0) * k / 160; const y = f({ ...s, x }); out.push([x, y]); if (Number.isFinite(y)) ys.push(y); } return out; };
+  const lines = fns.map((f) => sample(f, vars || {}));
+  for (const p of g.points || []) ys.push(p[1]);
+  let [y0, y1] = yFix || [Math.min(...ys, 0), Math.max(...ys, 0)];
+  if (!Number.isFinite(y0) || !Number.isFinite(y1)) [y0, y1] = [-10, 10];
+  if (y1 - y0 < 1e-6) { y0 -= 1; y1 += 1; }
+  const pad = (y1 - y0) * 0.08; y0 -= pad; y1 += pad;
+  const X = (x) => ((x - x0) / (x1 - x0)) * W, Y = (y) => H - ((y - y0) / (y1 - y0)) * H;
+  const svg = svgEl("svg", { viewBox: `0 0 ${W} ${H}`, class: "les-graph", role: "img", "aria-label": "Graph of " + (g.fns || []).join(", ") });
+  svg.append(svgEl("rect", { x: 0, y: 0, width: W, height: H, class: "les-g-bg" }));
+  if (x0 < 0 && x1 > 0) svg.append(svgEl("line", { x1: X(0), y1: 0, x2: X(0), y2: H, class: "les-g-axis" }));
+  if (y0 < 0 && y1 > 0) svg.append(svgEl("line", { x1: 0, y1: Y(0), x2: W, y2: Y(0), class: "les-g-axis" }));
+  lines.forEach((pts, n) => {
+    let d = "", pen = false;
+    for (const [x, y] of pts) {
+      if (!Number.isFinite(y) || y < y0 - (y1 - y0) || y > y1 + (y1 - y0)) { pen = false; continue; }
+      d += (pen ? "L" : "M") + X(x).toFixed(1) + " " + Y(y).toFixed(1); pen = true;
+    }
+    svg.append(svgEl("path", { d, class: "les-g-line les-g-" + n }));
+  });
+  for (const [px, py] of g.points || []) {
+    svg.append(svgEl("circle", { cx: X(px), cy: Y(py), r: 8, class: "les-g-pt" }));
+    const t = svgEl("text", { x: X(px) + 12, y: Y(py) - 10, class: "les-g-lab" }); t.textContent = `(${px}, ${py})`; svg.append(t);
+  }
+  const lab = (x, y, s, anchor) => { const t = svgEl("text", { x, y, class: "les-g-lab", "text-anchor": anchor || "start" }); t.textContent = s; svg.append(t); };
+  lab(6, H - 8, String(x0)); lab(W - 6, H - 8, String(x1), "end");
+  lab(6, 18, (+y1.toFixed(2)).toString()); lab(6, H - 28, (+y0.toFixed(2)).toString());
+  return svg;
+}
+
 async function lesOpen(id) {
-  const L = (await api("/api/lessons/get?id=" + esc(id))).lesson;
-  les.view = { kind: "play", lesson: L, pos: L.pos < L.steps.length ? L.pos : 0, answers: L.answers || {}, result: null };
+  const d = await api("/api/lessons/play?id=" + esc(id));
+  const L = d.lesson;
+  les.view = { kind: "play", lesson: L, steps: L.steps, pos: L.pos < L.steps.length ? L.pos : 0, res: L.settled || {}, draft: {}, tried: {}, hinted: {},
+    result: null, before: d.stats, gained: 0 };
   lesPaint();
 }
-function lesSave(v) { api("/api/lessons/progress", { id: v.lesson.id, pos: v.pos, answers: v.answers }).catch(() => null); }
-async function lesGo(v, pos) {
-  const n = v.lesson.steps.length;
-  if (pos >= n) { v.result = await api("/api/lessons/finish", { id: v.lesson.id, answers: v.answers }); v.pos = n; }
-  else { v.pos = Math.max(0, pos); lesSave(v); }
+async function lesPractice(opts) {
+  const p = await api("/api/lessons/practice", opts);
+  les.view = { kind: "play", practice: p.id, lesson: { title: "Practice", steps: p.items }, steps: p.items, pos: 0, res: {}, draft: {}, tried: {}, hinted: {},
+    result: null, before: null, gained: 0, from: opts };
   lesPaint();
+}
+function lesSave(v) { if (!v.practice) api("/api/lessons/progress", { id: v.lesson.id, pos: v.pos }).catch(() => null); }
+async function lesGo(v, pos) {
+  const n = v.steps.length;
+  if (pos >= n) {
+    try {
+      v.result = v.practice ? await api("/api/lessons/practice/finish", { id: v.practice }) : await api("/api/lessons/finish_play", { id: v.lesson.id });
+    } catch (e) { toast(e.message, "bad"); return; }
+    v.pos = n; if (!v.practice && v.result.xp !== undefined) v.gained = v.result.xp; lesSound.play("done"); lesConfetti();
+  } else { v.pos = Math.max(0, pos); lesSave(v); }
+  lesPaint();
+}
+const lesHas = (a, d) => {
+  if (d === undefined || d === null) return false;
+  if (a.kind === "multi") return d.length > 0;
+  if (a.kind === "number" || a.kind === "blank") return String(d).trim() !== "";
+  if (a.kind === "sort") return d.every((x) => x !== null && x !== undefined);
+  return true;
+};
+function lesStartDraft(a) {
+  if (a.kind === "multi") return [];
+  if (a.kind === "order") return a.items.map((x) => x.i);
+  if (a.kind === "sort") return a.items.map(() => null);
+  if (a.kind === "slider") return a.var.start;
+  return undefined;
+}
+async function lesCheck(v, show) {
+  const key = String(v.pos), s = v.steps[v.pos], a = s.ask;
+  let resp = v.draft[key];
+  if (a.kind === "sort") { const byI = []; a.items.forEach((it, k) => { byI[it.i] = resp[k]; }); resp = byI; }   // the Pi wants them in its own order
+  try {
+    const body = v.practice ? { id: s.lesson, step: s.step, mode: "practice", run: v.practice } : { id: v.lesson.id, step: v.pos, pos: v.pos };
+    const r = await api("/api/lessons/check", { ...body, response: show ? null : resp, show: !!show });
+    v.res[key] = r; v.gained += r.xp || 0;
+    if (!r.right && !show && a.kind === "choice") { (v.tried[key] = v.tried[key] || new Set()).add(resp); delete v.draft[key]; }
+    lesSound.play(r.right ? "right" : "wrong");
+  } catch (e) { toast(e.message, "bad"); }
+  lesPaint();
+}
+function lesBar(v) {
+  const n = v.steps.length;
+  return h("div", { className: "les-bar", role: "progressbar", ariaLabel: "Lesson progress", ariaValueMin: 0, ariaValueMax: n, ariaValueNow: Math.min(v.pos, n) },
+    v.steps.map((_, i) => h("i", { className: i < v.pos ? "on" : i === v.pos ? "now" : "" })));
 }
 function lesPlayer(v) {
-  const L = v.lesson, n = L.steps.length;
-  const top = h("div", { className: "row nowrap les-top" }, btn("Back to lessons", "", () => { les.view = null; lesPaint(); }),
-    h("h3", { className: "grow les-title", textContent: L.title }), L.made_by ? tag(`Made by ${L.made_by}`, "") : null);
+  const L = v.lesson, n = v.steps.length;
+  const mute = btn(lesSound.on ? "Sound on" : "Sound off", "sm", () => { lesSound.on = !lesSound.on; localStorage.setItem("lesMute", lesSound.on ? "0" : "1"); lesPaint(); });
+  const close = h("button", { type: "button", className: "les-x", ariaLabel: "Close the lesson", textContent: "×", onclick: () => { les.view = null; lesPaint(); } });
+  const top = h("div", { className: "row nowrap les-playtop" }, close, lesBar(v), h("span", { className: "les-xp", textContent: `${v.gained} XP` }), mute);
   if (v.pos >= n) return [top, lesEnd(v)];
-  const count = h("span", { className: "les-count", textContent: `Step ${v.pos + 1} of ${n}` });
-  const scrub = h("input", { type: "range", className: "les-scrub grow", min: 0, max: n - 1, step: 1, value: v.pos, ariaLabel: "Jump to a step" });
-  scrub.oninput = () => { count.textContent = `Step ${Number(scrub.value) + 1} of ${n}`; };
-  scrub.onchange = () => lesGo(v, Number(scrub.value));
-  const back = btn("Back", "les-big", () => lesGo(v, v.pos - 1)); back.disabled = v.pos === 0;
-  const next = btn(v.pos === n - 1 ? "Finish" : "Next", "main les-big", () => lesGo(v, v.pos + 1));
-  return [top, h("div", { className: "les-stage" }, lesStep(L.steps[v.pos], v)), h("div", { className: "row nowrap les-controls" }, back, scrub, count, next)];
+  const s = v.steps[v.pos], key = String(v.pos), a = s.ask, r = v.res[key];
+  if (a && v.draft[key] === undefined && lesStartDraft(a) !== undefined) v.draft[key] = lesStartDraft(a);
+  const settled = !a || (r && r.done);
+  const stage = h("div", { className: "les-stage les-play" + (a && !settled ? " les-trying" : "") }, lesStepView(s, v));
+  return [top, stage, lesActions(v, s, a, r, settled)];
 }
-function lesStep(s, v) {
-  const p = s.predict, key = String(v.pos), picked = v.answers[key];
+function lesStepView(s, v) {
+  const key = String(v.pos), a = s.ask, r = v.res[key];
   const out = [];
-  if (p) {
-    out.push(h("div", { className: "card tint col les-ask" }, lab("Guess first"), h("b", { className: "les-q", textContent: p.ask }),
-      h("div", { className: "les-choices" }, p.choices.map((c, i) => {
-        const done = picked !== undefined;
-        const b = h("button", { type: "button", className: "btn choice" + (done && i === p.answer ? " right" : done && i === picked ? " wrong" : ""), textContent: c });
-        b.disabled = done; b.onclick = () => { v.answers[key] = i; lesSave(v); lesPaint(); };
-        return b;
-      }))));
-    if (picked === undefined) { out.push(h("p", { className: "les-mute", textContent: "Tap your guess to see the answer. Or tap Next to skip it." })); return out; }
-    out.push(h("div", { className: "row nowrap les-verdict" }, tag(picked === p.answer ? "Right" : "Not quite", picked === p.answer ? "ok" : "bad"),
-      h("span", { textContent: (picked === p.answer ? "" : `It's "${p.choices[p.answer]}". `) + (p.why || "") })));
+  const roleWord = { hook: "Try this", check: "Check yourself", recap: "Recap" }[s.role] || (v.practice ? s.title : "");
+  if (roleWord) out.push(lab(roleWord));
+  if (a) {
+    out.push(h("h3", { className: "les-q", textContent: a.ask }));
+    out.push(lesInput(a, v, key, r && r.done ? r : null));
   }
-  out.push(h("p", { className: "les-say", textContent: s.say }));
-  if (s.show) out.push(lesShow(s.show));
+  if (!a || (r && r.done)) {
+    if (s.say) out.push(h("p", { className: "les-say", textContent: s.say }));
+    if (s.show) out.push(lesShow(s.show));
+  }
   return out;
+}
+function lesActions(v, s, a, r, settled) {
+  const key = String(v.pos), last = v.pos === v.steps.length - 1;
+  const back = btn("Back", "les-big", () => lesGo(v, v.pos - 1)); back.disabled = v.pos === 0;
+  let banner = null;
+  if (a && r) {
+    if (r.right) banner = h("div", { className: "les-banner ok", role: "status" }, h("b", { textContent: r.tries > 1 ? "Got it" : "Right" }), h("span", { textContent: r.why || "" }));
+    else if (r.done) banner = h("div", { className: "les-banner bad", role: "status" }, h("b", { textContent: "The answer" }), h("span", { textContent: `${r.words}. ${r.why || ""}`.trim() }));
+    else banner = h("div", { className: "les-banner warn", role: "status" }, h("b", { textContent: "Not quite" }), h("span", { textContent: (r.note || "Have another look.") + (r.left ? " One more try." : "") }));
+  } else if (a && v.hinted[key] && a.hint) banner = h("div", { className: "les-banner hint", role: "status" }, h("b", { textContent: "Hint" }), h("span", { textContent: a.hint }));
+  if (settled) {
+    const go = btn(last ? (v.practice ? "Finish practice" : "Finish") : "Continue", "main les-big les-go", () => lesGo(v, v.pos + 1));
+    setTimeout(() => go.focus({ preventScroll: true }), 0);
+    return h("div", { className: "les-actions" }, banner, h("div", { className: "row nowrap" }, back, h("div", { className: "grow" }), go));
+  }
+  const check = btn("Check", "main les-big les-go", () => lesCheck(v, false));
+  check.disabled = !lesHas(a, v.draft[key]);
+  const left = [back];
+  if (a.hint && s.role !== "check" && !v.practice && !v.hinted[key]) left.push(btn("Hint", "les-big", () => { v.hinted[key] = true; lesPaint(); }));
+  if (r && !r.done) left.push(btn("Show me", "les-big", () => lesCheck(v, true)));
+  return h("div", { className: "les-actions" }, banner, h("div", { className: "row nowrap" }, ...left, h("div", { className: "grow" }), check));
+}
+
+function lesInput(a, v, key, done) {
+  const set = (val) => { v.draft[key] = val; lesPaint(); };
+  const d = v.draft[key];
+  if (a.kind === "choice" || a.kind === "multi") {
+    const tried = v.tried[key] || new Set();
+    const right = done ? (Array.isArray(done.answer) ? done.answer : [done.answer]) : [];
+    return h("div", { className: "les-choices" + (a.choices.length > 4 ? " six" : "") }, a.kind === "multi" ? lab("Pick all that fit") : null, a.choices.map((c, i) => {
+      const on = a.kind === "multi" ? (d || []).includes(i) : d === i;
+      const cls = "btn choice" + (on ? " picked" : "") + (done && right.includes(i) ? " right" : "") + (done && on && !right.includes(i) ? " wrong" : "") + (!done && tried.has(i) ? " tried" : "");
+      const b = h("button", { type: "button", className: cls, textContent: c, ariaPressed: String(on) });
+      b.disabled = !!done || tried.has(i);
+      b.onclick = () => set(a.kind === "multi" ? (on ? d.filter((x) => x !== i) : [...(d || []), i]) : i);
+      return b;
+    }));
+  }
+  if (a.kind === "number") {
+    const val = d === undefined ? "" : String(d);
+    const show = h("div", { className: "les-numshow" + (done ? (done.right ? " right" : " wrong") : "") }, h("span", { textContent: val || " " }), a.unit ? h("small", { textContent: a.unit }) : null);
+    if (done) return h("div", { className: "col" }, show, done.right ? null : h("span", { className: "les-mute", textContent: "Answer: " + done.words }));
+    const key1 = (k) => btn(k === "del" ? "⌫" : k, "les-key", () => set(k === "del" ? val.slice(0, -1) : k === "-" ? (val.startsWith("-") ? val.slice(1) : "-" + val) : (val + k).slice(0, 14)));
+    const pad = h("div", { className: "les-keypad" }, ["7", "8", "9", "4", "5", "6", "1", "2", "3", "-", "0", ".", "/", "del"].map(key1));
+    return h("div", { className: "les-numwrap" }, show, pad);
+  }
+  if (a.kind === "blank") {
+    const [before, after] = a.text.split(/_{3,}/);
+    const box = h("input", { className: "field les-gap" + (done ? (done.right ? " right" : " wrong") : ""), value: d || "", maxLength: 60, ariaLabel: "The missing word", autocomplete: "off" });
+    box.disabled = !!done;
+    box.oninput = () => { v.draft[key] = box.value; const c = document.querySelector(".les-go"); if (c) c.disabled = !box.value.trim(); };
+    box.onkeydown = (e) => { if (e.key === "Enter" && box.value.trim()) lesCheck(v, false); };
+    if (!done) setTimeout(() => box.focus({ preventScroll: true }), 0);
+    return h("div", { className: "col" }, h("p", { className: "les-blank" }, before || "", box, after || ""), done && !done.right ? h("span", { className: "les-mute", textContent: done.words }) : null);
+  }
+  if (a.kind === "order") {
+    const order = done && done.right !== undefined ? (done.right ? d : done.answer) : d;
+    const text = (i) => a.items.find((x) => x.i === i).t;
+    const sel = v.pick && v.pick.key === key ? v.pick.at : null;
+    return h("ol", { className: "les-order" }, order.map((i, at) => {
+      const move = (to) => { const o = [...d]; [o[at], o[to]] = [o[to], o[at]]; v.pick = null; set(o); };
+      const row = h("li", { className: "les-orow" + (sel === at ? " sel" : "") + (done ? (done.right ? " right" : "") : "") },
+        h("button", { type: "button", className: "les-otext", textContent: text(i), disabled: !!done, ariaLabel: `${text(i)}, place ${at + 1}. Tap, then tap another to swap.`,
+          onclick: () => { if (sel === null) { v.pick = { key, at }; lesPaint(); } else if (sel === at) { v.pick = null; lesPaint(); } else move(sel); } }),
+        done ? null : btn("↑", "les-arrow", () => move(at - 1)), done ? null : btn("↓", "les-arrow", () => move(at + 1)));
+      const [up, down] = row.querySelectorAll(".les-arrow");
+      if (up) up.disabled = at === 0; if (down) down.disabled = at === order.length - 1;
+      if (up) up.ariaLabel = `Move ${text(i)} up`; if (down) down.ariaLabel = `Move ${text(i)} down`;
+      return row;
+    }));
+  }
+  if (a.kind === "sort") {
+    const want = done ? a.items.map((it) => done.answer[it.i]) : null;
+    return h("div", { className: "les-sort" }, a.items.map((it, k) => h("div", { className: "les-srow" },
+      h("span", { className: "les-stext", textContent: it.t }),
+      h("div", { className: "les-seg" }, a.buckets.map((b, bi) => {
+        const on = d[k] === bi;
+        const cls = "btn" + (on ? " picked" : "") + (want && want[k] === bi ? " right" : "") + (want && on && want[k] !== bi ? " wrong" : "");
+        const x = h("button", { type: "button", className: cls, textContent: b, ariaPressed: String(on) });
+        x.disabled = !!done;
+        x.onclick = () => { const o = [...d]; o[k] = bi; set(o); };
+        return x;
+      })))));
+  }
+  if (a.kind === "slider") {
+    const val = Number(d);
+    const shown = done && done.answer !== null && done.answer !== undefined && !done.right ? Number(done.answer) : val;
+    const out = h("output", { className: "les-sval", textContent: `${a.var.name} = ${+shown.toFixed(4)}` });
+    const range = h("input", { type: "range", className: "les-slider", min: a.var.min, max: a.var.max, step: a.var.step, value: shown, ariaLabel: a.var.name });
+    range.disabled = !!done;
+    let graph = null, yFix = null;
+    if (a.plot) {
+      const f = lesFormula(a.plot), ys = [];
+      if (f) for (const kv of [a.var.min, a.var.max, a.var.start]) for (let k = 0; k <= 40; k++) { const y = f({ x: a.x[0] + (a.x[1] - a.x[0]) * k / 40, [a.var.name]: kv }); if (Number.isFinite(y)) ys.push(y); }
+      for (const p of a.points || []) ys.push(p[1]);
+      yFix = ys.length ? [Math.min(...ys, 0), Math.max(...ys, 0)] : null;
+      graph = h("div", { className: "les-graphbox" }, lesGraph({ fns: [a.plot], points: a.points, x: a.x }, { [a.var.name]: shown }, yFix));
+    }
+    range.oninput = () => {
+      v.draft[key] = Number(range.value);
+      out.textContent = `${a.var.name} = ${+Number(range.value).toFixed(4)}`;
+      if (graph) fill(graph, lesGraph({ fns: [a.plot], points: a.points, x: a.x }, { [a.var.name]: Number(range.value) }, yFix));
+    };
+    return h("div", { className: "les-slidewrap" + (graph ? " two" : "") }, graph, h("div", { className: "col les-slidectl" }, out, range,
+      h("div", { className: "row nowrap les-mute" }, h("span", { textContent: String(a.var.min) }), h("div", { className: "grow" }), h("span", { textContent: String(a.var.max) })),
+      a.goal ? null : h("span", { className: "les-mute", textContent: "Move it and watch what changes. Then tap Check." })));
+  }
+  return null;
 }
 function lesShow(s) {
   if (s.kind === "text") return h("p", { className: "card flat les-text", textContent: s.text });
   if (s.kind === "list") return h("ul", { className: "card flat les-list" }, s.items.map((x) => h("li", { textContent: x })));
+  if (s.kind === "recap") return h("div", { className: "card les-recap col" }, lab("Remember"), h("ul", { className: "les-list" }, s.items.map((x) => h("li", { textContent: x }))));
   if (s.kind === "code") return h("pre", { className: "les-code" }, h("code", { textContent: s.text }));
   if (s.kind === "math") return h("div", { className: "les-math" }, s.lines.map((x) => h("div", { textContent: x })));
+  if (s.kind === "graph") return h("div", { className: "les-graphbox" }, lesGraph(s));
   if (s.kind === "table") return h("div", { className: "les-tablebox" }, h("table", { className: "les-table" },
     h("thead", {}, h("tr", {}, s.rows[0].map((x) => h("th", { textContent: x })))), h("tbody", {}, s.rows.slice(1).map((r) => h("tr", {}, r.map((x) => h("td", { textContent: x })))))));
   if (s.kind === "compare") return h("div", { className: "les-compare" }, [s.left, s.right].map((side) => h("div", { className: "card flat col" },
@@ -186,21 +461,43 @@ function lesShow(s) {
   return null;
 }
 function lesEnd(v) {
-  const r = v.result || { right: 0, total: 0 };
-  const L = v.lesson;
-  return h("div", { className: "les-stage les-end col" }, h("h2", { textContent: "That's the lesson." }),
-    h("p", { className: "les-say", textContent: r.total ? `You got ${r.right} of ${r.total} guesses right.` : "No guesses in this one." }),
+  const r = v.result || { right: 0, total: 0 }, L = v.lesson, st = r.stats;
+  const newBadges = st && v.before ? st.badges.filter((b) => b.have && !(v.before.badges.find((x) => x.key === b.key) || {}).have) : [];
+  const line = r.total ? `${r.right} of ${r.total} right first try.` : "Nothing to answer in this one.";
+  const lv = st && st.level;
+  return h("div", { className: "les-stage les-end col" },
+    h("h2", { textContent: v.practice ? "Practice done" : "Lesson done" }),
+    h("p", { className: "les-say", textContent: line }),
+    h("div", { className: "row les-endstats" },
+      h("div", { className: "les-big-num" }, h("b", { textContent: `+${v.practice ? v.gained : (r.xp || 0)}` }), h("span", { textContent: "XP" })),
+      st ? h("div", { className: "les-big-num" }, h("b", { textContent: String(st.streak.days) }), h("span", { textContent: st.streak.days === 1 ? "day streak" : "day streak" })) : null,
+      r.mastery !== undefined && r.mastery !== null ? h("div", { className: "les-big-num" }, h("b", { textContent: Math.round(r.mastery * 100) + "%" }), h("span", { textContent: "mastered" })) : null),
+    lv ? h("div", { className: "col les-level" }, h("span", { className: "les-mute", textContent: `Level ${lv.level}: ${lv.into} of ${lv.need} XP to level ${lv.level + 1}` }),
+      h("div", { className: "les-meter" }, h("i", { style: `width:${Math.min(100, (lv.into / lv.need) * 100).toFixed(1)}%` }))) : null,
+    st && !st.goal.met ? h("p", { className: "les-mute", textContent: `Daily goal: finish a lesson or answer ${st.goal.need_problems} problems. You've answered ${st.goal.problems} today.` }) : null,
+    newBadges.length ? h("div", { className: "row" }, newBadges.map((b) => tag("New badge: " + b.name, "ok"))) : null,
     h("div", { className: "row" },
-      btn("Play again", "main les-big", () => { v.answers = {}; v.result = null; lesGo(v, 0); }),
-      btn("To notes", "les-big", async () => { const x = await api("/api/lessons/to_notes", { id: L.id }); toast(x.said || "Saved to your notes.", "good"); }),
+      v.practice ? btn("Practice 5 more", "main les-big", () => lesPractice(v.from).catch((e) => toast(e.message, "bad")))
+        : btn("Practice 5", "main les-big", () => lesPractice({ lesson: L.id }).catch((e) => toast(e.message, "bad"))),
+      v.practice ? null : btn("Play again", "les-big", () => lesOpen(L.id)),
+      v.practice ? null : btn("To notes", "les-big", async () => { const x = await api("/api/lessons/to_notes", { id: L.id }); toast(x.said || "Saved to your notes.", "good"); }),
       btn("Back to lessons", "les-big", () => { les.view = null; lesPaint(); })));
 }
 addEventListener("keydown", (e) => {
   if (sheetName !== "lessons" || !les.view || !/^(play|wire)$/.test(les.view.kind)) return;
   const t = e.target; if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
-  const v = les.view, n = v.kind === "play" ? v.lesson.steps.length : v.guide.steps.length;
-  if (e.key === "ArrowRight" && v.pos < n) { e.preventDefault(); if (v.kind === "play") lesGo(v, v.pos + 1); else { v.pos = Math.min(n - 1, v.pos + 1); lesPaint(); } }
-  if (e.key === "ArrowLeft" && v.pos > 0) { e.preventDefault(); if (v.kind === "play") lesGo(v, v.pos - 1); else { v.pos -= 1; lesPaint(); } }
+  const v = les.view;
+  if (v.kind === "wire") {
+    const n = v.guide.steps.length;
+    if (e.key === "ArrowRight" && v.pos < n - 1) { e.preventDefault(); v.pos += 1; lesPaint(); }
+    if (e.key === "ArrowLeft" && v.pos > 0) { e.preventDefault(); v.pos -= 1; lesPaint(); }
+    return;
+  }
+  const n = v.steps.length, s = v.steps[v.pos], r = v.res[String(v.pos)];
+  const settled = v.pos < n && (!s.ask || (r && r.done));
+  if ((e.key === "ArrowRight" || e.key === "Enter") && settled) { e.preventDefault(); lesGo(v, v.pos + 1); }
+  else if (e.key === "Enter" && v.pos < n && s.ask && lesHas(s.ask, v.draft[String(v.pos)])) { e.preventDefault(); lesCheck(v, false); }
+  if (e.key === "ArrowLeft" && v.pos > 0 && v.pos < n) { e.preventDefault(); lesGo(v, v.pos - 1); }
 });
 
 /* ---------- a class's path ---------- */
@@ -237,9 +534,11 @@ function lesNode(n, i, len, jobs) {
   if (making) main.disabled = true;
   const up = btn("Up", "", () => move(-1)); up.disabled = i === 0; up.ariaLabel = `Move ${n.title} up`;
   const down = btn("Down", "", () => move(1)); down.disabled = i === len - 1; down.ariaLabel = `Move ${n.title} down`;
-  return h("li", { className: "les-node card col les-" + n.status },
+  return h("li", { className: "les-node card col les-" + n.status + (n.current ? " les-current" : "") },
     h("div", { className: "row nowrap" }, h("span", { className: "les-dot", textContent: String(i + 1) }), h("b", { className: "grow les-title", textContent: n.title }),
-      making ? tag("Making", "acc") : tag(word, cls), n.status === "done" && n.total ? h("span", { className: "les-mute", textContent: `${n.score} of ${n.total} right` }) : null),
+      n.current ? tag("You're here", "acc") : null, making ? tag("Making", "acc") : tag(word, cls), n.status === "done" && n.total ? h("span", { className: "les-mute", textContent: `${n.score} of ${n.total} right` }) : null),
+    n.mastery !== null && n.mastery !== undefined ? h("div", { className: "row nowrap les-mastery" }, h("div", { className: "les-meter grow" }, h("i", { style: `width:${Math.round(n.mastery * 100)}%` })),
+      h("span", { className: "les-mute", textContent: `${Math.round(n.mastery * 100)}% mastered` })) : null,
     h("div", { className: "row" }, main, up, down, btn("Rename", "", () => { les.renaming = n.id; lesPaint(); }),
       btn("Remove", "", async () => { if (!confirm(`Take "${n.title}" off the path? Its lesson stays in your library.`)) return; await api("/api/lessons/path/remove", { id: n.id }); lesPaint(); })));
 }

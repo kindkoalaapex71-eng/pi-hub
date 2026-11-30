@@ -290,12 +290,17 @@ async def job_notebook(app, cfg, c, job):
     now = time.time()
 
     junk = {"", "unknown", "unclear", "n/a", "none", "null", "not specified", "source"}
+    left_out = []
 
     def add(section, text, source=""):
         nonlocal added
         text = str(text or "").strip()
         source = "" if str(source or "").strip().lower() in junk else str(source).strip()
         if text.lower() in junk:
+            return
+        import secretish                                  # a finding that looks like a password, key, card or SSN isn't kept
+        if secretish.why_secret(text) or secretish.why_secret(source):
+            left_out.append(text)
             return
         if text and text.lower() not in have:
             have.add(text.lower())
@@ -312,7 +317,7 @@ async def job_notebook(app, cfg, c, job):
     for s in out.get("sources") or []:
         add("source", s)
     c.execute("INSERT OR REPLACE INTO docs VALUES (?, 'notebook', '', ?)", (p, max(n["created"] for n in notes)))
-    return f"{added} new notebook items"
+    return f"{added} new notebook items" + (f", {len(left_out)} left out because they looked like a password, key or card number" if left_out else "")
 
 
 async def job_compare(app, cfg, c, job):
@@ -358,6 +363,16 @@ async def job_vision(app, cfg, c, job):
     if not item:
         return "inbox item gone"
     if not cfg.get("llm_vision"):
+        reader = app.get("photo_words") if hasattr(app, "get") else None
+        if reader:                                # the Pi reads the words itself (photoread.py), so the photo can still be sorted
+            try:
+                got = await reader(Path(item["file"]))
+            except Exception:
+                got = None
+            if got and got["text"].strip():
+                c.execute("UPDATE inbox SET text = ? WHERE id = ?", ("Words read on the Pi:\n" + got["text"], item["id"]))
+                queue_job(c, "classify", "", {"inbox": item["id"]})
+                return "photo words read on the Pi"
         c.execute("UPDATE inbox SET text = ? WHERE id = ? AND (text IS NULL OR text = '')",
                   ("(Photo reading is off, so add a caption yourself. Turn it on in Connectors > Local brain.)", item["id"]))
         return "photo reading off"

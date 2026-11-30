@@ -21,9 +21,10 @@ from aiohttp import web
 
 import assistant
 import brain
+import lessonplay
 
-SHOW_KINDS = ("text", "list", "code", "math", "table", "compare")
-MIN_STEPS, MAX_STEPS = 3, 8
+SHOW_KINDS = ("text", "list", "code", "math", "table", "compare", "graph", "recap")
+MIN_STEPS, MAX_STEPS = 3, 10
 MAX_WIRE_STEPS = 40
 ROWS, COLS = 30, "abcdefghij"
 RAILS = ("+", "-", "T+", "T-", "B+", "B-")
@@ -44,6 +45,7 @@ def init(c):
     c.execute("CREATE TABLE IF NOT EXISTS lesson_paths (id INTEGER PRIMARY KEY, project TEXT, title TEXT, pos INTEGER, lesson_id INTEGER, created REAL)")
     c.execute("CREATE TABLE IF NOT EXISTS wiring_guides (id INTEGER PRIMARY KEY, project TEXT DEFAULT '', title TEXT, steps TEXT, "
               "drafted_by TEXT DEFAULT '', ask TEXT DEFAULT '', created REAL, updated REAL)")
+    lessonplay.init(c)
 
 
 # ---------------- small helpers ----------------
@@ -95,6 +97,11 @@ def clean_show(s):
     kind = str(s.get("kind") or s.get("type") or "").strip().lower()
     if kind not in SHOW_KINDS:
         return None
+    if kind == "graph":
+        return lessonplay.clean_graph(s)
+    if kind == "recap":
+        items = _str_list(s.get("items"), 3, 160)
+        return {"kind": "recap", "items": items} if items else None
     if kind == "text":
         t = _clip(s.get("text") or s.get("body") or "", 600)
         return {"kind": "text", "text": t} if t else None
@@ -182,11 +189,18 @@ def clean_lesson(data, topic=""):
         if not say:
             dropped += 1; continue
         step = {"say": say}
-        show, pred = clean_show(s.get("show")), clean_predict(s.get("predict"))
+        role = str(s.get("role") or "").strip().lower()
+        if role in lessonplay.ROLES:
+            step["role"] = role
+        show, pred, ask = clean_show(s.get("show")), clean_predict(s.get("predict")), lessonplay.clean_ask(s.get("ask"))
         if show and not (show["kind"] == "text" and show["text"].strip().lower() == say.strip().lower()):     # a small brain often repeats the sentence
             step["show"] = show
-        if pred:
+        if ask:
+            step["ask"] = ask
+        elif pred:
             step["predict"] = pred
+        if s.get("ask") is not None and not ask and not pred:
+            dropped += 1                                                       # the step stays, its broken question doesn't
         steps.append(step)
     if len(steps) > MAX_STEPS:
         dropped += len(steps) - MAX_STEPS
@@ -321,7 +335,7 @@ def lesson_row(r, full=True):
     steps = json.loads(d.pop("steps") or "[]")
     d["answers"] = json.loads(d.get("answers") or "{}")
     d["count"] = len(steps)
-    d["predicts"] = sum(1 for s in steps if s.get("predict"))
+    d["predicts"] = sum(1 for s in steps if s.get("predict") or s.get("ask"))
     if full:
         d["steps"] = steps
     else:
@@ -432,7 +446,12 @@ def path(c, project):
                        "LEFT JOIN lessons l ON l.id = p.lesson_id WHERE p.project = ? ORDER BY p.pos, p.id", (project,)):
         d = {"id": r["id"], "title": r["title"], "lesson_id": r["l_id"], "score": r["l_score"], "total": r["l_total"]}
         d["status"] = "done" if r["l_done"] else "ready" if r["l_id"] else "new"
+        d["mastery"] = lessonplay.mastery(c, r["l_id"]) if r["l_id"] else None
         out.append(d)
+    for d in out:                                                              # the first one not mastered yet is where you are
+        if d["mastery"] is None or d["mastery"] < lessonplay.DONE_AT:
+            d["current"] = True
+            break
     return out
 
 
@@ -523,7 +542,13 @@ def grounding(c, cfg, project):
 SYSTEM = "You write short, clear lessons for a high-school student. Reply with JSON only: no markdown, no HTML, no other text."
 
 LESSON_SHAPE = (
-    'Shape: {"title":"...","steps":[{"say":"one or two plain sentences","show":{...},"predict":{...}}]}\n'
+    'Shape: {"title":"...","steps":[{"role":"hook|build|check|recap","say":"one or two plain sentences","show":{...},"ask":{...}}]}\n'
+    "Teach by doing: the student tries something on most steps, then the explanation comes. Rules:\n"
+    "- Step 1 is a hook: a problem they can almost solve, with an ask and no explanation yet.\n"
+    "- Most steps have an ask. Each build step adds only one new idea.\n"
+    "- The second to last step is a check: the same idea in a new situation, with no hint.\n"
+    "- The last step is a recap with show kind recap and no ask.\n"
+    "- say comes after the try, so write it as the explanation of what they just did. Keep it under 60 words.\n"
     "show is optional. It must be exactly one of:\n"
     '{"kind":"text","text":"..."}\n'
     '{"kind":"list","items":["...","..."]}\n'
@@ -531,8 +556,18 @@ LESSON_SHAPE = (
     '{"kind":"math","lines":["2x + 3 = 11","2x = 8","x = 4"]}\n'
     '{"kind":"table","rows":[["head","head"],["cell","cell"]]}\n'
     '{"kind":"compare","left":{"title":"...","items":["..."]},"right":{"title":"...","items":["..."]}}\n'
-    'predict is optional, a question asked before the step is shown: {"ask":"...","choices":["...","..."],"answer":0,"why":"one sentence"}. '
-    "answer is the number of the right choice, counting from 0. Use predict on 2 or 3 steps."
+    '{"kind":"graph","fns":["x^2","2*x+1"],"points":[[1,1]],"x":[-5,5]}  (formulas in x with + - * / ^ ( ) sqrt sin cos abs)\n'
+    '{"kind":"recap","items":["at most 3 takeaways"]}\n'
+    "ask is one of these. hint (one line, never on check steps) and why (the explanation shown after) go on any of them:\n"
+    '{"kind":"choice","ask":"...","choices":["a","b","c"],"answer":1,"wrong":{"0":"why a is a tempting mistake","2":"why c fails"},"why":"..."}\n'
+    '{"kind":"multi","ask":"Pick all that...","choices":["a","b","c","d"],"answer":[0,2],"why":"..."}\n'
+    '{"kind":"number","ask":"...","answer":12.5,"tol":0.1,"unit":"cm","why":"..."}\n'
+    '{"kind":"blank","text":"Water boils at ___ degrees C at sea level","answers":["100"],"why":"..."}\n'
+    '{"kind":"order","ask":"Put these in order","items":["first","second","third"],"why":"..."}  (items in the RIGHT order; the hub mixes them)\n'
+    '{"kind":"sort","ask":"Sort these","buckets":["Metal","Nonmetal"],"items":[{"t":"Fe","b":0},{"t":"O","b":1},{"t":"Cu","b":0}],"why":"..."}\n'
+    '{"kind":"slider","ask":"Set k so the line goes through (2,6)","var":{"name":"k","min":0,"max":5,"step":0.5,"start":1},"plot":"k*x","points":[[2,6]],"x":[-1,5],"goal":{"answer":3,"tol":0},"why":"..."}\n'
+    "answer counts choices from 0. wrong explains the exact misconception behind that choice, never just \"that's wrong\". "
+    "Use a mix of kinds. Use slider or graph only when there's a formula to see."
 )
 
 
@@ -540,7 +575,7 @@ def lesson_prompt(topic, project, notes):
     out = [f"Topic: {topic}"]
     if project:
         out.append(f"Class: {project}")
-    out.append(f"Make a lesson of 4 to {MAX_STEPS} steps that builds up one idea at a time.")
+    out.append(f"Make a lesson of 6 to {MAX_STEPS} steps that builds up one idea at a time.")
     out.append(LESSON_SHAPE)
     if notes:
         out.append("Notes from this class (use them where they help, don't copy them):\n" + "\n".join("- " + n for n in notes))
@@ -638,7 +673,7 @@ async def run_job(app, jid):
             notes, dues, said = grounding(c, cfg, job["project"]) if job["kind"] in ("lesson", "path") else ([], [], "")
         try:
             if job["kind"] == "lesson":
-                data, name = await ask_brain(app, lesson_prompt(job["topic"], job["project"], notes))
+                data, name = await ask_brain(app, lesson_prompt(job["topic"], job["project"], notes), max_tokens=3200)
                 lesson, dropped = clean_lesson(data, job["topic"])
                 with app["db"]() as c:
                     lid = save_lesson(c, job["project"], job["topic"], lesson, name)

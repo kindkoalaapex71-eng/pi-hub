@@ -60,7 +60,8 @@ class Base(unittest.IsolatedAsyncioTestCase):
         self.hub_server = TestServer(hub.make_app())
         await self.hub_server.start_server()
         pi.CFG.update(hub_url=str(self.hub_server.make_url("")).rstrip("/"), hub_token="test-token",
-                      llm_url="http://127.0.0.1:9", brain_dir=str(Path(self.tmp.name) / "brain"), backup_dir=str(Path(self.tmp.name) / "backups"), warm_up=False, worker_idle=0.05, pi_token="", assistant_auto=False, autopilot_on=False)
+                      llm_url="http://127.0.0.1:9", brain_dir=str(Path(self.tmp.name) / "brain"), backup_dir=str(Path(self.tmp.name) / "backups"), warm_up=False, worker_idle=0.05, pi_token="", assistant_auto=False, autopilot_on=False,
+                      photo_ocr=False)     # the real words reader is slow; test_photoread turns it on with a fake
         self.pi_server = TestServer(pi.make_app())
         await self.pi_server.start_server()
         self.base = str(self.pi_server.make_url("")).rstrip("/")

@@ -30,3 +30,5 @@ hub/activity_settings.json
 # night jobs: the list (local paths) and the run history (hub/nightjobs.py)
 hub/nightjobs.json
 hub/night_runs/
+hub/apianything/node_modules/
+hub/apianything_allow.json

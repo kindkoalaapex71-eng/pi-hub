@@ -1,6 +1,7 @@
 /* Pi Hub - marked-up photos (pi/photomarks.py). A photo note gets a "Mark up" button. The photo opens with its boxes on
    top. Type what to point at and the brain that sees photos draws boxes round it, or drag on the photo to draw one.
-   Tap a box to remove it. Boxes are fractions of the photo, so they fit any size. Uses hub.js helpers. */
+   Tap a box to remove it. Boxes are fractions of the photo, so they fit any size. When the Pi reads words on photos
+   (pi/photoread.py), "Show the words" lays the lines it read over the photo; tap one to box it. Uses hub.js helpers. */
 "use strict";
 
 (() => {
@@ -12,7 +13,7 @@
         api(`/api/photo/${noteId}/marks`),
         fetch(BASE + `/api/photo/${noteId}`, { headers: authHeaders() }).then((r) => { if (!r.ok) throw new Error("The photo couldn't be loaded"); return r.blob(); }),
       ]);
-      let marks = info.marks || [], drawing = null;
+      let marks = info.marks || [], drawing = null, words = null, showWords = false;
       const url = URL.createObjectURL(blob);
       const img = h("img", { src: url, alt: title || "Photo", draggable: false, style: "display:block;max-width:100%;max-height:calc(100vh - 230px);user-select:none;-webkit-user-drag:none" });
       const layer = h("div", { style: "position:absolute;inset:0" });
@@ -27,7 +28,12 @@
           box.onpointerdown = (e) => e.stopPropagation();
           box.onclick = (e) => { e.stopPropagation(); marks = marks.filter((x) => x !== m); save(); };
           return box;
-        }), drawing ? h("div", { style: `position:absolute;left:${pct(drawing.x)};top:${pct(drawing.y)};width:${pct(drawing.w)};height:${pct(drawing.h)};border:3px dashed #fff` }) : null);
+        }), showWords && words ? words.lines.map((ln) => {
+          const w = h("div", { title: ln.text + " · tap to box it", style: `position:absolute;left:${pct(ln.x)};top:${pct(ln.y)};width:${pct(ln.w)};height:${pct(ln.h)};background:rgba(34,211,238,.16);outline:1px solid rgba(34,211,238,.6);border-radius:3px;cursor:pointer` });
+          w.onpointerdown = (e) => e.stopPropagation();
+          w.onclick = (e) => { e.stopPropagation(); marks = [...marks, { x: ln.x, y: ln.y, w: ln.w, h: ln.h, label: (label.value.trim() || ln.text).slice(0, 60) }]; label.value = ""; save(); };
+          return w;
+        }) : null, drawing ? h("div", { style: `position:absolute;left:${pct(drawing.x)};top:${pct(drawing.y)};width:${pct(drawing.w)};height:${pct(drawing.h)};border:3px dashed #fff` }) : null);
         clear.hidden = !marks.length;
       };
       const at = (e) => { const r = img.getBoundingClientRect(); return { x: Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)), y: Math.min(1, Math.max(0, (e.clientY - r.top) / r.height)) }; };
@@ -48,10 +54,25 @@
       what.onkeydown = (e) => { if (e.key === "Enter") find.click(); };
       const label = h("input", { className: "field", placeholder: "Name for the next box you draw", maxLength: 60, ariaLabel: "Box name", style: "max-width:280px" });
       const clear = btn("Remove all boxes", "sm", async () => { marks = []; await save(); });
+      const wordsBtn = btn("Show the words", "sm", async () => {
+        if (showWords) { showWords = false; wordsBtn.textContent = "Show the words"; return paint(); }
+        try {
+          if (!words) {
+            wordsBtn.textContent = "Reading...";
+            const got = await api(`/api/photo/${noteId}/words`);
+            words = got.words && !got.words.error ? got.words : (await api(`/api/photo/${noteId}/words`, {})).words;
+          }
+          showWords = true; wordsBtn.textContent = "Hide the words";
+          if (!words.lines.length) toast("No words found on this photo", "bad");
+        } catch (e) { wordsBtn.textContent = "Show the words"; toast(e.message, "bad"); }
+        paint();
+      });
+      wordsBtn.hidden = !info.words;
       fill(body, h("div", { className: "col", style: "gap:10px;align-items:flex-start" },
         info.can_point ? h("div", { className: "row nowrap", style: "width:100%;gap:8px" }, what, find)
           : h("span", { className: "muted", textContent: "I can't look at this photo: " + info.why + "." }),
-        h("div", { className: "row", style: "gap:8px" }, label, h("span", { className: "muted small", textContent: "Drag on the photo to draw a box. Tap a box to remove it." }), clear),
+        info.words && info.why ? h("span", { className: "muted small", textContent: "Pointing uses the words on the photo, read here on the Pi. No brain looks at the picture: " + info.why + "." }) : null,
+        h("div", { className: "row", style: "gap:8px" }, label, h("span", { className: "muted small", textContent: "Drag on the photo to draw a box. Tap a box to remove it." }), wordsBtn, clear),
         stage));
       paint();
       const gone = new MutationObserver(() => { if (!stage.isConnected) { URL.revokeObjectURL(url); gone.disconnect(); } });

@@ -138,7 +138,7 @@ VIEWS.home = async (r, show) => {
   const resetLayout = btn("Reset", "sm ghost", async () => {
     store.set("homeRealmOrder", "[]"); store.set("homeChipOrder", "[]"); grid.replaceChildren(...Object.keys(REALMS).map((k) => cardOf(k)));
     arrangeHint.hidden = true; resetLayout.hidden = true; homeArrange = false; grid.classList.remove("arrange"); needs.classList.remove("arrange");
-    document.body.classList.remove("home-arranging"); arrangeButton.textContent = "Arrange home"; arrangeButton.setAttribute("aria-pressed", "false"); paint();
+    document.body.classList.remove("home-arranging"); arrangeButton.textContent = "Arrange home"; arrangeButton.setAttribute("aria-pressed", "false"); if (typeof stickyReset === "function") stickyReset("home-needs"); paint();
   });
   resetLayout.hidden = true;
   const arrangeHint = h("span", { className: "arrange-hint", hidden: true, textContent: "Drag worlds to reorder them. Your layout saves automatically." });
@@ -146,42 +146,44 @@ VIEWS.home = async (r, show) => {
     homeArrange = !homeArrange; document.body.classList.toggle("home-arranging", homeArrange); grid.classList.toggle("arrange", homeArrange); needs.classList.toggle("arrange", homeArrange);
     arrangeButton.textContent = homeArrange ? "Save layout" : "Arrange home"; arrangeButton.setAttribute("aria-pressed", String(homeArrange));
     resetLayout.hidden = !homeArrange; arrangeHint.hidden = !homeArrange;
-    if (!homeArrange) paint();
+    if (!homeArrange) { if (typeof stickyReset === "function") stickyReset("home-needs"); paint(); }
   });
   const discoveryCount = worldsDiscovered().size;
   show(h("div", { className: "hello2" }, h("button", { type: "button", className: "buddy", title: "Open the assistant", ariaLabel: "Open the assistant", onclick: () => openAssistant() }), h("div", { className: "say" }, h("h1", { textContent: hello }), sub), needs),
     h("div", { className: "askbar" }, seg([["do", "Do it"], ["find", "Find"], ["teach", "Teach me"]], mode.v, (v) => { mode.v = v; store.set("askMode", v); input.placeholder = ASK_HINT[v]; input.focus(); }), input, btn("Go", "main", async () => run())),
     h("div", { className: "world-toolbar" }, h("div", {}, lab("Choose your world"), h("span", { className: "muted small", textContent: "Each world has its own tools, rhythm and discoveries." })),
-      h("span", { className: "grow" }), arrangeHint, resetLayout, arrangeButton, btn(`Discoveries ${discoveryCount}/4`, "sm ghost", async () => openDiscoveries())), grid);
+      typeof timeBarsTile === "function" ? timeBarsTile() : null, h("span", { className: "grow" }), arrangeHint, resetLayout, arrangeButton, btn(`Discoveries ${discoveryCount}/4`, "sm ghost", async () => openDiscoveries())), grid);
   const paint = async () => {
     if (homeArrange) return;
     let now;
     try { now = await api("/api/now"); } catch (e) { return fill(needs, h("div", { className: "chip2 calm" }, h("span", {}, h("b", { textContent: e.message })))); }
-    const out = [], need = (k, title, color, fn) => { const item = h("button", { type: "button", className: "chip2", style: `--nc:${color}`, title, onclick: () => { if (!homeArrange) fn(); } }, h("i"), h("span", {}, h("small", { textContent: k }), h("b", { textContent: title }))); item.dataset.homeOrder = `${k}|${title}`; out.push(item); };
+    const out = [], need = (k, title, color, fn, id) => { const item = h("button", { type: "button", className: "chip2", style: `--nc:${color}`, title, onclick: () => { if (!homeArrange) fn(); } }, h("i"), h("span", {}, h("small", { textContent: k }), h("b", { textContent: title }))); item.dataset.homeOrder = `${k}|${title}`; item.dataset.stick = id || `${k}|${title}`; out.push(item); };
     const n = pending.length + pcPending.length;
-    if (n) need("Waiting for your OK", `${n} message${n > 1 ? "s" : ""} to check`, "#fbbf24", openReview);
-    for (const f of now.flows) need(f.label || (f.status === "review" ? "Check and send" : f.status === "running" ? "Team is working" : f.status === "failed" ? "Didn't finish" : "Answers are in"), f.question, f.state === "needs_you" && f.status !== "review" || f.state === "failed" ? "#f87171" : f.status === "running" ? "#74ab92" : "#2ee6a0", () => go("research", f.project, "ask", f.id));
-    for (const d of now.deadlines) need(d.late ? dueWords(d) : `Due ${dueWords(d)}`, d.title, d.late ? "#f87171" : "#ff8a5c", () => go("school", d.project, "due"));
-    if (now.school_due && now.school_due.count) need("From your school pages", now.school_due.count > 1 ? `${now.school_due.count} things due soon` : now.school_due.next, "#ff8a5c", () => go("school", SP, "due"));
+    if (n) need("Waiting for your OK", `${n} message${n > 1 ? "s" : ""} to check`, "#fbbf24", openReview, "review");
+    for (const f of now.flows) need(f.label || (f.status === "review" ? "Check and send" : f.status === "running" ? "Team is working" : f.status === "failed" ? "Didn't finish" : "Answers are in"), f.question, f.state === "needs_you" && f.status !== "review" || f.state === "failed" ? "#f87171" : f.status === "running" ? "#74ab92" : "#2ee6a0", () => go("research", f.project, "ask", f.id), `flow:${f.id}`);
+    for (const d of now.deadlines) need(d.late ? dueWords(d) : `Due ${dueWords(d)}`, d.title, d.late ? "#f87171" : "#ff8a5c", () => go("school", d.project, "due"), `due:${d.id ?? d.title}`);
+    if (now.school_due && now.school_due.count) need("From your school pages", now.school_due.count > 1 ? `${now.school_due.count} things due soon` : now.school_due.next, "#ff8a5c", () => go("school", SP, "due"), "school_due");
     for (const e of now.events.slice(0, 3)) need(e.all_day ? "Today" : `Today ${String(e.start || "").slice(11, 16)}`, e.summary || "Event", "#f5b13a", () => go("office", "today"));
-    for (const t of now.tasks) need("Doing now", t.title, "#f5b13a", () => go("office", "tasks"));
-    for (const t of now.factory || []) need(t.state === "ready" ? `Ready to merge · ${t.repo}` : `Factory needs you · ${t.repo}`, `#${t.id} ${t.title}`, t.state === "ready" ? "#2ee6a0" : "#fb7185", () => go("coding", t.repo, "factory"));
-    try { for (const p of (await api("/api/study/due")).projects.filter((x) => x.kind === "school").slice(0, 2)) need("Review", `${p.due} card${p.due > 1 ? "s" : ""} in ${p.project}`, "#ff8a5c", () => go("school", p.project, "study")); } catch (e) {}
-    try { const left = (await api("/api/habits?day=" + today())).habits.filter((x) => !x.done).length; if (left) need("Habits", `${left} left today`, "#2ee6a0", openHabits); } catch (e) {}
-    try { const q = (await off("inbox")).cards.length; if (q) need("Kind Koalas HQ", `The team has ${q} question${q > 1 ? "s" : ""}`, "#f5b13a", () => go("office", "hq")); } catch (e) {}
+    for (const t of now.tasks) need("Doing now", t.title, "#f5b13a", () => go("office", "tasks"), `task:${t.id ?? t.title}`);
+    for (const t of now.factory || []) need(t.state === "ready" ? `Ready to merge · ${t.repo}` : `Factory needs you · ${t.repo}`, `#${t.id} ${t.title}`, t.state === "ready" ? "#2ee6a0" : "#fb7185", () => go("coding", t.repo, "factory"), `factory:${t.id}`);
+    try { for (const p of (await api("/api/study/due")).projects.filter((x) => x.kind === "school").slice(0, 2)) need("Review", `${p.due} card${p.due > 1 ? "s" : ""} in ${p.project}`, "#ff8a5c", () => go("school", p.project, "study"), `review:${p.project}`); } catch (e) {}
+    try { const left = (await api("/api/habits?day=" + today())).habits.filter((x) => !x.done).length; if (left) need("Habits", `${left} left today`, "#2ee6a0", openHabits, "habits"); } catch (e) {}
+    try { const q = (await off("inbox")).cards.length; if (q) need("Kind Koalas HQ", `The team has ${q} question${q > 1 ? "s" : ""}`, "#f5b13a", () => go("office", "hq"), "hq"); } catch (e) {}
     try {
       const missions = (await api("/api/missions")).missions.filter((m) => m.status === "active").slice(0, 2);
       for (const m of missions) {
         const progress = m.total ? Math.round(m.finished / m.total * 100) : 0;
-        need(m.blocked ? "Mission needs attention" : "Mission progress", `${m.project} · ${m.blocked ? `${m.blocked} blocked` : `${progress}% complete`}`, m.blocked ? "#fb7185" : "#a78bfa", () => { store.set("briefingProject", m.project); openBriefings(); });
+        need(m.blocked ? "Mission needs attention" : "Mission progress", `${m.project} · ${m.blocked ? `${m.blocked} blocked` : `${progress}% complete`}`, m.blocked ? "#fb7185" : "#a78bfa", () => { store.set("briefingProject", m.project); openBriefings(); }, `mission:${m.project}`);
       }
     } catch (e) {}
-    if (now.inbox) need("Inbox", `${now.inbox} thing${now.inbox > 1 ? "s" : ""} to file`, "#f5b13a", () => go("office", "inbox"));
+    if (now.inbox) need("Inbox", `${now.inbox} thing${now.inbox > 1 ? "s" : ""} to file`, "#f5b13a", () => go("office", "inbox"), "inbox");
     if (new Date().getDay() === 0) need("This week", "Your recap is ready", "#a78bfa", openRecap);
     if (route.length) return;                                   // moved on while this was loading
     needs.classList.toggle("many", out.length > 3);
-    fill(needs, out.length ? out : h("div", { className: "chip2 calm" }, h("i"), h("span", {}, h("b", { textContent: "Nothing needs you right now" }))));
-    restoreHomeOrder(needs, ".chip2[data-home-order]", "homeChipOrder");
+    const calmChip = () => fill(needs, h("div", { className: "chip2 calm" }, h("i"), h("span", {}, h("b", { textContent: "Nothing needs you right now" }))));
+    fill(needs, out); restoreHomeOrder(needs, ".chip2[data-home-order]", "homeChipOrder");
+    if (typeof stickyPlace === "function") { if (!stickyPlace("home-needs", needs, [...needs.children], calmChip)) calmChip(); }     // chips keep their slot (hub-sticky.js)
+    else if (!out.length) calmChip();
     sub.textContent = out.length ? `${day} · ${out.length} thing${out.length > 1 ? "s" : ""} for you` : `${day} · all clear`;
     const due = now.deadlines.length; stats.school.textContent = due ? `${due} due soon` : "Nothing due soon";
     const ready = now.flows.filter((f) => f.status === "done").length, working = now.flows.filter((f) => f.status === "running").length;

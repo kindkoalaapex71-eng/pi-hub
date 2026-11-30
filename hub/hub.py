@@ -31,6 +31,7 @@ import factory_pc
 import activity_pc
 import ccusage_pc      # Claude Code usage from the PC's own logs (hub/ccusage_pc.py)
 import nightjobs       # the night jobs list and last run (hub/nightjobs.py)
+import apianything_pc  # api-anything bridge for the Pi's Any site app (hub/apianything_pc.py)
 
 HERE = Path(__file__).parent
 if sys.stdout is None:
@@ -1064,6 +1065,7 @@ def make_app():
         *factory_pc.routes(),                    # Factory worktrees (hub/factory_pc.py)
         *ccusage_pc.routes(),                    # GET /api/claude-usage
         *nightjobs.routes(),                     # GET /api/night-jobs (read only)
+        *apianything_pc.routes(),                # /api/aa/*: ticked, read-only api-anything calls
         web.post("/api/tasks/{id}/run", api_task_run),
         web.get("/api/task-runs", api_task_runs),
         web.get("/api/task-runs/{id}/screenshot", api_task_shot),

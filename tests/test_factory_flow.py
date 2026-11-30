@@ -67,19 +67,21 @@ class FlowBase(FactoryBase):
 
 
 class LoopAndLinkTests(FlowBase):
-    async def test_keep_going_until_checks_pass_feeds_the_output_back_and_stops_after_the_cap(self):
+    async def test_keep_going_until_checks_pass_feeds_the_output_back_and_the_loop_guard_stops_a_repeat(self):
         self.mode("wrong")                                                              # the builder never makes the check pass
         t = await self.add(title="Loop it", done_looks="feature.txt exists", check="cmd:Feature check", loop=True)
         self.assertEqual(t["max_rounds"], 3)                                            # "on" means the default 3
         t = await self.settle(t["id"])
-        self.assertEqual((t["state"], t["round"]), ("needs_you", 3))
-        self.assertIn("after 3 rounds", t["why"])
-        self.assertTrue((self.box / "prompt-3.txt").exists()); self.assertFalse((self.box / "prompt-4.txt").exists())
+        # the check fails with exactly the same output in rounds 1 and 2, so the loop guard stops it before a 3rd build
+        self.assertEqual((t["state"], t["round"]), ("needs_you", 2))
+        self.assertIn("fails the same way every round", t["why"])
+        self.assertTrue((self.box / "prompt-2.txt").exists()); self.assertFalse((self.box / "prompt-3.txt").exists())
         second = (self.box / "prompt-2.txt").read_text()
         self.assertIn("round 2 of 3", second); self.assertIn("feature.txt missing", second)   # the hub's own check output went back
         text = self.text(t)
         self.assertIn("Round 1 of 3: the check failed (Feature check: feature.txt missing)", text)
-        self.assertIn("Round 3 of 3: the check still fails", text)
+        self.assertIn("Round 2 of 3: the check failed with exactly the same output as last round", text)
+        self.assertIn("loop guard stopped it", text)
         _, f = await self.call("GET", "/api/factory?repo=site")
         self.assertEqual(f["tickets"][0]["max_rounds"], 3)
 

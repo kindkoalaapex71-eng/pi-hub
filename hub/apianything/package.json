@@ -1,0 +1,8 @@
+{
+  "name": "pi-hub-apianything",
+  "private": true,
+  "description": "api-anything for the PC hub, pinned. Started by hub/start_apianything.cmd.",
+  "dependencies": {
+    "api-anything": "0.5.0"
+  }
+}

@@ -24,6 +24,7 @@ import time
 
 import assistant
 import daily
+import secretish
 import planner
 import sites
 import study
@@ -805,6 +806,9 @@ async def night(app, env, now=None):
                 with db() as c:
                     for x in (data if isinstance(data, list) else [])[:5]:
                         text = _clip(x.get("text") if isinstance(x, dict) else "", 300)
+                        if text and secretish.why_secret(text):                    # never offer to remember a password, key, card or SSN
+                            did.append("left out a detail that looked like a secret")
+                            continue
                         if text and raise_alert(c, {"key": "detail:" + hashlib.sha1(text.lower().encode()).hexdigest()[:16], "kind": "detail", "level": "info", "title": "Worth remembering? " + text,
                                                     "body": "From today's notes.", "act": {"remember": text, "project": _clip(x.get("class"), 80), "label": "Remember it"}}, "night", now):
                             did.append("picked out a detail to remember")

@@ -29,6 +29,8 @@ import study
 import workspace
 import pulses
 import cards
+import loopguard
+import secretish
 
 PRESETS = {
     "inkling": {"name": "Inkling 2 Mini (online)", "url": "https://openrouter.ai/api", "model": "thinkingmachines/inkling-2-mini"},
@@ -210,6 +212,9 @@ def remember(c, text, project=""):
     text = " ".join(str(text or "").split())[:400]
     if not text:
         raise AssistantError("There's nothing to remember")
+    what = secretish.why_secret(text)                 # card numbers, passwords, keys and SSNs never go in memory
+    if what:
+        raise AssistantError(secretish.refusal(what))
     same = c.execute("SELECT id FROM assistant_memory WHERE lower(text) = lower(?)", (text,)).fetchone()
     return same["id"] if same else c.execute("INSERT INTO assistant_memory (text, project, created) VALUES (?,?,?)", (text, (project or "").strip(), time.time())).lastrowid
 
@@ -452,7 +457,10 @@ async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", 
     async def on_delta(raw):                                 # the answer so far, as it's being written
         await on_event({"type": "text", "text": visible(raw)})
 
+    guard = loopguard.Guard()                                # the same call a third time with the same answer stops the loop
     for _ in range(max_rounds):
+        if guard.stopped:
+            break
         msg, usage = await (chat(app, cfg, messages, tools=tools, timeout=wait, on_delta=on_delta) if on_event else chat(app, cfg, messages, tools=tools, timeout=wait))
         state["tin"] += int(usage.get("prompt_tokens") or 0); state["tout"] += int(usage.get("completion_tokens") or 0)
         calls = msg.get("tool_calls") or []
@@ -470,6 +478,10 @@ async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", 
                     args = {}
             if not isinstance(args, dict):
                 args = {}
+            if guard.blocked(name, args, step_words(name, args)):
+                if on_event:
+                    await on_event({"type": "step", "text": "Stopped: it kept asking for the same thing"})
+                break
             if on_event:
                 await on_event({"type": "step", "text": step_words(name, args)})
             try:
@@ -479,6 +491,7 @@ async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", 
                 result = await (wrap(name, args, call_it) if wrap else call_it())
             except Exception as e:                       # the brain hears what went wrong and can try again or tell you
                 result = {"error": str(e) or type(e).__name__}
+            guard.saw(name, args, result)
             messages.append({"role": "tool", "tool_call_id": call.get("id", ""), "content": json.dumps(result, default=str)[:6000]})
         if state["prepared"]:
             break
@@ -492,8 +505,10 @@ async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", 
             bits.append("A send is ready for you to check. Tap Send if it looks right.")
         if state["did"]:
             bits.append("Done: " + "; ".join(state["did"]) + ".")
-        reply = " ".join(bits) or "I couldn't work that one out. Try saying it another way."
-    return {"reply": reply, "proposals": state["proposals"], "go": state["go"], "remembered": state["remembered"],
+        reply = " ".join(bits) or ("" if guard.stopped else "I couldn't work that one out. Try saying it another way.")
+    if guard.stopped:                                        # never quietly: the stop is always in the reply
+        reply = (reply + " " if reply else "") + guard.stopped
+    return {"reply": reply, "loop_stopped": guard.stopped, "proposals": state["proposals"], "go": state["go"], "remembered": state["remembered"],
             "sources": list(state["sources"].values())[:8], "left_out": OFFICE_NOTE if state["left_out"] else "",
             "prepared": state["prepared"], "brain": b["name"], "did": state["did"], "workspaces": state["workspaces"], "cards": state["cards"]}
 

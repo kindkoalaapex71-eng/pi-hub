@@ -112,7 +112,8 @@ class AssistantTests(Base):
         self.assertIn("Say when", errors[0]); self.assertIn("no class or project called", errors[1]); self.assertIn("realm must be", errors[2]); self.assertIn("No tool called", errors[3])
         b = self.brain(*[call("whats_due") for _ in range(8)])                                                         # a brain stuck in a loop is stopped
         st, out = await self.call("POST", "/api/assistant", {"text": "tell me everything about everything"})
-        self.assertEqual((st, len(b.seen)), (200, 6)); self.assertIn("couldn't work that one out", out["reply"])
+        # the loop guard stops it on the third identical call with an identical answer, and says so (pi/loopguard.py)
+        self.assertEqual((st, len(b.seen)), (200, 3)); self.assertIn("I stopped there", out["reply"])
 
     async def test_it_remembers_what_you_tell_it_and_you_can_make_it_forget(self):
         await self.call("POST", "/api/projects", {"name": "Chemistry", "kind": "school"})

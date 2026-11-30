@@ -6,6 +6,9 @@ photo (0 to 1), so they fit any screen.
 
 The same rule as reading photos: office photos never go to an online brain, and the small brain on the Pi only sees
 photos when a vision model is loaded (llm_vision).
+
+When the Pi can read words on photos (photoread.py, indra-ocr), "question 3" or "mitochondria" is looked for in the words
+first. That needs no brain, so it works offline and on office photos. Only when the words don't have it does a brain look.
 """
 import base64
 import json
@@ -107,6 +110,18 @@ async def point(app, note_id, what, now=None):
     with db() as c:
         note, path = photo_of(c, note_id, app["photo_folder"])
         why = can_see(c, cfg, note["project"])
+    import photoread                              # here, not at the top: photoread imports this file
+    if photoread.is_on(cfg):                      # the words on the photo first: on the Pi, free, and fine for office photos
+        try:
+            words = await photoread.read_note(app, note_id)
+        except MarkError:
+            words = None
+        found = clean(photoread.find_text((words or {}).get("lines"), what), by="words on the photo")
+        if found:
+            return _keep(db, note_id, what, found, now, f"Found {len(found)} for {what} in the words on the photo.")
+        if why:
+            with db() as c:
+                return {**get_marks(c, note_id), "found": 0, "said": f"I couldn't find {what} in the words on the photo. Draw a box yourself, or ask a brain that can see pictures."}
     if why:
         raise MarkError("I can't look at it: " + why)
     mime = TYPES[path.suffix.lstrip(".").lower()]
@@ -124,9 +139,13 @@ async def point(app, note_id, what, now=None):
     with db() as c:
         c.execute("INSERT INTO assistant_log (ts, brain, tokens_in, tokens_out) VALUES (?,?,?,?)",
                   (time.time(), b["name"], int(usage.get("prompt_tokens") or 0), int(usage.get("completion_tokens") or 0)))
+    return _keep(db, note_id, what, found, now, f"Found {len(found)} for {what}." if found else f"I couldn't find {what} in the photo.")
+
+
+def _keep(db, note_id, what, found, now, said):
+    with db() as c:
         kept = [m for m in get_marks(c, note_id)["marks"] if m.get("label", "").lower() != what[:60].lower()]     # asking again replaces the old boxes for it
         out = put_marks(c, note_id, clean(kept + found), now)
-    said = f"Found {len(found)} for {what}." if found else f"I couldn't find {what} in the photo."
     return {**out, "found": len(found), "said": said}
 
 
@@ -150,7 +169,10 @@ async def api_marks(request):
         with request.app["db"]() as c:
             note, _ = photo_of(c, request.match_info["id"], request.app["photo_folder"])
             why = can_see(c, request.app["cfg"], note["project"])
-            return web.json_response({**get_marks(c, note["id"]), "can_point": not why, "why": why, "project": note["project"]})
+            import photoread
+            words = photoread.is_on(request.app["cfg"])
+            return web.json_response({**get_marks(c, note["id"]), "can_point": words or not why, "why": why, "words": words,
+                                      "by_brain": not why, "project": note["project"]})
     except (MarkError, ValueError) as e:
         return _err(e, 404)
 

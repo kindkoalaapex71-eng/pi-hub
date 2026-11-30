@@ -38,7 +38,8 @@ SPEC_STATES = ("speccing", "spec_check", "planning", "plan_check")
 WRITERS = ["cli:claude", "cli:gemini", "cli:codex"]
 COLS = (("loop_rounds", "INTEGER NOT NULL DEFAULT 0"), ("after_id", "INTEGER NOT NULL DEFAULT 0"), ("parent_id", "INTEGER NOT NULL DEFAULT 0"),
         ("spec_kind", "TEXT NOT NULL DEFAULT ''"), ("spec", "TEXT NOT NULL DEFAULT ''"), ("tasks", "TEXT NOT NULL DEFAULT '[]'"),
-        ("gaps", "TEXT NOT NULL DEFAULT '[]'"), ("outcome", "TEXT NOT NULL DEFAULT ''"), ("spec_note", "TEXT NOT NULL DEFAULT ''"))
+        ("gaps", "TEXT NOT NULL DEFAULT '[]'"), ("outcome", "TEXT NOT NULL DEFAULT ''"), ("spec_note", "TEXT NOT NULL DEFAULT ''"),
+        ("loop_marks", "TEXT NOT NULL DEFAULT '[]'"))       # pi/loopguard.py: which check failed how, round by round
 
 
 def init(c):

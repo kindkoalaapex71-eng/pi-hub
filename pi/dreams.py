@@ -163,7 +163,10 @@ def file_candidates(c, found, now=None):
     Rejected ones never come back. -> how many new."""
     now = now or time.time()
     n = 0
+    import secretish
     for f in found:
+        if secretish.why_secret(f.get("text")):           # a lesson that holds a password, key, card number or SSN is never kept
+            continue
         old = c.execute("SELECT * FROM dream_lessons WHERE sig = ?", (f["sig"],)).fetchone()
         if old:
             if old["status"] in ("candidate", "not_proven"):

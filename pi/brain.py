@@ -17,7 +17,8 @@ from pathlib import Path
 from aiohttp import ClientTimeout
 
 PROJECT_KINDS = ("general", "research", "school")
-MEMBER_KINDS = ("tab", "agent", "person")
+MEMBER_KINDS = ("tab", "agent", "person", "brain")
+BRAIN_TARGETS = ("cli:claude", "cli:codex", "cli:gemini")   # subscription brains on the PC (hub/brains.py)
 NOTEBOOK_SECTIONS = ("finding", "question", "source", "conflict")
 JOB_MAX_TRIES = 8
 
@@ -90,11 +91,13 @@ def after_new_material(c, project):
 def check_member(m):
     kind = m.get("kind", "tab")
     if kind not in MEMBER_KINDS:
-        raise BrainError("A member is a chat tab, an agent, or a person")
+        raise BrainError("A member is a chat tab, a subscription brain, an agent, or a person")
     if not (m.get("name") or "").strip():
         raise BrainError("Give the member a name")
     if kind == "tab" and "/" not in (m.get("target") or ""):
         raise BrainError("Pick which chat tab this member is")
+    if kind == "brain" and m.get("target") not in BRAIN_TARGETS:
+        raise BrainError("Pick which subscription brain this member is")
     return kind
 
 

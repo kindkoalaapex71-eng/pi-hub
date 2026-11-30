@@ -16,10 +16,10 @@ function asstWhere() {
   const project = (realm === "school" || realm === "research") && r[1] ? r[1] : "";
   return { project, screen: realm ? [REALMS[realm], ...r.slice(1, 3)].join(" > ") : "Home" };
 }
-function asstKeep() { asstSave("asstLog", asst.log.filter((m) => !m.waiting).slice(0, 12).map((m) => ({ ...m, quizAt: 0, shown: false }))); }
-function asstHistory() {
+function asstKeep() { asstSave("asstLog", (typeof threadCap === "function" ? threadCap : (l) => l)(asst.log.filter((m) => !m.waiting)).slice(0, 12).map((m) => ({ ...m, quizAt: 0, shown: false }))); }
+function asstHistory(cur) {
   const out = [];
-  for (const m of asst.log.slice(0, 3).reverse()) if (m.them && !m.failed && !m.waiting && !m.instant) out.push({ role: "user", content: m.me }, { role: "assistant", content: m.them });
+  for (const m of (typeof threadLog === "function" ? threadLog(asst.log, cur) : asst.log).slice(0, 3).reverse()) if (m.them && !m.failed && !m.waiting && !m.instant) out.push({ role: "user", content: m.me }, { role: "assistant", content: m.them });
   return out;
 }
 
@@ -78,11 +78,12 @@ openAssistant = function (text, mode) {
         m.failed || m.instant ? null : btn("More detail", "sm", () => ask("Go into more detail on that.", { style: "detailed" })),
         m.instant && !m.commands ? btn("Ask the brain instead", "sm", () => ask(m.me, { brain_only: true })) : null,
         m.failed ? btn("Try again", "sm", () => ask(m.me)) : null);
-    const paintLog = () => fill(log, asst.log.slice(0, 10).map((m) => [
+    const paintLog = () => fill(log, (typeof threadShown === "function" ? threadShown(asst.log) : asst.log).slice(0, 10).map((m) => [
       h("div", { className: "msg me", textContent: m.me }),
       h("div", { className: "msg them" + (m.failed ? " bad" : ""), textContent: m.them }),
       m.quiz ? quiz(m) : null,
       (m.proposals || []).map((p) => proposal(m, p)),
+      (m.workspaces || []).map((w) => typeof wsCard === "function" ? wsCard(w) : null),
       (m.cards || []).map((k) => typeof asstCard === "function" ? asstCard(k) : null),
       (m.go || []).length ? h("div", { className: "row" }, m.go.map((g) => btn(g.label, "sm", () => { closeSheet(); go(...g.route); }))) : null,
       (m.remembered || []).map((t) => h("div", { className: "muted asstnote", textContent: "Remembered: " + t })),
@@ -95,7 +96,7 @@ openAssistant = function (text, mode) {
       t = String(t || "").trim(); if (!t) return input.focus();
       menu.hidden = true;
       const nav = opts.brain_only ? null : localIntent(t); if (nav) { closeSheet(); return nav(); }
-      const controller = new AbortController(), m = { me: t, them: "Thinking…", waiting: true, controller }, history = asstHistory(), t0 = Date.now();
+      const controller = new AbortController(), m = { me: t, them: "Thinking…", waiting: true, controller, thread: typeof threadPick === "function" ? threadPick(t, where) : undefined }, history = asstHistory(m), t0 = Date.now();
       asst.log.unshift(m); fill(top); paintLog();
       assistantPillSet("working", { text: t, stop: () => { m.cancelled = true; controller.abort(); Object.assign(m, { waiting: false, failed: true, them: "Stopped. The answer was thrown away." }); clearInterval(m.clock); asstKeep(); assistantPillSet("idle"); paintLog(); } });
       const live = () => { const el = log.querySelector(".msg.them"); if (!el || !m.waiting) return; el.textContent = m.live || `${m.step || "Thinking"}…${Date.now() - t0 > 2500 ? " " + mmss((Date.now() - t0) / 1000) : ""}`; el.classList.toggle("writing", !!m.live); };
@@ -145,13 +146,14 @@ openAssistant = function (text, mode) {
       };
       rec.start(); mic.textContent = "Stop"; mic.classList.add("on"); setTimeout(() => { if (rec.state === "recording") rec.stop(); }, 60000);
     }) : null;
+    asst.mic = mic;                                      // the talk button presses this (hub-talk.js)
 
     const chips = (where.project ? [["quiz me", "Quiz me"], [`recent in ${where.project}`, "Newest notes"], ["next", "What first?"], ["due", "What's due"]] : [["next", "What first?"], ["due", "What's due"], ["today", "Today"], ["tasks", "To-dos"]])
       .map(([cmd, label]) => btn(label, "sm", () => ask(cmd)));
     fill(body, h("div", { className: "row nowrap" }, input, mic, goBtn), menu,
       h("div", { className: "row" }, where.project ? tag("About " + where.project) : null, chips, btn("Commands", "sm", () => (menu.hidden ? showMenu("") : (menu.hidden = true))), btn("Find", "sm", () => openAssistant("", "find")), btn("Teach me", "sm", () => openAssistant("", "teach")),
         asst.log.length ? btn("Clear chat", "sm", () => { asst.log = []; asstKeep(); openAssistant(); }) : null),
-      top, log);
+      typeof threadBar === "function" ? threadBar(paintLog) : null, top, log);
     paintLog(); input.focus();
     if (text) ask(text);
 
@@ -198,7 +200,7 @@ async function assistantPillAsk(text) {
     }
     const nav = localIntent(text);
     if (nav) { nav(); assistantPillSet("done", { text, detail: "Opened that place for you.", onOpen: () => openAssistant() }); return; }
-    const where = asstWhere(), history = asstHistory(), m = activeMessage = { me: text, them: "Thinking…", waiting: true, controller };
+    const where = asstWhere(), m = activeMessage = { me: text, them: "Thinking…", waiting: true, controller, thread: typeof threadPick === "function" ? threadPick(text, where) : undefined }, history = asstHistory(m);
     asst.log.unshift(m);
     assistantPillSet("working", { text, detail: text, stop: () => { m.cancelled = true; Object.assign(m, { waiting: false, failed: true, them: "Stopped. The answer was thrown away." }); stop(); asstKeep(); } });
     const reply = await asstStream({ text, project: where.project, screen: where.screen, history, style: asst.style === "normal" ? "" : asst.style }, (ev) => assistantPillLive(ev.type === "step" ? ev.text : undefined, ev.type === "text" ? ev.text : ev.type === "step" ? "" : undefined), controller.signal);
@@ -295,7 +297,7 @@ function openBrain() {
     const model = h("input", { className: "field", placeholder: "Model name, like inkling-2-mini", autocomplete: "off", value: b.local && !b.own ? b.model : "" });
     const cap = h("input", { className: "field", type: "number", min: "0", step: "50", value: String(Math.round(home.limit / 1000)), style: "width:120px", ariaLabel: "Daily limit in thousands of tokens" });
     const on = (yes) => (yes ? tag("In use", "good") : null);
-    const poolUrl = h("input", { className: "field grow", placeholder: "Address, like http://your-pc:3001/v1", autocomplete: "off", value: b.relay ? b.url : "" });
+    const poolUrl = h("input", { className: "field grow", placeholder: "Address, like http://your-pc:31415/v1", autocomplete: "off", value: b.relay ? b.url : "" });
     const poolKey = h("input", { className: "field", type: "password", placeholder: b.relay && b.has_key ? "Key saved" : "The pool's key", autocomplete: "off" });
     fill(body,
       h("div", { className: "card col" }, h("div", { className: "row" }, h("b", { textContent: "Now: " + b.name }), check), status_,

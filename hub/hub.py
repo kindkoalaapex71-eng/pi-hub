@@ -27,6 +27,10 @@ import brains
 import coding
 import pctasks
 import t3code
+import factory_pc
+import activity_pc
+import ccusage_pc      # Claude Code usage from the PC's own logs (hub/ccusage_pc.py)
+import nightjobs       # the night jobs list and last run (hub/nightjobs.py)
 
 HERE = Path(__file__).parent
 if sys.stdout is None:
@@ -42,6 +46,15 @@ COMMAND_TIMEOUT = 30
 WATCH_INTERVAL = float(os.environ.get("HUB_WATCH_INTERVAL", "4"))
 WATCH_TIMEOUT = float(os.environ.get("HUB_WATCH_TIMEOUT", "600"))
 WATCH_KEEP = 30
+# Relay robustness (extension 0.4.1). Every send attempt carries a request id ("req") to the extension and into its
+# watch; a reply that belongs to an older or cancelled request is dropped, never attached to a newer question.
+# A watch that fails (tab closed, no finished reply) is held for HOLD_SECONDS so Hari can pick Retry, Skip or Cancel;
+# consumers (flows, factory) just keep seeing "waiting" until he picks, or until the hold runs out and the original
+# failure goes through. 0 turns holding off. A send whose delivery is uncertain (typed, submit not confirmed, or the
+# extension never answered) is never sent again by itself: it's marked "uncertain" and only Hari can resend it.
+HOLD_SECONDS = float(os.environ.get("HUB_HOLD_SECONDS", "600"))
+RELAY_SAFE_MIN = (0, 4, 1)
+CHOICES = ("retry", "skip", "cancel", "sent", "wait")
 
 
 def load_token():
@@ -60,10 +73,15 @@ profiles = {}   # profile name -> {"ws": ws, "tabs": [...]}
 waiting = {}    # command id -> Future
 pending = {}    # relay id -> relay waiting for confirmation
 watches = {}    # watch id -> {target, status, reply, ...}; newest last
+cancelled_reqs = {}   # request id -> when it was cancelled/superseded; late results for these are dropped
 
 
 class HubError(Exception):
     pass
+
+
+class UncertainError(HubError):
+    """A send that may or may not have gone into the tab (the extension never answered in time)."""
 
 
 def authed(request):
@@ -80,7 +98,7 @@ async def auth_middleware(request, handler):
         return await handler(request)
     except HubError as e:
         return web.json_response({"error": str(e)}, status=502)
-    except (pctasks.TaskError, brains.BrainError, coding.CodeError, t3code.T3Error) as e:
+    except (pctasks.TaskError, brains.BrainError, coding.CodeError, t3code.T3Error, factory_pc.FactoryError, GroupError) as e:
         return web.json_response({"error": str(e)}, status=400)
     except (KeyError, json.JSONDecodeError) as e:
         return web.json_response({"error": f"bad request: {e}"}, status=400)
@@ -106,7 +124,7 @@ async def ws_handler(request):
                 profiles[profile]["open"] = data.get("open") or []       # other web tabs that could be connected
                 profiles[profile]["version"] = str(data.get("version") or "")
             elif data.get("type") == "result":
-                fut = waiting.pop(data.get("id"), None)
+                fut = waiting.pop(data.get("id"), None)          # a result nobody waits for any more (timed out) is dropped
                 if fut and not fut.done():
                     fut.set_result(data)
     finally:
@@ -133,15 +151,44 @@ async def profile_command(profile, action, _label=None, **extra):
     cmd_id = uuid.uuid4().hex
     fut = asyncio.get_running_loop().create_future()
     waiting[cmd_id] = fut
+    req = extra.get("req")
+    if action == "send" and req:
+        extra.setdefault("deadline", int((time.time() + COMMAND_TIMEOUT) * 1000))   # the extension won't type it after this
     await conn["ws"].send_json({"type": "cmd", "id": cmd_id, "action": action, **extra})
     try:
         result = await asyncio.wait_for(fut, COMMAND_TIMEOUT)
     except asyncio.TimeoutError:
         waiting.pop(cmd_id, None)
+        if action == "send":
+            if req:
+                await cancel_req(req, profile)
+            raise UncertainError(f"{target} did not answer within {COMMAND_TIMEOUT}s, so it may or may not have been typed. Check the tab.")
         raise HubError(f"{target} did not answer within {COMMAND_TIMEOUT}s")
+    if req and result.get("req") not in (None, req):
+        raise HubError(f"{target} answered an older request; that answer was dropped")
     if not result.get("ok"):
         raise HubError(result.get("error") or "unknown error from the tab")
     return result
+
+
+def new_req():
+    return uuid.uuid4().hex[:12]
+
+
+async def cancel_req(req, profile=None):
+    """Mark a request id dead: its late results are dropped here, and the extension refuses to type it if it hasn't yet."""
+    if not req:
+        return
+    cancelled_reqs[req] = time.time()
+    while len(cancelled_reqs) > 500:
+        cancelled_reqs.pop(next(iter(cancelled_reqs)))
+    for name, conn in list(profiles.items()):
+        if (profile and name != profile) or not can_read(conn, RELAY_SAFE_MIN):
+            continue                                   # older extensions don't know "cancel"
+        try:
+            await conn["ws"].send_json({"type": "cancel", "req": req})
+        except Exception:
+            pass
 
 
 def write_log(entry):
@@ -164,71 +211,150 @@ def targets_of(to):
 
 async def current_reply(target):
     """The newest reply text in a tab, or "" if there isn't one yet."""
+    return (await current_turn(target))[0]
+
+
+async def current_turn(target):
+    """(newest reply text, how many replies the tab shows or None if the extension doesn't say)."""
     try:
-        return (await command(target, "grab"))["text"]
+        r = await command(target, "grab")
     except HubError:
-        return ""
+        return "", None
+    return r.get("text") or "", r.get("count") if isinstance(r.get("count"), int) else None
 
 
-def start_watch(target, baseline, relay_id=None, project=""):
+def start_watch(target, baseline, relay_id=None, project="", req=None, text=None, submit=True, delivery="sent", base_count=None):
     wid = uuid.uuid4().hex[:8]
     watches[wid] = {"id": wid, "target": target, "relay_id": relay_id, "project": project, "status": "waiting",
-                    "reply": "", "error": "", "started": time.time(), "finished": None, "_baseline": baseline}
+                    "reply": "", "error": "", "started": time.time(), "finished": None, "_baseline": baseline,
+                    "req": req or new_req(), "attempt": 1, "delivery": delivery, "needs": None, "problem": "", "choices": [],
+                    "_text": text, "_submit": submit, "_seen": [baseline] if baseline else [], "_base_count": base_count, "_busy_seen": False}
+    if delivery == "uncertain":
+        hold(watches[wid], "uncertain", "It was typed but Chrome couldn't confirm it was sent. Check the tab before sending again.")
     while len(watches) > WATCH_KEEP:
         watches.pop(next(iter(watches)))
     asyncio.get_running_loop().create_task(run_watch(wid))
     return watches[wid]
 
 
+def watch_choices(w):
+    if w.get("needs") == "uncertain":
+        return ["sent", "retry", "skip", "cancel"] if w.get("_text") is not None else ["sent", "skip", "cancel"]
+    if w.get("needs") == "choice":
+        return ["retry", "skip", "cancel"] if w.get("_text") is not None else ["wait", "skip", "cancel"]
+    return []
+
+
+def hold(w, needs, problem):
+    """Ask Hari: the watch stays 'waiting' for consumers, with what went wrong and what he can pick."""
+    w.update(needs=needs, problem=problem, held_at=time.time())
+    w["choices"] = watch_choices(w)
+
+
+def fail_or_hold(w, status, error):
+    if HOLD_SECONDS > 0:
+        hold(w, "choice" if w.get("needs") != "uncertain" else "uncertain", error)
+        w["_failed_as"] = status
+        asyncio.get_running_loop().create_task(hold_expiry(w["id"], w["req"]))
+    else:
+        w.update(status=status, error=error, finished=time.time(), needs=None, choices=[])
+
+
+async def hold_expiry(wid, req):
+    """Nobody picked within HOLD_SECONDS: the original failure goes through, so nothing waits forever."""
+    end = time.monotonic() + HOLD_SECONDS
+    while time.monotonic() < end:
+        await asyncio.sleep(min(WATCH_INTERVAL, max(0.01, end - time.monotonic())))
+        w = watches.get(wid)
+        if not w or w["status"] != "waiting" or w["req"] != req or not w.get("needs"):
+            return
+    w = watches.get(wid)
+    if w and w["status"] == "waiting" and w["req"] == req and w.get("needs"):
+        w.update(status=w.pop("_failed_as", "timeout"), error=w["problem"] + " (no choice was made in time)", finished=time.time(), choices=[])
+
+
 async def run_watch(wid):
-    """Wait for a new reply in the watched tab to finish: not busy, different from before, and unchanged across two checks."""
+    """Wait for a new reply in the watched tab to finish: not busy, different from before, and unchanged across two checks.
+    The loop belongs to one request id: once a watch is retried, skipped or cancelled, whatever this loop reads is dropped."""
     w = watches.get(wid)
     if not w:
         return
+    req = w["req"]
+    alive = lambda: watches.get(wid) is w and w["status"] == "waiting" and w["req"] == req   # noqa: E731
     last = None
     deadline = time.monotonic() + WATCH_TIMEOUT
     while time.monotonic() < deadline:
         await asyncio.sleep(WATCH_INTERVAL)
-        if watches.get(wid) is not w or w["status"] != "waiting":
-            return  # dismissed
+        if not alive() or w.get("needs") == "choice":
+            return  # dismissed, retried, skipped, cancelled or waiting on Hari
         try:
-            res = await command(w["target"], "grab")
+            res = await command(w["target"], "grab", req=req)
         except HubError as e:
+            if not alive():
+                return
             # A reply box that doesn't exist yet is normal right after sending; a closed tab or profile is not.
             if "not open" in str(e) or "not connected" in str(e) or "No tab is registered" in str(e):
-                w.update(status="error", error=str(e), finished=time.time())
+                fail_or_hold(w, "error", str(e))
                 return
             continue
+        if not alive() or req in cancelled_reqs:
+            return  # a late answer for an old request: never attached to the newer question
         text = res.get("text", "")
-        if not res.get("busy") and text and text != w["_baseline"] and text == last:
-            w.update(status="done", reply=text, finished=time.time())
-            write_log({"kind": "reply", "watch": wid, "relay": w["relay_id"], "from": w["target"], "project": w["project"],
+        if res.get("busy"):
+            w["_busy_seen"] = True                # the chat started writing after this request: a new turn is coming
+        # A new turn is told apart by position, not by text: more replies than before this request, or the chat was seen
+        # writing since. Then even a word-for-word repeat of an earlier answer ("OK") is this request's reply. Only when the
+        # extension gives neither signal does it fall back to "different text from before".
+        count, base = res.get("count"), w.get("_base_count")
+        new_turn = (isinstance(count, int) and isinstance(base, int) and count > base) or w["_busy_seen"]
+        if not res.get("busy") and text and text == last and (new_turn or (text != w["_baseline"] and text not in w["_seen"])):
+            w.update(status="done", reply=text, finished=time.time(), needs=None, choices=[], problem="")
+            if w.get("delivery") == "uncertain":
+                w["delivery"] = "sent"            # a new reply came back, so it did go
+            write_log({"kind": "reply", "watch": wid, "relay": w["relay_id"], "req": req, "from": w["target"], "project": w["project"],
                        "text": text, "at": w["finished"]})
             return
         last = text
-    w.update(status="timeout", error=f"no finished reply within {int(WATCH_TIMEOUT)}s", finished=time.time())
+    if alive():
+        fail_or_hold(w, "timeout", f"no finished reply within {int(WATCH_TIMEOUT)}s")
 
 
 def public_watch(w):
     return {k: v for k, v in w.items() if not k.startswith("_")}
 
 
+async def send_one(target, text, submit, req):
+    """One send attempt. Returns (submitted, delivery): delivery is 'sent', or 'uncertain' when the text went in but
+    Chrome couldn't confirm the message left the box. Raises UncertainError when the extension never answered,
+    HubError when it plainly wasn't typed (safe to try again)."""
+    r = await command(target, "send", text=text, submit=submit, req=req)
+    confirmed = r.get("confirmed")
+    return r.get("submitted"), ("uncertain" if submit and confirmed is False else "sent")
+
+
 async def deliver(item):
-    """Send to every destination. One failing destination doesn't stop the others."""
+    """Send to every destination. One failing destination doesn't stop the others. Nothing is ever re-sent here."""
     results = []
     for target in item["to"]:
+        req, text, watching = new_req(), (item.get("texts") or {}).get(target, item["text"]), item.get("watch", True) and item["submit"]
+        baseline, base_count = "", None
         try:
-            baseline = await current_reply(target) if item.get("watch", True) else ""
-            r = await command(target, "send", text=(item.get("texts") or {}).get(target, item["text"]), submit=item["submit"])
-            res = {"to": target, "ok": True, "submitted": r.get("submitted")}
-            if item.get("watch", True) and item["submit"]:
-                res["watch"] = start_watch(target, baseline, item["id"], item.get("project", ""))["id"]
+            baseline, base_count = await current_turn(target) if item.get("watch", True) else ("", None)
+            submitted, delivery = await send_one(target, text, item["submit"], req)
+            res = {"to": target, "ok": True, "submitted": submitted, "req": req, "delivery": delivery}
+        except UncertainError as e:
+            res = {"to": target, "ok": bool(watching), "req": req, "delivery": "uncertain", "error": str(e)}
+            delivery = "uncertain"
         except HubError as e:
-            res = {"to": target, "ok": False, "error": str(e)}
+            res = {"to": target, "ok": False, "req": req, "delivery": "failed", "error": str(e)}
+        if res["ok"] and watching:
+            res["watch"] = start_watch(target, baseline, item["id"], item.get("project", ""), req, text, item["submit"], delivery, base_count)["id"]
         results.append(res)
     entry = {**item, "sent_at": time.time(), "results": results}
     write_log(entry)
     if not any(r["ok"] for r in results):
+        if any(r.get("delivery") == "uncertain" for r in results):
+            pending.pop(item["id"], None)       # may already be in the tab: no blind second Send from the same item
         raise HubError("; ".join(f'{r["to"]}: {r["error"]}' for r in results))
     return entry
 
@@ -310,18 +436,83 @@ async def api_watch(request):
         now = await command(target, "grab")
         # If it's writing right now, the reply being written is the one to wait for.
         baseline = "" if now.get("busy") else now["text"]
+        base_count = now.get("count") if isinstance(now.get("count"), int) and not now.get("busy") else None
     except HubError as e:
         if "not open" in str(e) or "not connected" in str(e) or "No tab is registered" in str(e):
             raise
-        baseline = ""
-    return web.json_response(public_watch(start_watch(target, baseline, None, body.get("project", ""))))
+        baseline, base_count = "", None
+    return web.json_response(public_watch(start_watch(target, baseline, None, body.get("project", ""), base_count=base_count)))
 
 
 async def api_watch_dismiss(request):
     w = watches.pop(request.match_info["id"], None)
     if w and w["status"] == "waiting":
         w["status"] = "dismissed"
+        await cancel_req(w.get("req"), w["target"].split("/", 1)[0])
     return web.json_response({"status": "dismissed"})
+
+
+async def api_watch_choose(request):
+    """Hari's pick for a held or uncertain watch: retry, skip (this teammate), cancel (the whole relay), sent, wait."""
+    w = watches.get(request.match_info["id"])
+    body = await request.json() if request.can_read_body else {}
+    choice = str(body.get("choice") or request.match_info.get("choice") or "")
+    if not w:
+        raise HubError("That reply isn't being watched any more")
+    if choice not in CHOICES or choice not in watch_choices(w) or w["status"] != "waiting":
+        raise HubError(f"{choice or 'That'} isn't one of the choices for this reply right now")
+    profile = w["target"].split("/", 1)[0]
+    if choice == "sent" and "_failed_as" not in w:   # Hari checked the tab: it did go. Keep waiting for its reply.
+        w.update(needs=None, problem="", choices=[], delivery="sent (checked)")
+        return web.json_response(public_watch(w))
+    if choice in ("skip", "cancel"):
+        group = [x for x in watches.values() if x["status"] == "waiting" and (x is w or (choice == "cancel" and w["relay_id"] and x["relay_id"] == w["relay_id"]))]
+        for x in group:
+            x.update(status="error", error="Skipped by Hari" if choice == "skip" else "Cancelled by Hari", resolution=choice,
+                     finished=time.time(), needs=None, choices=[])
+            await cancel_req(x.get("req"), x["target"].split("/", 1)[0])
+        if choice == "cancel" and w["relay_id"]:
+            pending.pop(w["relay_id"], None)
+        write_log({"kind": "choice", "choice": choice, "watch": w["id"], "relay": w["relay_id"], "watches": [x["id"] for x in group], "at": time.time()})
+        return web.json_response({**public_watch(w), "affected": [x["id"] for x in group]})
+    # retry / wait (or "sent" after the watch already gave up): a fresh request id, so anything the old attempt still reads is dropped
+    if w.get("delivery") == "uncertain" and choice == "retry" and body.get("sure") is not True:
+        raise HubError("It may already be in that tab. Look first; send it again only if it isn't there.")
+    try:
+        now = await command(w["target"], "grab")
+    except HubError as e:
+        if "not open" in str(e) or "not connected" in str(e) or "No tab is registered" in str(e):
+            w.update(problem=str(e))
+            raise
+        now = {"text": "", "busy": False}
+    if now.get("busy") and choice == "retry":
+        raise HubError("That chat is still writing. Wait for it to finish, or pick Skip.")
+    old, req = w["req"], new_req()
+    await cancel_req(old, profile)
+    if choice == "retry" and now.get("text") and now["text"] not in w["_seen"]:
+        w["_seen"].append(now["text"])          # whatever the old attempt produced is never this attempt's reply
+    delivery = "sent (checked)" if choice == "sent" else w.get("delivery")
+    if choice == "retry":
+        try:
+            _, delivery = await send_one(w["target"], w["_text"], w.get("_submit", True), req)
+        except UncertainError as e:
+            delivery = "uncertain"
+            w.update(problem=str(e))
+        except HubError as e:
+            w.update(problem=str(e))
+            raise
+    if choice == "retry":
+        w["_baseline"] = now.get("text") or ""
+        w["_base_count"] = now.get("count") if isinstance(now.get("count"), int) else None
+        w["_busy_seen"] = False               # only writing seen after the resend counts as a new turn
+    w.update(req=req, attempt=w.get("attempt", 1) + (choice == "retry"), delivery=delivery,
+             needs=None, problem="", choices=[], started=time.time())
+    w.pop("_failed_as", None)
+    if delivery == "uncertain":
+        hold(w, "uncertain", "It was typed again but Chrome couldn't confirm it was sent. Check the tab.")
+    write_log({"kind": "choice", "choice": choice, "watch": w["id"], "relay": w["relay_id"], "req": req, "replaces": old, "at": time.time()})
+    asyncio.get_running_loop().create_task(run_watch(w["id"]))
+    return web.json_response(public_watch(w))
 
 
 # ---------------- PC tasks (only the ones listed in tasks.json; see pctasks.py) ----------------
@@ -598,6 +789,228 @@ async def api_open(request):
     return web.json_response({"opened": name})
 
 
+# ---------------- task tab groups (extension 0.4.0) ----------------
+# The Pi asks for the pages a task needs to be opened in one named, coloured tab group in a Chrome profile.
+# Chrome only opens and arranges them: nothing is typed, clicked or sent in those tabs. Same token as every /api/ route.
+
+GROUP_MIN = (0, 4, 0)
+GROUP_MAX = 12
+GROUP_PREFIX = "PiHub · "
+GROUP_COLORS = ("grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange")
+
+
+class GroupError(Exception):
+    pass
+
+
+def group_url(raw):
+    """An http(s) address, or GroupError. file:, chrome:, javascript:, data: and the like are refused."""
+    from urllib.parse import urlsplit
+    text = str(raw or "").strip()
+    try:
+        u = urlsplit(text)
+    except ValueError:
+        raise GroupError("That isn't a web address")
+    if u.scheme.lower() not in ("http", "https") or not u.hostname:
+        raise GroupError(f"Only http and https pages can be opened (not {u.scheme or 'that'}:)")
+    if u.username or u.password:
+        raise GroupError("Addresses with a sign-in inside them aren't opened")
+    return text
+
+
+def group_items(urls):
+    """(items for the extension, refused). Items are an address, or {url, name} for a chat tab to register as name."""
+    items, refused = [], []
+    for it in urls if isinstance(urls, list) else []:
+        raw = it.get("url") if isinstance(it, dict) else it
+        name = str(it.get("name") or "").strip()[:60] if isinstance(it, dict) else ""
+        try:
+            if "/" in name:
+                raise GroupError("A chat name can't contain a /")
+            url = group_url(raw)
+        except GroupError as e:
+            refused.append({"url": str(raw or "")[:200], "why": str(e)})
+            continue
+        items.append({"url": url, "name": name} if name else url)
+    if not items:
+        raise GroupError("None of those pages can be opened: " + refused[0]["why"] if refused else "There are no pages to open")
+    return items[:GROUP_MAX], refused, len(items) > GROUP_MAX
+
+
+def group_title(title):
+    t = " ".join(str(title or "").split())
+    return GROUP_PREFIX + ((t[len(GROUP_PREFIX):].strip() if t.startswith(GROUP_PREFIX) else t)[:60] or "Task")
+
+
+def group_profiles(wanted=""):
+    names = [n for n, c in profiles.items() if can_read(c, GROUP_MIN) and (not wanted or n == wanted)]
+    if not names:
+        if wanted and wanted not in profiles:
+            raise HubError(f'Chrome profile "{wanted}" is not connected to the hub')
+        if profiles:
+            raise HubError("Reload the Research Hub Relay extension in Chrome (chrome://extensions, the round arrow) so it can open tab groups")
+        raise HubError("Chrome isn't connected to the hub. Open Chrome on the PC.")
+    return names
+
+
+def _clean_result(res):
+    return {k: v for k, v in res.items() if k not in ("type", "id", "ok")}
+
+
+async def api_group_open(request):
+    body = await request.json()
+    name = group_profiles(str(body.get("profile") or ""))[0]
+    items, refused, cut = group_items(body.get("urls"))
+    color = body.get("color") if body.get("color") in GROUP_COLORS else "blue"
+    res = await profile_command(name, "open_group", title=group_title(body.get("title")), color=color, urls=items, focus=bool(body.get("focus")))
+    out = _clean_result(res)
+    out["refused"] = refused + list(out.get("refused") or [])
+    out["profile"], out["cut"] = name, cut
+    write_log({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "event": "open_group", "profile": name, "title": out.get("title"), "tabs": len(items)})
+    return web.json_response(out)
+
+
+async def api_group_close(request):
+    body = await request.json()
+    mode = "collapse" if body.get("mode") == "collapse" else "close"
+    done = []
+    for name in group_profiles(str(body.get("profile") or "")):
+        try:
+            done.append({**_clean_result(await profile_command(name, "close_group", title=group_title(body.get("title")), mode=mode)), "profile": name})
+        except HubError as e:
+            done.append({"profile": name, "error": str(e)})
+    write_log({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "event": "close_group", "title": group_title(body.get("title")), "mode": mode})
+    return web.json_response({"done": done, "mode": mode})
+
+
+async def api_groups(request):
+    found = []
+    try:
+        names = group_profiles(request.query.get("profile", ""))
+    except HubError:
+        return web.json_response({"groups": []})
+    for name in names:
+        try:
+            found += [{**g, "profile": name} for g in (await profile_command(name, "list_groups")).get("groups", [])]
+        except HubError:
+            pass
+    return web.json_response({"groups": found})
+
+
+# ---------------- tab tools (extension 0.4.1): rules, sessions, sleep, lock, spotlight ----------------
+# The Pi decides (its rules, its saved sessions); Chrome only lists, groups, discards ("sleeps"), locks and focuses
+# http(s) tabs. Only a tab's title and address come back. Nothing is typed, clicked or sent into any tab.
+
+TABS_MIN = (0, 4, 1)
+
+
+def tab_profiles(wanted=""):
+    names = [n for n, c in profiles.items() if can_read(c, TABS_MIN) and (not wanted or n == wanted)]
+    if not names:
+        if wanted and wanted not in profiles:
+            raise HubError(f'Chrome profile "{wanted}" is not connected to the hub')
+        if profiles:
+            raise HubError("Reload the Research Hub Relay extension in Chrome (chrome://extensions, the round arrow) to get version 0.4.1")
+        raise HubError("Chrome isn't connected to the hub. Open Chrome on the PC.")
+    return names
+
+
+async def api_tabs_list(request):
+    found = []
+    for name in tab_profiles(request.query.get("profile", "")):
+        try:
+            found += [{**t, "profile": name} for t in (await profile_command(name, "list_tabs")).get("tabs", [])
+                      if re.match(r"^https?://", str(t.get("url") or ""))]
+        except HubError:
+            pass
+    return web.json_response({"tabs": found})
+
+
+def _tab_id(v):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        raise GroupError("Pick a tab")
+
+
+async def api_tabs_focus(request):
+    body = await request.json()
+    name = tab_profiles(str(body.get("profile") or ""))[0]
+    return web.json_response({**_clean_result(await profile_command(name, "focus_tab", tabId=_tab_id(body.get("tabId")))), "profile": name})
+
+
+async def api_tabs_group(request):
+    body = await request.json()
+    name = tab_profiles(str(body.get("profile") or ""))[0]
+    groups = []
+    for g in (body.get("groups") or [])[:20]:
+        ids = [_tab_id(x) for x in (g.get("tabIds") or [])][:100]
+        if ids:
+            groups.append({"title": group_title(g.get("title")), "color": g.get("color") if g.get("color") in GROUP_COLORS else "blue", "tabIds": ids})
+    if not groups:
+        raise GroupError("There are no tabs to group")
+    out = _clean_result(await profile_command(name, "group_tabs", groups=groups))
+    write_log({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "event": "group_tabs", "profile": name, "groups": [g["title"] for g in groups]})
+    return web.json_response({**out, "profile": name})
+
+
+async def _each_profile(request, action, extra):
+    body = await request.json()
+    done = []
+    for name in tab_profiles(str(body.get("profile") or "")):
+        try:
+            done.append({**_clean_result(await profile_command(name, action, title=group_title(body.get("title")), **extra(body))), "profile": name})
+        except HubError as e:
+            done.append({"profile": name, "error": str(e)})
+    return done
+
+
+async def api_group_sleep(request):
+    return web.json_response({"done": await _each_profile(request, "sleep_group", lambda b: {})})
+
+
+async def api_group_lock(request):
+    return web.json_response({"done": await _each_profile(request, "lock_group", lambda b: {"locked": b.get("locked") is not False})})
+
+
+async def api_group_pages(request):
+    pages = []
+    for name in tab_profiles(request.query.get("profile", "")):
+        try:
+            pages += [p for p in (await profile_command(name, "group_pages", title=group_title(request.query.get("title")))).get("pages", [])
+                      if re.match(r"^https?://", str(p.get("url") or ""))]
+        except HubError:
+            pass
+    return web.json_response({"title": group_title(request.query.get("title")), "pages": pages[:GROUP_MAX]})
+
+
+def github_page(remote):
+    m = re.match(r"^(?:https?://(?:[^@/]+@)?github\.com/|git@github\.com:|ssh://git@github\.com/)([A-Za-z0-9][A-Za-z0-9-]{0,38})/([A-Za-z0-9._-]{1,100}?)(?:\.git)?/?$", (remote or "").strip())
+    return f"https://github.com/{m.group(1)}/{m.group(2)}" if m else ""
+
+
+def preview_urls(name):
+    """Local previews you listed for a repo in repos.json: {"previews": {"site": ["http://localhost:5173"]}}. Only this PC's own addresses."""
+    out = []
+    for u in ((coding.config().get("previews") or {}).get(name) or [])[:4]:
+        try:
+            u = group_url(u)
+        except GroupError:
+            continue
+        from urllib.parse import urlsplit
+        if urlsplit(u).hostname in ("localhost", "127.0.0.1"):
+            out.append(u)
+    return out
+
+
+async def api_repo_links(request):
+    """The pages a repo's work needs: its GitHub page (when its remote is on GitHub) and the previews you configured."""
+    name = request.query.get("name", "")
+    path = coding.repo_path(name)
+    remote = await coding.git(path, "remote", "get-url", "origin")
+    return web.json_response({"github": github_page(remote), "previews": preview_urls(name)})
+
+
 async def api_school_tabs(request):
     found = []
     for name in readers():
@@ -625,6 +1038,7 @@ def make_app():
         web.post("/api/pending/{id}/cancel", api_cancel),
         web.post("/api/watch", api_watch),
         web.post("/api/watches/{id}/dismiss", api_watch_dismiss),
+        web.post("/api/watches/{id}/choose", api_watch_choose),
         web.get("/api/brains", api_brains),
         web.post("/api/brains/ask", api_brain_ask), web.get("/api/brains/usage", api_brain_usage), web.get("/api/github/repo", api_github_repo),
         web.post("/api/tabs/connect", api_tab_connect),
@@ -632,6 +1046,10 @@ def make_app():
         web.post("/api/read", api_read), web.post("/api/canvas-submit", api_canvas_submit),
         web.post("/api/open", api_open),
         web.get("/api/school-tabs", api_school_tabs),
+        web.post("/api/groups/open", api_group_open), web.post("/api/groups/close", api_group_close),
+        web.get("/api/groups", api_groups), web.get("/api/repo-links", api_repo_links),
+        web.get("/api/tabs/list", api_tabs_list), web.post("/api/tabs/focus", api_tabs_focus), web.post("/api/tabs/group", api_tabs_group),
+        web.post("/api/groups/sleep", api_group_sleep), web.post("/api/groups/lock", api_group_lock), web.get("/api/groups/pages", api_group_pages),
         web.get("/api/tasks", api_tasks),
         web.get("/api/code/repos", api_code_repos),
         web.get("/api/code/repos/{name}/changes", api_code_changes),
@@ -643,10 +1061,14 @@ def make_app():
         web.get("/api/code/t3/threads/{id}", api_t3_thread), web.post("/api/code/t3/send", api_t3_send),
         web.get("/api/code/runs", api_code_runs),
         web.post("/api/code/runs/{id}/stop", api_code_stop),
+        *factory_pc.routes(),                    # Factory worktrees (hub/factory_pc.py)
+        *ccusage_pc.routes(),                    # GET /api/claude-usage
+        *nightjobs.routes(),                     # GET /api/night-jobs (read only)
         web.post("/api/tasks/{id}/run", api_task_run),
         web.get("/api/task-runs", api_task_runs),
         web.get("/api/task-runs/{id}/screenshot", api_task_shot),
     ])
+    activity_pc.setup(app)                       # the activity sensor, OFF until Hari turns it on (hub/activity_pc.py)
     return app
 
 

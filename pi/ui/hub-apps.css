@@ -283,6 +283,22 @@
 .notebook-gap { height:7px; }
 @media(max-width:850px) { .notebook-app { grid-template-columns:1fr 1fr; } .notebook-sidebar { grid-column:1/-1; } .notebook-pages { max-height:180px; } }
 @media(max-width:560px) { .vault-add,.pagewatch-add,.notebook-app { grid-template-columns:1fr; } .notebook-sidebar { grid-column:auto; } .vault-filters { align-items:stretch; flex-direction:column; } }
+.vault-import[hidden] { display:none; }
+.vault-import textarea,.vault-import-result { grid-column:1/-1; }
+.vault-import-result p { margin:4px 0 8px; }
+
+/* Claude usage and Night jobs (hub-pcusage.js): the PC's own numbers, read through the hub. */
+.ccu-app,.night-app { display:flex; flex-direction:column; gap:14px; }
+.ccu-stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; }
+.ccu-stat { padding:14px; border:1px solid var(--line); border-radius:16px; background:var(--surface); }
+.ccu-stat b { display:block; font-size:clamp(20px,3vw,28px); }
+.ccu-days { display:flex; flex-direction:column; gap:6px; padding:14px; border:1px solid var(--line); border-radius:16px; background:var(--surface); }
+.ccu-day { display:grid; grid-template-columns:76px 1fr 84px; align-items:center; gap:10px; font-variant-numeric:tabular-nums; }
+.ccu-bar { height:12px; border-radius:6px; background:#38bdf822; overflow:hidden; }
+.ccu-bar i { display:block; height:100%; border-radius:6px; background:#38bdf8; }
+.ccu-day span:last-child { text-align:right; }
+.night-job { padding:14px; border:1px solid var(--line); border-radius:16px; background:var(--surface); }
+.night-job pre { overflow:auto; max-height:220px; margin:8px 0 0; padding:10px; border-radius:10px; background:#0003; white-space:pre-wrap; font-size:12px; }
 
 /* Repo Worlds: a small interactive field guide to the open-source multiverse. */
 .repo-world-app { display:flex; flex-direction:column; gap:14px; }

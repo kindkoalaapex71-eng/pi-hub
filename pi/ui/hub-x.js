@@ -160,11 +160,12 @@ VIEWS.home = async (r, show) => {
     const out = [], need = (k, title, color, fn) => { const item = h("button", { type: "button", className: "chip2", style: `--nc:${color}`, title, onclick: () => { if (!homeArrange) fn(); } }, h("i"), h("span", {}, h("small", { textContent: k }), h("b", { textContent: title }))); item.dataset.homeOrder = `${k}|${title}`; out.push(item); };
     const n = pending.length + pcPending.length;
     if (n) need("Waiting for your OK", `${n} message${n > 1 ? "s" : ""} to check`, "#fbbf24", openReview);
-    for (const f of now.flows) need(f.status === "review" ? "Check and send" : f.status === "running" ? "Team is working" : f.status === "failed" ? "Didn't finish" : "Answers are in", f.question, f.status === "running" ? "#74ab92" : "#2ee6a0", () => go("research", f.project, "ask", f.id));
+    for (const f of now.flows) need(f.label || (f.status === "review" ? "Check and send" : f.status === "running" ? "Team is working" : f.status === "failed" ? "Didn't finish" : "Answers are in"), f.question, f.state === "needs_you" && f.status !== "review" || f.state === "failed" ? "#f87171" : f.status === "running" ? "#74ab92" : "#2ee6a0", () => go("research", f.project, "ask", f.id));
     for (const d of now.deadlines) need(d.late ? dueWords(d) : `Due ${dueWords(d)}`, d.title, d.late ? "#f87171" : "#ff8a5c", () => go("school", d.project, "due"));
     if (now.school_due && now.school_due.count) need("From your school pages", now.school_due.count > 1 ? `${now.school_due.count} things due soon` : now.school_due.next, "#ff8a5c", () => go("school", SP, "due"));
     for (const e of now.events.slice(0, 3)) need(e.all_day ? "Today" : `Today ${String(e.start || "").slice(11, 16)}`, e.summary || "Event", "#f5b13a", () => go("office", "today"));
     for (const t of now.tasks) need("Doing now", t.title, "#f5b13a", () => go("office", "tasks"));
+    for (const t of now.factory || []) need(t.state === "ready" ? `Ready to merge · ${t.repo}` : `Factory needs you · ${t.repo}`, `#${t.id} ${t.title}`, t.state === "ready" ? "#2ee6a0" : "#fb7185", () => go("coding", t.repo, "factory"));
     try { for (const p of (await api("/api/study/due")).projects.filter((x) => x.kind === "school").slice(0, 2)) need("Review", `${p.due} card${p.due > 1 ? "s" : ""} in ${p.project}`, "#ff8a5c", () => go("school", p.project, "study")); } catch (e) {}
     try { const left = (await api("/api/habits?day=" + today())).habits.filter((x) => !x.done).length; if (left) need("Habits", `${left} left today`, "#2ee6a0", openHabits); } catch (e) {}
     try { const q = (await off("inbox")).cards.length; if (q) need("Kind Koalas HQ", `The team has ${q} question${q > 1 ? "s" : ""}`, "#f5b13a", () => go("office", "hq")); } catch (e) {}
@@ -433,6 +434,7 @@ function openMissions() {
         h("div", { className: "card", style: "gap:10px" }, lab("Mission goal"), h("div", { className: "row" }, title, saveGoal), h("div", { className: "muted small", textContent: total ? `${done} of ${total} milestones complete` : "Add milestones to track progress." }),
           total ? h("div", { style: `height:8px;border-radius:8px;background:var(--line);overflow:hidden` }, h("div", { style: `height:100%;width:${Math.round(done / total * 100)}%;background:var(--ok);border-radius:8px` })) : null,
           h("div", { className: "row" }, statusBtn("Mark mission complete", "done", "sm main"))),
+        typeof wsBar === "function" ? h("div", { className: "card", style: "gap:6px" }, lab("Tabs for this mission"), wsBar("mission", project, { done: m.status === "done", links: true })) : null,
         h("div", { className: "row" }, itemTitle, kind, add), h("div", { className: "grid two" }, itemCards),
         pcTasks.length ? h("div", { className: "card", style: "gap:10px" }, lab("Run an approved PC task"), h("div", { className: "muted small", textContent: "These are the tasks already allowed in your PC hub. Tasks marked for confirmation ask before they run." }),
           h("div", { className: "row" }, pcTasks.map((t) => btn(`Run ${t.name}`, "sm", async () => runTask(t))))) : null,

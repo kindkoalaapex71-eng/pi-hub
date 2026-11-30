@@ -34,6 +34,7 @@ from aiohttp import ClientSession, ClientTimeout, FormData, web
 
 import brain
 import flows
+import flowx
 import planner
 import connectors
 import ideas
@@ -43,6 +44,7 @@ import logins
 import worldmap
 import missions
 import vault
+import vault_import   # Resource Vault: import every link in a pasted summary
 import mystuff
 import nextup
 import submits
@@ -59,8 +61,15 @@ import patterns
 import cards
 import lessons
 import watchlist
+import talkbutton
+import sparequota
+import photomarks
 import pilot
 import watcher
+import factory
+import workspace
+import ahead, heartbeat, pulses  # noqa: E401  (Ready for you, Coco's check-ins, the heartbeat list)
+import smarts  # Coco learns: when help is welcome, what you're doing now, lessons overnight, better ideas (pi/smarts.py)
 
 HERE = Path(__file__).parent
 CONFIG_FILE = HERE / "config.json"
@@ -74,6 +83,8 @@ DEFAULTS = {
     "learn_url": "",                # LearnHarness on the PC; blank = the hub's PC on port 3000
     "groq_api_key": "",
     "assistant_url": "",      # the assistant's brain; blank = the model on this Pi (llm_url)
+    "stt_url": "http://127.0.0.1:8081",   # speech-to-text on this Pi (whisper.cpp's server), used when Groq can't be reached
+    "talk_button_pin": "",                # GPIO number of the push-to-talk button, blank for none (Apps > Talk button sets it)
     "voice_words": "",        # extra words for speech-to-text (commas between); class and project names are added by themselves
     "assistant_relay": False,  # True: the address is a free pool (FreeLLMAPI) that passes questions on to online companies
     "assistant_fallback": True,  # the chosen brain is down or over its limit: the Pi's own brain answers instead
@@ -488,7 +499,7 @@ async def classic(request):
     return web.FileResponse(HERE / "index.html")
 
 
-VENDOR_FILE = re.compile(r"(katex|diff2html|simple-keyboard|canvas-confetti|jsxgraph|perfect-freehand)/(fonts/)?[A-Za-z0-9_-]+(\.[a-z]+)?\.(js|mjs|css|woff2)")   # third-party browser libraries, see ui/vendor/README.md
+VENDOR_FILE = re.compile(r"(katex|diff2html|simple-keyboard|canvas-confetti|jsxgraph|perfect-freehand)/(fonts/)?[A-Za-z0-9_-]+(\.[a-z]+)?\.(js|mjs|css|woff2)|radiant/[a-z-]+\.html")   # third-party browser libraries, see ui/vendor/README.md
 
 
 async def vendor_file(request):
@@ -510,7 +521,7 @@ async def ui_file(request):
 
 async def status(request):
     app = request.app
-    out = {"hub": False, "office": False, "brain": False, "voice": bool(CFG["groq_api_key"]), "office_url": CFG["office_url"],
+    out = {"hub": False, "office": False, "brain": False, "voice": bool(CFG["groq_api_key"]) or await stt_up(app), "office_url": CFG["office_url"],
            "bluetooth": bool(await bluetooth_sink())}
     try:
         await hub(app, "GET", "/api/state"); out["hub"] = True
@@ -682,30 +693,79 @@ def hotwords():
     return out[:600].rsplit(",", 1)[0] if len(out) > 600 else out
 
 
-async def transcribe(request):
-    if not CFG["groq_api_key"]:
-        raise AppError("The Groq key isn't set in config.json, so voice is off")
-    audio = await request.read()
-    if not audio:
-        raise AppError("No audio was recorded")
+STT_SEEN = {"at": 0.0, "up": False}
+
+
+async def stt_up(app):
+    """Is the speech-to-text program on this Pi answering? (whisper.cpp's server; install.sh sets it up.) Asked at most once a minute."""
+    url = (CFG.get("stt_url") or "").strip()
+    if not url:
+        return False
+    if time.time() - STT_SEEN["at"] < 60:
+        return STT_SEEN["up"]
+    up = False
+    try:
+        async with app["http"].get(url.rstrip("/") + "/", timeout=ClientTimeout(total=2)) as r:
+            up = r.status < 500
+    except Exception:
+        pass
+    STT_SEEN.update(at=time.time(), up=up)
+    return up
+
+
+async def transcribe_here(app, audio, content_type, words):
+    """Speech to text on the Pi itself, with no internet. Returns the text, or raises AppError."""
+    url = (CFG.get("stt_url") or "").strip()
+    if not url:
+        raise AppError("Offline voice isn't set up on this Pi")
     form = FormData()
-    form.add_field("file", audio, filename="speech.webm", content_type=request.content_type or "audio/webm")
-    form.add_field("model", "whisper-large-v3-turbo")
-    words = hotwords()
-    if words:                                # your own names, so "AP Chem" isn't heard as "a p come"
+    form.add_field("file", audio, filename="speech.webm", content_type=content_type or "audio/webm")
+    form.add_field("response_format", "json")
+    form.add_field("temperature", "0.0")
+    if words:
         form.add_field("prompt", words)
     try:
-        async with request.app["http"].post("https://api.groq.com/openai/v1/audio/transcriptions", data=form,
-                                            headers={"Authorization": "Bearer " + CFG["groq_api_key"]},
-                                            timeout=ClientTimeout(total=45)) as r:
+        async with app["http"].post(url.rstrip("/") + "/inference", data=form, timeout=ClientTimeout(total=90)) as r:
             data = await r.json(content_type=None)
-            if r.status != 200:
-                raise AppError(f"Groq refused the audio ({r.status}): {str(data)[:160]}")
-            return web.json_response({"text": (data.get("text") or "").strip()})
+            if r.status != 200 or not isinstance(data, dict) or data.get("error"):
+                raise AppError(f"The Pi's own voice program refused the audio ({r.status})")
+            STT_SEEN.update(at=time.time(), up=True)
+            return " ".join((data.get("text") or "").split())
     except AppError:
         raise
     except Exception as e:
-        raise AppError(f"Couldn't reach Groq ({type(e).__name__}). Voice needs internet.")
+        STT_SEEN.update(at=time.time(), up=False)
+        raise AppError(f"The Pi's own voice program isn't answering ({type(e).__name__})")
+
+
+async def transcribe(request):
+    """Speech to text. Groq when there is a key and internet (fast and accurate); otherwise the small model on this Pi."""
+    audio = await request.read()
+    if not audio:
+        raise AppError("No audio was recorded")
+    words, why = hotwords(), ""
+    if CFG["groq_api_key"]:
+        form = FormData()
+        form.add_field("file", audio, filename="speech.webm", content_type=request.content_type or "audio/webm")
+        form.add_field("model", "whisper-large-v3-turbo")
+        if words:                                # your own names, so "AP Chem" isn't heard as "a p come"
+            form.add_field("prompt", words)
+        try:
+            async with request.app["http"].post("https://api.groq.com/openai/v1/audio/transcriptions", data=form,
+                                                headers={"Authorization": "Bearer " + CFG["groq_api_key"]},
+                                                timeout=ClientTimeout(total=45)) as r:
+                data = await r.json(content_type=None)
+                if r.status == 200:
+                    return web.json_response({"text": (data.get("text") or "").strip(), "by": "groq"})
+                why = f"Groq refused the audio ({r.status}): {str(data)[:160]}"
+        except Exception as e:
+            why = f"Couldn't reach Groq ({type(e).__name__})."
+    else:
+        why = "The Groq key isn't set, so online voice is off."
+    try:                                         # no key, no internet, or Groq said no: the Pi does it itself
+        return web.json_response({"text": await transcribe_here(request.app, audio, request.content_type, words), "by": "pi"})
+    except AppError as e:
+        raise AppError(f"{why} {e}.")
 
 
 async def coco(request):
@@ -777,6 +837,15 @@ async def vault_links(request):
     with db() as c:
         link_id = vault_call(vault.add_link, c, body)
     return web.json_response({"id": link_id})
+
+
+async def vault_import_paste(request):
+    """A pasted summary: every link in it into the vault, the whole paste as a notebook page (pi/vault_import.py)."""
+    body = await request.json()
+    with db() as c:
+        out = vault_call(vault_import.run, c, body.get("text", ""), body.get("source", ""), body.get("project", ""),
+                         body.get("date", ""), bool(body.get("dry_run")))
+    return web.json_response(out)
 
 
 async def vault_link_update(request):
@@ -927,7 +996,7 @@ async def team_save(request):
     m = await request.json()
     kind = brain.check_member(m)
     project = (m.get("project") or "General").strip()
-    target = m.get("target") if kind == "tab" else ("organizer" if kind == "agent" else "")
+    target = m.get("target") if kind in ("tab", "brain") else ("organizer" if kind == "agent" else "")
     vals = (m["name"].strip(), kind, target, (m.get("role") or "").strip(), (m.get("orders") or "").strip())
     with db() as c:
         c.execute("INSERT OR IGNORE INTO projects (name) VALUES (?)", (project,))
@@ -1080,9 +1149,9 @@ async def flow_tick(app):
 async def flows_list(request):
     project = request.query.get("project") or "General"
     with db() as c:
-        mates = [m for m in brain.member_rows(c, project) if m["kind"] == "tab"]
+        mates = [m for m in brain.member_rows(c, project) if m["kind"] in ("tab", "brain")]
         active = flows.team(c, project)
-        rows = [flows.row(c, r, full=False) for r in c.execute("SELECT * FROM flows WHERE project = ? ORDER BY id DESC LIMIT 30", (project,))]
+        rows = flows.listing(c, project, request.query.get("closed") == "1")
         return web.json_response({"flows": rows, "kinds": [{"id": k, **v} for k, v in flows.KINDS.items()], "team": mates, "active": len(active),
                                   "rules": flows.saved_rules(c, project), "summarizer": flows.default_engine(c, project)})
 
@@ -1099,7 +1168,7 @@ async def flow_create(request):
     body = await request.json()
     project = (body.get("project") or "General").strip()
     with db() as c:
-        fid = flows.create(c, project, body.get("question"), body.get("kind"), body.get("picks"), body.get("steps"), body.get("rules") or "")
+        fid = flows.create(c, project, body.get("question"), body.get("kind"), body.get("picks"), body.get("steps"), body.get("rules") or "", body.get("facts") or "")
         flow = flows.get(c, fid)
         return web.json_response({"flow": flow, "preview": flows.preview(c, flow)})
 
@@ -2131,6 +2200,8 @@ async def office_proxy(request):
 
 async def code_proxy(request):
     body = await request.json() if request.can_read_body else None
+    if ".." in request.match_info["tail"] or "\\" in request.match_info["tail"]:     # never step out of /api/code/ on the PC (e.g. to Factory's merge)
+        raise AppError("Bad path")
     path = "/api/code/" + request.match_info["tail"] + (("?" + request.query_string) if request.query_string else "")
     return web.json_response(await hub(request.app, request.method, path, body, timeout=60))
 
@@ -2733,12 +2804,21 @@ async def card_get(request):
         raise AppError(str(e))
 
 
+async def card_act(request):
+    """Done (and Undo) on a card row: your own task or deadline. {what, id, undo?}"""
+    body = await request.json()
+    try:
+        with db() as c:
+            return web.json_response(cards.act(c, body.get("what"), body.get("id"), body.get("undo")))
+    except cards.CardError as e:
+        raise AppError(str(e))
+
+
 def brain_public():
     b = assistant.brain_cfg(CFG)
     fell = assistant.FELL_BACK if not b["own"] and assistant.FELL_BACK.get("at", 0) > time.time() - 3600 else {}
     return {"name": b["name"], "local": b["local"], "own": b["own"], "model": b["model"], "url": "" if b["own"] else b["url"], "has_key": bool(b["key"]),
             "relay": bool(CFG.get("assistant_relay")), "fell_back": fell.get("why", "")}
-
 
 
 async def open_tabs(app):
@@ -2879,7 +2959,7 @@ async def assistant_brain(request):
         # you ask still goes out to those companies, so it is treated as an online brain (office notes are never sent).
         url, key = str(body.get("url") or "").strip(), str(body.get("key") or "").strip()
         if not re.match(r"https?://[^\s/]+", url):
-            raise AppError("The address should start with http://, like http://your-pc:3001/v1")
+            raise AppError("The address should start with http://, like http://your-pc:31415/v1")
         if not key and not (CFG.get("assistant_key") and CFG.get("assistant_relay") and CFG.get("assistant_url") == url):
             raise AppError("Paste the pool's key first (FreeLLMAPI shows it on its dashboard)")
         changes = {"assistant_url": url, "assistant_model": str(body.get("model") or "").strip() or "auto", "assistant_relay": True}
@@ -3688,11 +3768,15 @@ SETTINGS = [
     {"key": "hub_token", "label": "PC hub token", "group": "PC hub (chat tabs)", "secret": True, "help": "From hub_token.txt on the PC."},
     {"key": "pc_mac", "label": "PC network card address (optional, for Wake PC)", "group": "PC hub (chat tabs)",
      "help": "On the PC: open a terminal, type  getmac /v  and copy the Physical Address of the card it's connected with."},
+    {"key": "workspace_auto", "label": "Open task tabs automatically", "group": "PC hub (chat tabs)", "type": "bool",
+     "help": "Off: when the assistant suggests tabs for a task, you tap Open them. On: they open on the PC right away. Nothing is ever typed into them."},
     {"key": "office_url", "label": "Office address", "group": "Kind Koalas office (Coco)"},
     {"key": "office_token", "label": "Office token", "group": "Kind Koalas office (Coco)", "secret": True},
     {"key": "learn_url", "label": "LearnHarness address", "group": "LearnHarness (School)",
      "help": "Leave blank to use the PC hub's computer on port 3000 (shared with  tailscale serve --bg --http=3000 http://127.0.0.1:3000)."},
     {"key": "groq_api_key", "label": "Groq key", "group": "Voice", "secret": True, "help": "Free at console.groq.com. Turns speech into text."},
+    {"key": "stt_url", "label": "Offline voice address", "group": "Voice",
+     "help": "The small speech program on this Pi. It takes over when there is no Groq key or no internet. Slower and makes more mistakes. Blank turns it off."},
     {"key": "voice_words", "label": "Words it should know", "group": "Voice",
      "help": "Names and odd words you say a lot, with commas between them. Your class and project names are added by themselves."},
     {"key": "assistant_url", "label": "Assistant brain address", "group": "Assistant brain",
@@ -3824,6 +3908,17 @@ async def pc_task_run(request):
 
 async def pc_runs(request):
     return web.json_response(await hub(request.app, "GET", "/api/task-runs"))
+
+
+async def pc_claude_usage(request):
+    """Claude Code tokens and cost from the PC's own logs (hub/ccusage_pc.py). A fresh read can take a minute or two."""
+    fresh = "?fresh=1" if request.query.get("fresh") else ""
+    return web.json_response(await hub(request.app, "GET", "/api/claude-usage" + fresh, timeout=400))
+
+
+async def pc_night_jobs(request):
+    """The night jobs list and how the last run went (hub/nightjobs.py). Read only: the jobs run from the PC's scheduler."""
+    return web.json_response(await hub(request.app, "GET", "/api/night-jobs"))
 
 
 async def pc_run_shot(request):
@@ -4236,8 +4331,16 @@ def make_app():
     app["login_state"] = {}      # what the last Logins check found (kept in memory only)
     app.on_startup.append(on_startup)
     app.on_cleanup.append(on_cleanup)
+    factory.setup(app, db)       # Coding > Factory: tickets, its routes and its queue loop (pi/factory.py)
+    workspace.setup(app, db)     # "Open my tabs": a task's pages in one Chrome tab group on the PC (pi/workspace.py)
+    study.setup(app, db)         # Study: mistake notebook and recite mode routes (end of pi/study.py)
+    for m in (ahead, pulses, heartbeat): m.setup(app, db)    # Coco works ahead: tray, own check-ins, heartbeat (pi/ahead.py, pulses.py, heartbeat.py)
     lessons.setup(app, db)       # Lessons: step-by-step lessons, class paths, wiring guides (pi/lessons.py)
+    smarts.setup(app, db)        # Coco learns: welcome.py, nowdoing.py, dreams.py, ideatourney.py routes, loop and chat listener (pi/smarts.py)
     watchlist.setup(app, db)     # Watchlist: YouTube videos, notes, finds, followed channels (pi/watchlist.py)
+    sparequota.setup(app, db, add_note)   # Spare allowance: queued jobs run on a plan's leftover asks just before it resets (pi/sparequota.py)
+    photomarks.setup(app, db, brain_dir)   # Marked-up photos: boxes on a photo note, drawn by you or the brain that sees photos (pi/photomarks.py)
+    talkbutton.setup(app, db)    # Talk button: a real push button on a GPIO pin starts and stops the mic (pi/talkbutton.py)
     app.add_routes([
         web.get("/", index),
         web.get("/classic", classic),
@@ -4251,6 +4354,7 @@ def make_app():
         web.post("/api/watches/{id}/dismiss", watch_dismiss),
         web.post("/api/transcribe", transcribe),
         web.get("/api/card", card_get),
+        web.post("/api/card/act", card_act),
         web.post("/api/coco", coco),
         web.get("/api/projects", projects),
         web.post("/api/projects", project_add),
@@ -4260,6 +4364,9 @@ def make_app():
         web.post("/api/vault/links", vault_links),
         web.post("/api/vault/links/{id}", vault_link_update),
         web.post("/api/vault/links/{id}/delete", vault_link_delete),
+        web.post("/api/vault/import", vault_import_paste),
+        web.get("/api/pc/claude-usage", pc_claude_usage),
+        web.get("/api/pc/night-jobs", pc_night_jobs),
         web.get("/api/notebook/pages", notebook_pages),
         web.post("/api/notebook/pages", notebook_pages),
         web.post("/api/notebook/pages/{id}/delete", notebook_page_delete),
@@ -4347,6 +4454,7 @@ def make_app():
         web.post("/api/flows/{id}/stop", flow_stop),
         web.post("/api/flows/{id}/delete", flow_delete),
         web.post("/api/flows/{id}/digest", flow_digest),
+        *flowx.routes(),
         web.post("/api/explain", explain),
         web.post("/api/team/{id}/toggle", team_toggle),
         web.get("/api/project-cards", project_cards),

@@ -1,10 +1,17 @@
-// Research Hub Relay - background service worker.
+// Research Hub Relay - background service worker (0.4.1).
 // Keeps a WebSocket open to the hub on this PC and carries out its commands
 // (grab the latest reply from a registered tab, or type text into one).
 
 const DEFAULT_HUB = "ws://127.0.0.1:8794";
 let ws = null;
 let pingTimer = null;
+// 0.4.1: request ids the hub has cancelled or replaced. A send carrying one of these is refused, never typed.
+const cancelledReqs = new Map();
+function noteCancelled(req) {
+  if (!req) return;
+  cancelledReqs.set(String(req), Date.now());
+  while (cancelledReqs.size > 500) cancelledReqs.delete(cancelledReqs.keys().next().value);
+}
 
 const store = {
   async get(key, fallback) { return (await chrome.storage.local.get(key))[key] ?? fallback; },
@@ -157,7 +164,222 @@ async function schoolTabs() {
   return tabs.filter((t) => /^https:/.test(t.url || "") && SCHOOLISH.test(hostOf(t.url))).slice(0, 30).map((t) => ({ title: (t.title || "").slice(0, 100), url: t.url }));
 }
 
+// ---------- task tab groups (0.4.0): open and arrange tabs for a task, nothing else ----------
+// "open_group" opens the pages a task needs in one named, coloured tab group in this profile's window. A page that is
+// already open (same site and path) is reused instead of opened twice, and a group with the same title is reused too.
+// Nothing is ever typed, clicked or sent in these tabs. Only http(s) pages, at most GROUP_MAX of them.
+// An item may carry a chat name ({url, name}): that tab is then registered under the name, exactly like the
+// popup's Register button, so it becomes a relay target (profile/name) the moment it has loaded.
+const GROUP_PREFIX = "PiHub · ";
+const GROUP_MAX = 12;
+const GROUP_COLORS = ["grey", "blue", "red", "yellow", "green", "pink", "purple", "cyan", "orange"];
+
+function groupUrl(raw) {
+  let u;
+  try { u = new URL(String(raw || "").trim()); } catch (e) { throw new Error("That isn't a web address"); }
+  if (u.protocol !== "https:" && u.protocol !== "http:") throw new Error(`Only http and https pages can be opened (not ${u.protocol})`);
+  if (u.username || u.password) throw new Error("Addresses with a sign-in inside them aren't opened");
+  return u.href;
+}
+function samePage(a, b) {
+  try {
+    const x = new URL(a), y = new URL(b);
+    return x.origin === y.origin && x.pathname.replace(/\/+$/, "") === y.pathname.replace(/\/+$/, "");
+  } catch (e) { return false; }
+}
+function groupTitle(t) {
+  t = String(t || "").replace(/\s+/g, " ").trim();
+  if (t.startsWith(GROUP_PREFIX)) t = t.slice(GROUP_PREFIX.length).trim();
+  return GROUP_PREFIX + (t.slice(0, 60) || "Task");
+}
+async function ourGroups(title) {
+  if (!chrome.tabGroups) throw new Error("Reload the Research Hub Relay extension (chrome://extensions, the round arrow) so it can make tab groups");
+  return (await chrome.tabGroups.query({})).filter((g) => (g.title || "").startsWith(GROUP_PREFIX) && (title == null || g.title === title));
+}
+async function groupWindow(group) {
+  if (group) return group.windowId;
+  try { const w = await chrome.windows.getLastFocused({ windowTypes: ["normal"] }); if (w && w.id != null) return w.id; } catch (e) { /* none focused */ }
+  const all = await chrome.windows.getAll({ windowTypes: ["normal"] });
+  return all.length ? all[0].id : null;
+}
+// Registers a tab under a chat name (the same record the popup's Register button writes).
+async function claimTab(tab, name, url) {
+  const regs = (await getRegs()).filter((r) => r.name !== name);
+  regs.push({ name, tabId: tab.id, url: tab.url || url });
+  await store.set({ regs });
+}
+
+async function openGroup(cmd) {
+  const title = groupTitle(cmd.title);
+  const color = GROUP_COLORS.includes(cmd.color) ? cmd.color : "blue";
+  const refused = [], wanted = [];
+  for (const it of Array.isArray(cmd.urls) ? cmd.urls : []) {
+    const raw = typeof it === "string" ? it : it && it.url;
+    const name = it && typeof it === "object" && it.name ? String(it.name).trim().slice(0, 60) : "";
+    try {
+      if (name.includes("/")) throw new Error("A chat name can't contain a /");
+      const url = groupUrl(raw);
+      if (!wanted.some((w) => w.name === name && (name || samePage(w.url, url)))) wanted.push({ url, name });
+    } catch (e) { refused.push({ url: String(raw || "").slice(0, 200), why: e.message }); }
+  }
+  const skipped = wanted.splice(GROUP_MAX).map((w) => w.url);
+  if (!wanted.length) throw new Error(refused.length ? "None of those pages can be opened: " + refused[0].why : "There are no pages to open");
+  const ours = await ourGroups();
+  const group = ours.find((g) => g.title === title) || null;
+  const mine = new Set(ours.map((g) => g.id));
+  let windowId = await groupWindow(group), blank = null;
+  if (windowId == null) {                                   // no Chrome window open in this profile: make one
+    const w = await chrome.windows.create({ focused: !!cmd.focus });
+    windowId = w.id; blank = (w.tabs && w.tabs[0]) ? w.tabs[0].id : null;
+  }
+  const all = await chrome.tabs.query({}), regs = await getRegs();
+  const takeable = (t) => !t.pinned && (t.groupId == null || t.groupId === -1 || mine.has(t.groupId));   // never pull a tab out of your own groups
+  const used = new Set(), tabIds = [], chats = [];
+  let opened = 0, reused = 0, left = 0;
+  for (const w of wanted) {
+    let tab = null, url = w.url;
+    if (w.name) {
+      const reg = regs.find((r) => r.name === w.name);
+      if (reg) {
+        tab = await findOpenTab(reg);
+        if (tab && used.has(tab.id)) tab = null;
+        if (!tab && originOf(reg.url) === originOf(w.url)) url = reg.url;     // reopen the chat it was on
+      }
+    }
+    if (!tab) tab = all.find((t) => !used.has(t.id) && takeable(t) && samePage(t.url || t.pendingUrl || "", url)) || null;
+    if (tab) reused++;
+    else { tab = await chrome.tabs.create({ url, windowId, active: false }); opened++; }
+    used.add(tab.id);
+    if (w.name) { await claimTab(tab, w.name, url); chats.push(w.name); }
+    if (!takeable(tab)) { left++; continue; }                 // a chat tab already in one of your own groups stays there
+    if (tab.windowId !== windowId) { try { const moved = await chrome.tabs.move(tab.id, { windowId, index: -1 }); tab = Array.isArray(moved) ? moved[0] : moved; } catch (e) { /* stays where it is */ } }
+    tabIds.push(tab.id);
+  }
+  if (!tabIds.length) { pushTabs(); return { title, groupId: null, opened, reused, left, refused, skipped, chats }; }
+  const groupId = await chrome.tabs.group(group ? { groupId: group.id, tabIds } : { tabIds, createProperties: { windowId } });
+  await chrome.tabGroups.update(groupId, { title, color, collapsed: false });
+  if (blank != null) { try { await chrome.tabs.remove(blank); } catch (e) { /* already gone */ } }
+  if (cmd.focus) {
+    try { await chrome.tabs.update(tabIds[0], { active: true }); await chrome.windows.update(windowId, { focused: true }); } catch (e) { /* not fatal */ }
+  }
+  pushTabs();
+  return { title, groupId, opened, reused, left, refused, skipped, chats };
+}
+
+async function closeGroup(cmd) {
+  const groups = await ourGroups(groupTitle(cmd.title));
+  const locked = new Set(await store.get("lockedGroups", []));
+  let tabs = 0, kept = 0;
+  for (const g of groups) {
+    if (cmd.mode === "collapse") { await chrome.tabGroups.update(g.id, { collapsed: true }); continue; }
+    if (locked.has(g.title)) { kept++; continue; }           // 0.4.1: a locked group is never closed by Pi Hub
+    const ids = (await chrome.tabs.query({ groupId: g.id })).map((t) => t.id);
+    if (ids.length) { await chrome.tabs.remove(ids); tabs += ids.length; }
+  }
+  pushTabs();
+  return { groups: groups.length, tabs, locked: kept, mode: cmd.mode === "collapse" ? "collapse" : "close" };
+}
+
+async function listGroups() {
+  const out = [], locked = new Set(await store.get("lockedGroups", []));
+  for (const g of await ourGroups()) {
+    const tabs = await chrome.tabs.query({ groupId: g.id });
+    out.push({ title: g.title, color: g.color, collapsed: !!g.collapsed, tabs: tabs.length, hosts: [...new Set(tabs.map((t) => hostOf(t.url || t.pendingUrl || "")).filter(Boolean))].slice(0, GROUP_MAX),
+      locked: locked.has(g.title), asleep: tabs.filter((t) => t.discarded).length });
+  }
+  return { groups: out };
+}
+
+// ---------- tab tools (0.4.1): rules, sessions, sleep, lock, spotlight ----------
+// Only http(s) tabs are ever listed, grouped, slept or focused. Only a tab's title and address leave Chrome.
+// Nothing is typed, clicked or sent into any tab here.
+const webTab = (t) => /^https?:\/\//.test(t.url || t.pendingUrl || "");
+
+async function listTabs() {
+  const groups = new Map();
+  if (chrome.tabGroups) for (const g of await chrome.tabGroups.query({})) groups.set(g.id, g.title || "");
+  const tabs = (await chrome.tabs.query({})).filter(webTab).slice(0, 300);
+  return { tabs: tabs.map((t) => {
+    const url = t.url || t.pendingUrl || "", group = t.groupId != null && t.groupId !== -1 ? (groups.get(t.groupId) || "(unnamed group)") : "";
+    return { id: t.id, title: (t.title || "").slice(0, 120), url: url.slice(0, 500), host: hostOf(url), group, ours: group.startsWith(GROUP_PREFIX),
+      pinned: !!t.pinned, asleep: !!t.discarded, active: !!t.active };
+  }) };
+}
+
+async function focusTab(cmd) {
+  const tab = await chrome.tabs.get(Number(cmd.tabId));
+  if (!webTab(tab)) throw new Error("Only web pages can be brought forward");
+  await chrome.tabs.update(tab.id, { active: true });
+  try { await chrome.windows.update(tab.windowId, { focused: true }); } catch (e) { /* not fatal */ }
+  return { tabId: tab.id };
+}
+
+// Put given tabs into PiHub groups (rules decided on the Pi). Pinned tabs and tabs in your own groups are left alone.
+async function groupTabs(cmd) {
+  const ours = await ourGroups();
+  const mine = new Set(ours.map((g) => g.id));
+  let grouped = 0, skipped = 0;
+  const made = [];
+  for (const want of (Array.isArray(cmd.groups) ? cmd.groups : []).slice(0, 20)) {
+    const title = groupTitle(want.title), color = GROUP_COLORS.includes(want.color) ? want.color : "blue";
+    const ids = [];
+    let windowId = null;
+    for (const id of (Array.isArray(want.tabIds) ? want.tabIds : []).slice(0, 100)) {
+      let t; try { t = await chrome.tabs.get(Number(id)); } catch (e) { skipped++; continue; }
+      if (!webTab(t) || t.pinned || !(t.groupId == null || t.groupId === -1 || mine.has(t.groupId))) { skipped++; continue; }
+      ids.push(t.id); if (windowId == null) windowId = t.windowId;
+    }
+    if (!ids.length) continue;
+    const existing = ours.find((g) => g.title === title);
+    const groupId = await chrome.tabs.group(existing ? { groupId: existing.id, tabIds: ids } : { tabIds: ids, createProperties: { windowId } });
+    await chrome.tabGroups.update(groupId, { title, color });
+    if (!existing) { ours.push({ id: groupId, title }); mine.add(groupId); }
+    grouped += ids.length; made.push(title);
+  }
+  pushTabs();
+  return { grouped, skipped, groups: made };
+}
+
+async function groupTabsOf(title) {
+  const tabs = [];
+  for (const g of await ourGroups(groupTitle(title))) tabs.push(...(await chrome.tabs.query({ groupId: g.id })));
+  return tabs;
+}
+
+// "Sleep": free the memory of a group's tabs without closing them (chrome.tabs.discard). The tab you're on stays awake.
+async function sleepGroup(cmd) {
+  let slept = 0, awake = 0, already = 0;
+  for (const t of await groupTabsOf(cmd.title)) {
+    if (t.discarded) { already++; continue; }
+    if (t.active || !webTab(t)) { awake++; continue; }
+    try { const d = await chrome.tabs.discard(t.id); if (d) slept++; else awake++; } catch (e) { awake++; }
+  }
+  return { title: groupTitle(cmd.title), slept, awake, already };
+}
+
+async function lockGroup(cmd) {
+  const title = groupTitle(cmd.title);
+  const locked = new Set(await store.get("lockedGroups", []));
+  if (cmd.locked === false) locked.delete(title); else locked.add(title);
+  await store.set({ lockedGroups: [...locked].slice(-100) });
+  return { title, locked: locked.has(title) };
+}
+
+async function groupPages(cmd) {
+  return { title: groupTitle(cmd.title), pages: (await groupTabsOf(cmd.title)).filter(webTab).slice(0, GROUP_MAX)
+    .map((t) => ({ url: (t.url || t.pendingUrl || "").slice(0, 2000), title: (t.title || "").slice(0, 120) })) };
+}
+
 async function handleCommand(cmd) {
+  if (cmd.action === "open_group") return openGroup(cmd);
+  if (cmd.action === "close_group") return closeGroup(cmd);
+  if (cmd.action === "list_groups") return listGroups();
+  if (cmd.action === "list_tabs") return listTabs();
+  if (cmd.action === "focus_tab") return focusTab(cmd);
+  if (cmd.action === "group_tabs") return groupTabs(cmd);
+  if (cmd.action === "sleep_group") return sleepGroup(cmd);
+  if (cmd.action === "lock_group") return lockGroup(cmd);
+  if (cmd.action === "group_pages") return groupPages(cmd);
   // Reading for School: no chat tab involved.
   if (cmd.action === "read") return cmd.tab_mode ? readTab(cmd.url) : readUrl(cmd.url);
   if (cmd.action === "canvas_submit") return canvasSubmit(cmd);
@@ -173,14 +395,17 @@ async function handleCommand(cmd) {
   const tab = await resolveTab(cmd.tab);
   if (cmd.action === "grab") {
     const res = await callTab(tab, { action: "grab" });
-    return { text: res.text, busy: res.busy };
+    return { text: res.text, busy: res.busy, ...(typeof res.count === "number" ? { count: res.count } : {}) };
   }
   if (cmd.action === "send") {
+    // 0.4.1: a request the hub has given up on (cancelled, retried, or past its deadline) is never typed.
+    if (cmd.req && cancelledReqs.has(cmd.req)) throw new Error("That request was cancelled, so nothing was typed");
+    if (cmd.deadline && Date.now() > cmd.deadline) throw new Error("That request arrived too late, so nothing was typed");
     // Bring the tab forward first: chat pages accept typed text most reliably when focused.
     await chrome.tabs.update(tab.id, { active: true });
     try { await chrome.windows.update(tab.windowId, { focused: true }); } catch (e) { /* not fatal */ }
     const res = await callTab(tab, { action: "send", text: cmd.text, submit: cmd.submit });
-    return { submitted: res.submitted };
+    return { submitted: res.submitted, confirmed: res.confirmed !== false };
   }
   throw new Error(`Unknown action "${cmd.action}"`);
 }
@@ -206,11 +431,13 @@ async function connect() {
   sock.onmessage = async (ev) => {
     let msg;
     try { msg = JSON.parse(ev.data); } catch (e) { return; }
+    if (msg.type === "cancel") { noteCancelled(msg.req); return; }
     if (msg.type !== "cmd") return;
     let out;
     try { out = { ok: true, ...(await handleCommand(msg)) }; }
     catch (e) { out = { ok: false, error: String(e && e.message || e) }; }
-    try { sock.send(JSON.stringify({ type: "result", id: msg.id, ...out })); } catch (e) {}
+    // The request id goes back with the result, so the hub can drop an answer that belongs to an older request.
+    try { sock.send(JSON.stringify({ type: "result", id: msg.id, ...(msg.req ? { req: msg.req } : {}), ...out })); } catch (e) {}
   };
   sock.onclose = () => { clearInterval(pingTimer); if (ws === sock) ws = null; };
   sock.onerror = () => {};

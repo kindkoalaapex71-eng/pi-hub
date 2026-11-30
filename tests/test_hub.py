@@ -62,8 +62,12 @@ class FakeProfile:
 
 
 class HubTests(unittest.IsolatedAsyncioTestCase):
+    HOLD = 0
+
     async def asyncSetUp(self):
-        hub.profiles.clear(); hub.pending.clear(); hub.watches.clear(); hub.waiting.clear()
+        hub.profiles.clear(); hub.pending.clear(); hub.watches.clear(); hub.waiting.clear(); hub.cancelled_reqs.clear()
+        self._hold, hub.HOLD_SECONDS = hub.HOLD_SECONDS, self.HOLD   # these tests check the plain (no-hold) behaviour
+        self.addCleanup(setattr, hub, "HOLD_SECONDS", self._hold)
         self.tmp = tempfile.TemporaryDirectory()
         hub.LOG_FILE = Path(self.tmp.name) / "relays.jsonl"
         self.server = TestServer(hub.make_app())

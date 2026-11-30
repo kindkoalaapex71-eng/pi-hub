@@ -38,7 +38,7 @@
   function findReply(taught) {
     for (const sel of [taught, ...REPLY_GUESSES].filter(Boolean)) {
       const hits = safeAll(sel).filter((el) => textOf(el));
-      if (hits.length) return hits[hits.length - 1];
+      if (hits.length) { findReply.count = hits.length; return hits[hits.length - 1]; }
     }
     return null;
   }
@@ -178,7 +178,8 @@
     if (msg.action === "grab") {
       const el = findReply(taught.reply);
       if (!el) throw new Error(`Couldn't find a reply on ${HOST}. Open the extension on that tab and use "Teach: reply".`);
-      return { text: textOf(el), busy: !!document.querySelector(STOP_BUTTON) };
+      // count: how many replies the chat shows, so the hub can tell a new turn from an old one even when the text is identical
+      return { text: textOf(el), busy: !!document.querySelector(STOP_BUTTON), count: findReply.count || 0 };
     }
     if (msg.action === "send") {
       const el = findComposer(taught.composer);
@@ -187,8 +188,18 @@
       await sleep(300);
       const current = (el.value !== undefined ? el.value : textOf(el)) || "";
       if (!flat(current).includes(probeOf(msg.text))) throw new Error(`The text didn't go into the message box on ${HOST}.`);
-      const submitted = msg.submit ? await pressSend(el) : "no";
-      return { submitted };
+      if (!msg.submit) return { submitted: "no", confirmed: true };
+      const submitted = await pressSend(el);
+      // 0.4.1: confirm it really left the box (the box emptied, or the chat started answering). If neither shows up,
+      // say so: the hub marks it "uncertain" and never sends it again by itself.
+      let confirmed = false;
+      for (let i = 0; i < 30 && !confirmed; i++) {
+        await sleep(100);
+        const box = el.isConnected ? el : findComposer(taught.composer);
+        const left = box ? ((box.value !== undefined ? box.value : textOf(box)) || "") : "";
+        confirmed = !flat(left).includes(probeOf(msg.text)) || !!document.querySelector(STOP_BUTTON);
+      }
+      return { submitted, confirmed };
     }
     if (msg.action === "teach") return { selector: await teach(msg.which) };
     throw new Error("Unknown action");

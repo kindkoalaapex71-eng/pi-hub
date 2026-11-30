@@ -89,39 +89,84 @@ VIEWS.school = async (r, show) => {
 };
 
 /* =====================================================  RESEARCH  ===================================================== */
-const draft = { project: "", question: "", kind: "", picked: false, first: null, custom: [], rules: {} };
+const draft = { project: "", question: "", kind: "", picked: false, first: null, custom: [], rules: {}, facts: "", personas: null, vote: false, audit: false, rounds: 1, minFlaws: 2, depth: 2, maxCalls: 12 };
+const PERSONAS = ["a parent of a student", "a teacher", "a donor"];
 const flowUi = { view: store.get("flowView", "story"), open: new Set(), simple: new Set(), seenDone: new Set() };
 function previewSteps(kind, mates, first) {
   const lead = mates.find((m) => m.id === first) || mates[0], rest = mates.filter((m) => m !== lead), names = (a) => a.map((m) => m.name).join(", ") || "nobody yet";
-  if (kind === "everyone") return [["Everyone answers", names(mates)]];
+  if (kind === "everyone") return [["Everyone answers", names(mates)], ...(draft.vote && mates.length > 1 ? [["Each ranks the others (names hidden)", names(mates)]] : [])];
+  if (kind === "council") return [["Everyone answers", names(mates)], ["Each ranks the others (names hidden)", names(mates)], ["Chairman writes the final answer", lead.name]];
+  if (kind === "deepbrief") return [["Picks 3-4 viewpoints", lead.name], ["Asks questions for each viewpoint", names(mates)], ...Array.from({ length: draft.depth }, (_, i) => [i ? `Follow-up round ${i + 1}` : "Research round 1", names(mates)]), ["Writes the outline", lead.name], ["Writes the sections", names(mates)], ["Puts the brief together", lead.name]];
+  if (kind === "debate" && draft.rounds > 1) { const b = names(rest.slice(0, 1)); return [["Answers", lead.name], ...Array.from({ length: draft.rounds }, (_, i) => { const t = i ? ` (round ${i + 1})` : ""; return [[`Challenges it${t}`, b], [`Replies${t}`, lead.name]]; }).flat(), ["Verdict", b]]; }
   if (kind === "boss") return [["Writes the instructions", names([lead])], ["Does the work", names(rest.slice(0, 1))]];
   if (kind === "audit") return [["Answers", names([lead])], ["Check the answer", names(rest)]];
   if (kind === "chain") return [lead, ...rest].map((m, i) => [i ? "Improves it" : "Answers", m.name]);
+  if (kind === "debate") { const b = names(rest.slice(0, 1)); return [["Answers", lead.name], ["Challenges it", b], ["Replies", lead.name], ["Verdict", b]]; }
+  if (kind === "split") return [["Splits the work", lead.name], ["Each answers a part", names(rest)], ["Merges the parts", lead.name]];
+  if (kind === "build") { const order = [lead, ...rest].slice(0, 4); return [...order.map((m, i) => [i ? `Turn ${i + 1}: improves it` : "Starts the draft", m.name]), ["Final pass", lead.name]]; }
+  if (kind === "personas") { const order = [lead, ...rest]; return [...(draft.personas || PERSONAS).map((p, i) => [`As ${p}`, order[i % order.length].name]), ["Combined verdict", lead.name]]; }
+  if (kind === "grant") { const d = draft.first ? lead : mates.find((m) => m.target === "cli:claude") || lead, r = mates.find((m) => m !== d) || d; return [["Drafts from the facts", d.name], ["Skeptical funder review", r.name], ["Fixes the flagged claims", d.name], ["Funder's verdict", r.name]]; }
   return draft.custom.map((s, i) => [`Step ${i + 1}`, names(mates.filter((m) => s.members.includes(m.id)))]);
 }
 const stepStrip = (steps) => h("div", { className: "steps" }, steps.flatMap(([label, who], i) => [i ? h("span", { className: "arrow", textContent: "→" }) : null, h("div", { className: "stp" }, h("span", { className: "lab", textContent: `${i + 1} · ${label}` }), h("b", { textContent: who }))]));
 const FLOW_TAG = { review: ["Check and send", "acc"], running: ["Working", "acc"], done: ["Answered", "ok"], failed: ["Didn't finish", "bad"], stopped: ["Stopped", ""] };
+const STATE_TAG = { working: ["Working", "acc"], needs_you: ["Needs you", "bad"], done: ["Done", "ok"], failed: ["Failed", "bad"], stopped: ["Stopped", ""], closed: ["Closed", ""] };
+const flowTag = (f) => f.status === "review" ? FLOW_TAG.review : STATE_TAG[f.state] || FLOW_TAG[f.status] || [f.status, ""];
 
 async function askCompose(project, show, live) {
-  if (draft.project !== project) Object.assign(draft, { project, question: "", kind: "", picked: false, first: null, custom: [] });
-  const d = await api(`/api/flows?project=${esc(project)}`); if (!live()) return;
+  if (draft.project !== project) Object.assign(draft, { project, question: "", kind: "", picked: false, first: null, custom: [], facts: "", personas: null });
+  const showClosed = flowUi.closed === project;
+  const [d, presets] = await Promise.all([api(`/api/flows?project=${esc(project)}${showClosed ? "&closed=1" : ""}`), api(`/api/flow-presets?project=${esc(project)}`).catch(() => ({ presets: [] }))]); if (!live()) return;
   const mates = d.team.filter((m) => m.active !== 0);
-  const past = scroll(d.flows.length ? d.flows.map((f) => h("button", { type: "button", className: "card pick flat", style: "min-height:0", onclick: () => go("research", project, "ask", f.id) }, h("div", { className: "row tight" }, tag(...FLOW_TAG[f.status]), tag(f.kind_name), h("span", { className: "muted", textContent: ago(f.updated) })), h("b", { textContent: f.question.slice(0, 110) })))
-    : h("div", { className: "muted", textContent: "Questions you ask show up here, with their answers." }));
-  if (!d.team.length) return show(empty("Add your first teammate", "A teammate is one of your AI chats (Gemini, Claude, ChatGPT) with a job. Questions go to your team.", btn("Open Team", "main", async () => go("research", project, "team"))));
+  const closedBtn = btn(showClosed ? "Show open questions" : "Show closed ones", "sm ghost", async () => { flowUi.closed = showClosed ? "" : project; askCompose(project, show, live); });
+  const past = scroll(d.flows.length ? d.flows.map((f) => h("button", { type: "button", className: "card pick flat", style: "min-height:0", onclick: () => go("research", project, "ask", f.id) }, h("div", { className: "row tight" }, tag(...flowTag(f)), tag(f.kind_name), f.ready_to_close ? tag("Ready to close", "ok") : null, h("span", { className: "muted", textContent: ago(f.updated) })), h("b", { textContent: f.question.slice(0, 110) }), f.state === "needs_you" && f.status !== "review" ? h("span", { className: "muted", textContent: f.state_why }) : null))
+    : h("div", { className: "muted", textContent: showClosed ? "Nothing closed yet. Finished questions you close land here." : "Questions you ask show up here, with their answers." }), closedBtn);
+  if (!d.team.length) return show(empty("Add your first teammate", "A teammate is one of your AI chats (Gemini, Claude, ChatGPT), or Claude Code / Codex on your PC, with a job. Questions go to your team.", btn("Open Team", "main", async () => go("research", project, "team"))));
   if (!mates.length) return show(empty("Everyone is switched off", "Switch at least one teammate on to ask a question.", btn("Open Team", "main", async () => go("research", project, "team"))));
   if (!draft.kind) draft.kind = mates.length > 1 ? "everyone" : "everyone";
   const q = h("textarea", { className: "field", placeholder: "What do you want to find out?", value: draft.question, style: "min-height:84px" });
   const why = h("div", { className: "muted" }), picker = h("div", { className: "flowpick" }), who = h("div", { className: "col", style: "gap:8px" });
   const rules = h("textarea", { className: "field", placeholder: "Rules for this flow (optional). e.g. Cite sources. Keep answers under 300 words.", style: "min-height:64px" });
+  const extra = h("div", { className: "col", style: "gap:8px" });
+  const facts = h("textarea", { className: "field", placeholder: "Paste the facts block: only verified facts (figures, dates, names, outcomes). Anything missing becomes a TODO; nothing is made up.", value: draft.facts, style: "min-height:110px", oninput: (e) => { draft.facts = e.target.value; } });
+  const factFile = h("input", { type: "file", accept: ".md,.txt,text/plain,text/markdown", style: "display:none", onchange: async () => { const f = factFile.files[0]; if (!f) return; if (f.size > 48000) return fail(new Error("That file is too big for a facts block.")); facts.value = draft.facts = (await f.text()).trim(); toast(`Loaded ${f.name}`, "good"); } });
+  const factPath = h("input", { className: "field", placeholder: "…or a .md / .txt path on the Pi" });
+  const preset = (id) => (presets.presets || []).find((p) => p.id === id);
+  const paintExtra = () => {
+    const pr = preset(draft.kind), setup = pr && pr.missing.length ? h("div", { className: "row" }, h("span", { className: "muted grow", textContent: `Saved team for this: ${pr.missing.join(", ")} (subscription brains on the PC).` }),
+      btn("Add them to the team", "sm", async () => { const r = await api("/api/flow-presets/setup", { project, preset: draft.kind }); toast(r.added.length ? `Added ${r.added.join(", ")}` : "Already on the team", "good"); askCompose(project, show, live); })) : null;
+    if (draft.kind === "grant") return fill(extra, h("div", { className: "card flat tint" }, h("div", { className: "row" }, lab("Facts block (required)"), h("span", { className: "grow" }), h("span", { className: "muted", textContent: "Internal only: nothing is sent to a funder. At the end every claim is checked against these facts." })), facts,
+      h("div", { className: "row" }, btn("Load from a file", "sm", async () => factFile.click()), factFile, factPath, btn("Load path", "sm", async () => { facts.value = draft.facts = (await api("/api/flow-facts", { path: factPath.value })).facts; toast("Facts loaded", "good"); })), setup));
+    if (draft.kind === "personas") { const list = draft.personas || (draft.personas = [...PERSONAS]);
+      return fill(extra, h("div", { className: "card flat tint" }, h("div", { className: "row" }, lab("Who reads it"), h("span", { className: "grow" }), h("span", { className: "muted", textContent: "One brain can play all of them." })),
+        list.map((p, i) => h("div", { className: "row nowrap" }, h("input", { className: "field grow", value: p, maxLength: 120, placeholder: "e.g. a busy parent who reads on a phone", oninput: (e) => { list[i] = e.target.value; } }), list.length > 1 ? btn("Remove", "sm", async () => { list.splice(i, 1); paint(); }) : null)),
+        h("div", { className: "row" }, list.length < 5 ? btn("Add a reader", "sm", async () => { list.push(""); paint(); }) : null, btn("Back to parent, teacher, donor", "sm ghost", async () => { draft.personas = [...PERSONAS]; paint(); })), auditRow(), draft.audit ? factsBox("Facts to check against (optional)") : null, setup)); }
+    const k = draft.kind, m = mates.length, card = (...kids) => fill(extra, h("div", { className: "card flat tint" }, kids, setup));
+    if (k === "everyone") return card(m > 1 ? h("div", { className: "row tight" }, tog(draft.vote ? "End with a vote: on" : "End with a vote: off", draft.vote, () => { draft.vote = !draft.vote; paint(); }), h("span", { className: "muted", textContent: "Each AI ranks the others' answers with the names hidden. You see who won, or \"no consensus\" if it's too close, plus the strongest dissent." })) : null, auditRow(), draft.audit ? factsBox("Facts to check against (optional)") : null);
+    if (k === "council") return card(h("div", { className: "muted", textContent: "Everyone answers on their own. Then each AI ranks the others' answers, shown as Answer A, B, C in a different order for each one and cut to the same length, so nobody knows who wrote what and long answers don't win just for being long. The chairman (picked above) then sees who wrote what and writes the final answer." }), auditRow(), draft.audit ? factsBox("Facts to check against (optional)") : null);
+    if (k === "debate") return card(nums("Rounds of challenge and reply:", [1, 2, 3], draft.rounds, (v) => { draft.rounds = v; }), nums("Flaws the challenger must name:", [1, 2, 3], draft.minFlaws, (v) => { draft.minFlaws = v; }),
+      h("div", { className: "muted", textContent: "The challenger has to list real flaws or say \"no flaw found, because...\". If it just agrees, it's pushed back once. If they end up agreeing, it skips to the verdict early. You'll see what changed in the first answer." }), auditRow(), draft.audit ? factsBox("Facts to check against (optional)") : null);
+    if (k === "deepbrief") { const est = Math.min(1 + m + m * draft.depth + 1 + Math.min(m, 4) + 1, draft.maxCalls);
+      return card(nums("Research rounds:", [1, 2, 3], draft.depth, (v) => { draft.depth = v; }), nums("Most AI calls it may use:", [8, 12, 16, 20], draft.maxCalls, (v) => { draft.maxCalls = v; }),
+        h("div", { className: "row tight" }, tag(`Up to ${est} AI calls`, "acc"), h("span", { className: "muted", textContent: `Hard limit ${draft.maxCalls}: rounds are skipped to fit, never gone over. Stop works any time, and you can add a note mid-run. The brief is saved to the notebook.` })),
+        factsBox("Facts block (optional): tagged [F] in the brief"), auditRow()); }
+    if (k === "grant") return;
+    card(auditRow(), draft.audit ? factsBox("Facts to check against (optional)") : null);
+  };
+  const tog = (label, on, tap) => { const b = h("button", { type: "button", className: "btn sm", textContent: label, onclick: tap }); b.setAttribute("aria-pressed", String(!!on)); return b; };
+  const nums = (label, vals, cur, set) => h("div", { className: "row tight" }, h("span", { className: "muted", textContent: label }), vals.map((v) => tog(String(v), v === cur, () => { set(v); paint(); })));
+  const auditRow = () => h("div", { className: "row tight" }, tog(draft.audit ? "Check the claims at the end: on" : "Check the claims at the end: off", draft.audit, () => { draft.audit = !draft.audit; paint(); }),
+    h("span", { className: "muted", textContent: "A brain lists each fact the final answer states and checks it against your facts block and the team's earlier replies. Anything not backed is flagged." }));
+  const factsBox = (title) => h("div", { className: "col", style: "gap:6px" }, lab(title), facts,
+    h("div", { className: "row" }, btn("Load from a file", "sm", async () => factFile.click()), factFile, factPath, btn("Load path", "sm", async () => { facts.value = draft.facts = (await api("/api/flow-facts", { path: factPath.value })).facts; toast("Facts loaded", "good"); })));
   let rec = "";
   const paint = () => {
     fill(picker, d.kinds.map((k) => { const b = h("button", { type: "button", className: "fp" + (k.id === rec ? " rec" : ""), onclick: () => { draft.rules[draft.kind] = rules.value; draft.kind = k.id; draft.picked = true; paint(); } }, h("b", { textContent: k.name }), h("span", { textContent: k.what }));
       b.setAttribute("aria-pressed", String(k.id === draft.kind)); b.disabled = mates.length < k.min; if (b.disabled) b.style.opacity = ".4"; return b; }));
     rules.value = draft.rules[draft.kind] !== undefined ? draft.rules[draft.kind] : (d.rules[draft.kind] || "");
-    const lead = ["boss", "audit", "chain"].includes(draft.kind);
+    const lead = ["boss", "audit", "chain", "debate", "grant", "personas", "split", "build", "council", "deepbrief"].includes(draft.kind); paintExtra();
     const chips = (label, on, tap) => h("div", { className: "row tight" }, h("span", { className: "muted", textContent: label }), mates.map((m) => { const b = h("button", { type: "button", className: "btn sm", textContent: m.name, onclick: () => tap(m) }); b.setAttribute("aria-pressed", String(on(m))); return b; }));
-    fill(who, lead ? chips("Who goes first:", (m) => m.id === (draft.first || mates[0].id), (m) => { draft.first = m.id; paint(); }) : null,
+    fill(who, lead ? chips(draft.kind === "council" ? "Who chairs:" : draft.kind === "deepbrief" ? "Who leads:" : "Who goes first:", (m) => m.id === (draft.first || mates[0].id), (m) => { draft.first = m.id; paint(); }) : null,
       draft.kind === "custom" ? [draft.custom.map((s, i) => h("div", { className: "card flat tint" }, h("div", { className: "row" }, lab(`Step ${i + 1}`), h("span", { className: "grow" }), btn("Remove", "sm", async () => { draft.custom.splice(i, 1); paint(); })),
         chips("Who:", (m) => s.members.includes(m.id), (m) => { s.members.includes(m.id) ? s.members.splice(s.members.indexOf(m.id), 1) : s.members.push(m.id); paint(); }),
         h("input", { className: "field", placeholder: i ? "What should they do with the answer before? e.g. Check it for mistakes" : "Extra instruction (optional)", value: s.instruction, oninput: (e) => { s.instruction = e.target.value; } }))),
@@ -133,10 +178,14 @@ async function askCompose(project, show, live) {
   q.oninput = () => { draft.question = q.value; clearTimeout(t); t = setTimeout(suggest, 600); };
   const check = btn("Check the first message", "main", async () => {
     draft.rules[draft.kind] = rules.value;
-    const r = await api("/api/flows", { project, question: q.value, kind: draft.kind, picks: { first: draft.first }, steps: draft.custom, rules: rules.value });
+    const picks = { first: draft.first, vote: draft.vote, audit: draft.audit, rounds: draft.rounds, min_flaws: draft.minFlaws, depth: draft.depth, max_calls: draft.maxCalls };
+    if (draft.kind === "personas") picks.personas = (draft.personas || PERSONAS).filter((x) => x.trim());
+    if (draft.kind === "council") picks.chair = draft.first;
+    const withFacts = ["grant", "deepbrief"].includes(draft.kind) || draft.audit;
+    const r = await api("/api/flows", { project, question: q.value, kind: draft.kind, picks, steps: draft.custom, rules: rules.value, facts: withFacts ? facts.value : "" });
     draft.question = ""; draft.picked = false; go("research", project, "ask", r.flow.id);
   });
-  show(cols("1fr 340px", col(scroll(h("div", { className: "card" }, lab("Your question"), q), h("div", { className: "card" }, h("div", { className: "row" }, lab("How should the team handle it?"), why), picker, who), rules), h("div", { className: "row" }, check, h("span", { className: "muted", textContent: "Nothing is sent until you've seen it and tapped Go." }))),
+  show(cols("1fr 340px", col(scroll(h("div", { className: "card" }, lab("Your question"), q), h("div", { className: "card" }, h("div", { className: "row" }, lab("How should the team handle it?"), why), picker, who), extra, rules), h("div", { className: "row" }, check, h("span", { className: "muted", textContent: "Nothing is sent until you've seen it and tapped Go." }))),
     col(lab("Earlier questions"), past)));
   paint(); if (draft.question) suggest(); else q.focus();
 }
@@ -161,39 +210,106 @@ function replyBody(rep, f, reload) {
     btn(simple ? "Show the original" : "Explain simpler", "sm", async (b) => { if (simple) flowUi.simple.delete(rep.id); else { if (!rep.simple) { b.textContent = "Rewriting…"; await api("/api/explain", { text: rep.text, reply: rep.id }); } flowUi.simple.add(rep.id); } reload(true); }),
     btn("Reading mode", "sm", async () => { const done = f.replies.filter((x) => x.status === "done"); openReader(done.map((x) => ({ title: `${x.name} · ${f.steps[x.step].label}`, text: flowUi.simple.has(x.id) && x.simple ? x.simple : x.text })), done.indexOf(rep), f.digest && f.digest.terms); }))];
 }
+function voteCard(f) {
+  const v = f.vote; if (!v || v.waiting || !v.order.length) return null;
+  return h("div", { className: "card flat tint" }, h("div", { className: "row" }, lab("How they ranked each other"), h("span", { className: "grow" }), tag(v.consensus ? `Winner: ${v.winner_name}` : "No consensus", v.consensus ? "ok" : "bad")),
+    h("div", { className: "muted", textContent: v.why }),
+    v.order.map((r, i) => h("div", { className: "row tight nowrap" }, h("b", { textContent: `${i + 1}. ${r.name}`, style: "min-width:120px" }),
+      h("div", { className: "grow", style: "height:8px;border-radius:4px;background:var(--line);overflow:hidden" }, h("div", { style: `height:100%;width:${Math.round(r.score * 100)}%;background:var(--acc)` })),
+      h("span", { className: "muted", textContent: `${r.points} points · approved by ${r.approvals}` }))),
+    v.minority ? h("div", { className: "card flat" }, lab(v.minority.agrees ? "Minority report: nobody really disagreed" : "Minority report: the strongest dissent"),
+      h("div", { textContent: `${v.minority.voter} put ${v.minority.top_name} first${v.minority.reason ? `: "${v.minority.reason}"` : "."}` })) : null,
+    h("details", { className: "fold" }, h("summary", { textContent: "Each ranking, with its reasons" }), v.ballot_list.map((b) => h("div", { className: "card flat" }, h("b", { textContent: `${b.voter}: ${b.ranking.join(" > ") || "no usable ranking"}` }),
+      Object.entries(b.reasons).map(([n, why]) => h("div", { className: "muted", textContent: `${n}: ${why}` }))))));
+}
+function debateCard(f) {
+  if (f.kind !== "debate") return null;
+  const checks = Object.entries(f.challenges || {}), wc = f.what_changed;
+  if (!checks.length && !f.early_stop && !wc) return null;
+  return h("div", { className: "card flat tint" }, lab("Keeping it honest"),
+    checks.map(([i, c]) => h("div", { className: "row tight" }, tag(f.steps[i] ? f.steps[i].label : `Step ${+i + 1}`), tag(c.no_flaw ? "No flaw found" : c.rubber ? "Too agreeable" : `${c.flaws} flaws named`, c.rubber ? "bad" : "ok"),
+      h("span", { className: "muted", textContent: c.no_flaw ? `Because: ${c.reason}` : c.why }), f.pushed && f.pushed[i] ? tag("Pushed back once", "acc") : null)),
+    f.early_stop ? h("div", { className: "row tight" }, tag("Stopped early", "acc"), h("span", { className: "muted", textContent: f.early_stop })) : null,
+    wc ? h("div", { className: "col", style: "gap:4px" }, lab(`What changed in ${(f.steps[0].names || [])[0] || "the first"}'s answer (${Math.round(wc.same * 100)}% the same)`),
+      wc.added.length || wc.dropped.length ? [...wc.added.map((x) => h("div", { className: "row tight nowrap" }, tag("Added", "ok"), h("span", { textContent: x }))),
+        ...wc.dropped.map((x) => h("div", { className: "row tight nowrap" }, tag("Dropped", "bad"), h("span", { textContent: x, style: "text-decoration:line-through;opacity:.75" })))]
+        : h("div", { className: "muted", textContent: "No points added or dropped: it held its ground." })) : null);
+}
+function auditCard(f, reload) {
+  const a = f.audit, run = async () => { await api(`/api/flows/${f.id}/audit`, {}); toast("Checking each claim against the sources…", "good"); reload(); };
+  if (!a) return f.status === "done" ? h("div", { className: "row" }, btn("Check the claims", "sm", run), h("span", { className: "muted", textContent: "Lists each fact in the final answer and checks it against your facts block and the earlier replies." })) : null;
+  if (a.state === "working") return h("div", { className: "card flat" }, h("div", { className: "row" }, h("span", { className: "dot live", style: "color:var(--acc)" }), h("b", { textContent: "Checking each claim against the sources…" })));
+  if (a.state === "failed") return h("div", { className: "card flat" }, h("b", { textContent: "The claim check didn't work" }), h("div", { className: "muted", textContent: a.error || "" }), btn("Try again", "sm", run));
+  const n = a.counts || {}, mark = { supported: ["✓ Backed", "ok"], unsupported: ["✗ Not backed", "bad"], contradicted: ["! Contradicted", "bad"] };
+  return h("div", { className: "card flat tint" }, h("div", { className: "row" }, lab("Claim check"), h("span", { className: "grow" }), tag(`${n.supported || 0} backed`, "ok"),
+      n.unsupported ? tag(`${n.unsupported} not backed`, "bad") : null, n.contradicted ? tag(`${n.contradicted} contradicted`, "bad") : null, a.by ? h("span", { className: "muted", textContent: `by ${a.by}` }) : null),
+    h("div", { className: "muted", textContent: `Checked against: ${(a.sources || []).join(", ") || "nothing (there was no facts block or earlier reply)"}. Every quote is matched word for word; a claim without a real quote counts as not backed.` }),
+    (a.claims || []).map((x) => h("div", { className: "row tight nowrap", style: x.verdict === "supported" ? "" : "background:color-mix(in srgb, var(--bad) 12%, transparent);border-radius:8px;padding:4px 6px" },
+      tag(...mark[x.verdict]), h("div", { className: "grow" }, h("div", { textContent: x.claim }), x.quote ? h("div", { className: "muted", textContent: `"${x.quote}" (${x.source})` }) : null, x.note ? h("div", { className: "muted", textContent: x.note }) : null))),
+    a.todos && a.todos.length ? h("div", { className: "row tight" }, h("span", { className: "muted", textContent: "TODOs you must fill in:" }), a.todos.map((t) => tag(t, "bad"))) : null,
+    btn("Check again", "sm ghost", run));
+}
+function briefCard(f) {
+  if (f.kind !== "deepbrief" || !f.brief) return null;
+  const c = f.calls || {}, b = f.brief;
+  return h("div", { className: "card " + (b.text ? "accent" : "flat tint") }, h("div", { className: "row" }, lab(b.text ? "The brief" : "Deep Brief"), h("span", { className: "grow" }),
+      tag(`${c.used || 0} of ${c.max} AI calls`, (c.used || 0) >= c.max ? "bad" : "acc"), b.saved ? tag("Saved to the notebook", "ok") : null),
+    b.perspectives.length ? h("div", { className: "row tight" }, h("span", { className: "muted", textContent: "Viewpoints:" }), b.perspectives.map((p) => tag(p.split(":")[0].slice(0, 60)))) : null,
+    b.text ? h("div", { className: "pre", style: "user-select:text", textContent: b.text }) : h("div", { className: "muted", textContent: "The brief appears here when the team has written it. Tags like [S2] say which research note a fact came from; the list of sources is at the end." }));
+}
 async function askFlow(project, fid, show, live) {
   let last = "", team = [];
   try { team = (await api(`/api/flows?project=${esc(project)}`)).team; } catch (e) {}
   const load = async (force) => {
     let r; try { r = await api(`/api/flows/${fid}?seen=1`); } catch (e) { if (live()) show(empty("That question is gone", e.message, btn("Ask a new one", "main", async () => go("research", project, "ask")))); return; }
     if (!live()) return;
-    const f = r.flow, sig = JSON.stringify([f.status, f.step, f.digest_state, f.digest, f.replies.map((x) => [x.status, (x.text || "").length, !!x.simple])]);
+    const f = r.flow, sig = JSON.stringify([f.status, f.state, f.archived, f.step, f.digest_state, f.digest, f.replies.map((x) => [x.status, (x.text || "").length, !!x.simple, x.note]), f.vote, f.audit, f.calls, f.skipped, f.steers, f.early_stop, f.challenges, f.brief && f.brief.saved]);
     if (sig === last && !force) return; last = sig;
     f.summarizer = store.get("summarizer." + project, "cli:claude");
-    const head = h("div", { className: "row nowrap" }, h("div", { className: "grow" }, h("div", { className: "row tight" }, tag(...FLOW_TAG[f.status]), tag(f.kind_name)), h("h2", { textContent: f.question, style: "display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:6px" })),
+    const ended = !["review", "running"].includes(f.status);
+    const more = ended ? [
+      btn(f.kind === "debate" || f.kind === "grant" ? "Rematch, roles swapped" : "Run it again", "", async () => { const n = await api(`/api/flows/${fid}/rematch`, {}); go("research", project, "ask", n.flow.id); }),
+      btn("Save to notebook", "", async () => { const n = await api(`/api/flows/${fid}/export`, {}); toast(n.said, "good"); }),
+      f.archived ? btn("Reopen", "", async () => { await api(`/api/flows/${fid}/archive`, { on: false }); load(true); }) : btn(f.ready_to_close ? "Ready to close: close it" : "Close", f.ready_to_close ? "main" : "", async () => { await api(`/api/flows/${fid}/archive`, { on: true }); toast("Closed. Find it under Show closed ones.", "good"); go("research", project, "ask"); })] : [];
+    const head = h("div", { className: "row nowrap" }, h("div", { className: "grow" }, h("div", { className: "row tight" }, tag(...flowTag(f)), tag(f.kind_name), f.state === "needs_you" && f.status === "running" ? h("span", { className: "muted", textContent: f.state_why }) : null), h("h2", { textContent: f.question, style: "display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;margin-top:6px" }), typeof wsBar === "function" ? wsBar("flow", fid, { done: ended }) : null),
+      f.status === "running" ? btn("Ask me mid-run", "", async () => { const t = prompt("A note for the team. Every step from now on will follow it (e.g. Focus on high-school students)."); if (!t || !t.trim()) return; await api(`/api/flows/${fid}/steer`, { text: t }); toast("Added. The next step will follow it.", "good"); load(true); }) : null,
       f.status === "running" ? btn("Stop", "danger", async () => { await api(`/api/flows/${fid}/stop`, {}); load(true); }) : null,
       f.status === "done" ? btn("Reading mode", "", async () => { const done = f.replies.filter((x) => x.status === "done"); openReader([...(f.digest ? [{ title: "In short", text: [f.digest.summary, "", "They agree:", ...f.digest.agree.map((x) => "• " + x), "", "They disagree:", ...f.digest.disagree.map((x) => "• " + x), "", "Still unknown:", ...f.digest.unknown.map((x) => "• " + x)].join("\n") }] : []), ...done.map((x) => ({ title: `${x.name} · ${f.steps[x.step].label}`, text: x.text }))], 0, f.digest && f.digest.terms); }) : null,
-      f.status !== "review" && f.status !== "running" ? btn("Ask another", "main", async () => go("research", project, "ask")) : null,
+      ...more, f.status !== "review" && f.status !== "running" ? btn("Ask another", f.ready_to_close ? "" : "main", async () => go("research", project, "ask")) : null,
       f.status !== "running" ? btn("Delete", "danger", async () => { if (confirm("Delete this question and its answers?")) { await api(`/api/flows/${fid}/delete`, {}); go("research", project, "ask"); } }) : null);
     if (f.status === "review") {
       return show(head, scroll(h("div", { className: "card accent" }, lab("This is exactly what goes out first"), r.preview.map((p) => h("div", { className: "card flat tint" }, h("b", { textContent: `To ${p.name}` }), h("div", { className: "pre", style: "user-select:text", textContent: p.text })))),
-        h("div", { className: "card flat" }, lab("Then"), stepStrip(f.steps.map((s) => [s.label, s.names.join(", ")])), h("div", { className: "muted", textContent: f.steps.length > 1 ? "Each step gets the answer from the step before. It runs these steps once and stops." : "One step. It stops when everyone has answered." }))),
+        h("div", { className: "card flat" }, lab("Then"), stepStrip(f.steps.map((s) => [s.label, s.names.join(", ")])), h("div", { className: "muted", textContent: f.steps.length > 1 ? "Each step gets the answer from the step before. It runs these steps once and stops." : "One step. It stops when everyone has answered." }),
+        f.calls ? h("div", { className: "row tight" }, tag(`Up to ${f.calls.planned} AI calls`, "acc"), h("span", { className: "muted", textContent: `Hard limit ${f.calls.max}. Rounds are skipped to stay inside it.` })) : null,
+        f.extras && f.extras.audit_on ? h("div", { className: "muted", textContent: "At the end, each claim in the final answer is checked against the sources." }) : null)),
         h("div", { className: "row" }, btn("Go", "main", async () => { await api(`/api/flows/${fid}/go`, {}); toast("Sent. I'll ping you when the answers are in.", "good"); load(true); }), btn("Change it", "", async () => { draft.question = f.question; draft.project = project; draft.kind = f.kind; draft.picked = true; await api(`/api/flows/${fid}/delete`, {}); go("research", project, "ask"); }), h("span", { className: "muted", textContent: "After Go it runs to the end. You can stop it any time." })));
     }
     const toggle = seg([["story", "Story"], ["columns", "Side by side"]], flowUi.view, (v) => { flowUi.view = v; store.set("flowView", v); load(true); });
-    const state = (rep) => rep.status === "waiting" ? h("div", { className: "row" }, h("span", { className: "dot live", style: "color:var(--acc)" }), h("span", { textContent: `${rep.name} is writing…` })) : rep.status === "done" ? null : h("div", { className: "muted", textContent: `${rep.name}: ${rep.error || rep.status}` });
+    const state = (rep) => rep.status === "redo" ? h("details", { className: "fold card flat" }, h("summary", {}, h("div", { className: "row tight" }, tag("Pushed back", "acc"), h("span", { className: "muted", textContent: `${rep.name}: ${rep.note || "it agreed without naming real flaws"}` }))), h("div", { className: "pre", textContent: rep.text || "" }))
+      : rep.status === "waiting" ? h("div", { className: "row" }, h("span", { className: "dot live", style: "color:var(--acc)" }), h("span", { textContent: `${rep.name} is writing…` })) : rep.status === "done" ? null
+      : h("div", { className: "row tight" }, tag(...(STATE_TAG[rep.state] || ["Failed", "bad"])), h("span", { className: "muted", textContent: `${rep.name}: ${rep.error || rep.status}` }), rep.state === "needs_you" ? btn("Brain status", "sm", async () => go("research", project, "team")) : null);
+    const standIn = (rep) => [rep.part ? h("div", { className: "row tight" }, tag(rep.part.split(":")[0], "ok"), h("span", { className: "muted", textContent: rep.part.split(":").slice(1).join(":").trim() })) : null,
+      rep.note ? h("div", { className: "row tight" }, tag("Stand-in", "acc"), h("span", { className: "muted", textContent: rep.note })) : null];
+    const lastNotes = f.kind === "build" ? [...f.replies].reverse().find((x) => x.team_notes) : null;
+    const together = f.kind === "split" && f.plan ? h("div", { className: "card flat tint" }, lab("Who does which part"), f.plan.map((x) => h("div", { className: "row tight" }, tag(`Part ${x.n}`, "ok"), h("b", { textContent: x.name }), h("span", { className: "muted", textContent: x.part }))))
+      : lastNotes ? h("div", { className: "card flat tint" }, h("div", { className: "row" }, lab("Notes for the team"), h("span", { className: "grow" }), h("span", { className: "muted", textContent: `latest, from ${lastNotes.name}` })), h("div", { className: "pre", textContent: lastNotes.team_notes }),
+        lastNotes.changed ? h("div", { className: "muted", textContent: `What ${lastNotes.name} changed: ${lastNotes.changed.replace(/\s+/g, " ").slice(0, 300)}` }) : null) : null;
     let body;
-    if (flowUi.view === "columns") body = h("div", { className: "colsview" }, f.replies.length ? f.replies.map((rep) => h("div", { className: "card" }, h("div", { className: "row tight" }, h("b", { textContent: rep.name }), tag(f.steps[rep.step].label)), h("div", { className: "body" }, rep.status === "done" ? replyBody(rep, f, load) : state(rep)))) : h("div", { className: "muted", textContent: "Nothing was sent." }));
+    if (flowUi.view === "columns") body = h("div", { className: "colsview" }, f.replies.length ? f.replies.map((rep) => h("div", { className: "card" }, h("div", { className: "row tight" }, h("b", { textContent: rep.name }), tag(f.steps[rep.step].label)), h("div", { className: "body" }, rep.status === "done" ? [standIn(rep), replyBody(rep, f, load)] : state(rep)))) : h("div", { className: "muted", textContent: "Nothing was sent." }));
     else body = h("div", { className: "story" }, f.steps.map((s, i) => { const reps = f.replies.filter((x) => x.step === i), isNow = f.status === "running" && f.step === i, done = reps.length && reps.every((x) => x.status !== "waiting");
       return h("div", { className: "st" + (done ? " done" : isNow ? " now" : "") }, h("span", { className: "n", textContent: done ? "✓" : String(i + 1) }), h("div", { className: "b" }, h("b", { textContent: `${s.label}: ${s.names.join(", ")}` }),
-        !reps.length ? h("span", { className: "muted", textContent: f.status === "running" ? "Waiting for the step before." : "Not reached." }) : null,
+        !reps.length ? h("span", { className: "muted", textContent: f.skipped && f.skipped[i] ? `Skipped: ${f.skipped[i]}` : f.status === "running" ? "Waiting for the step before." : "Not reached." }) : null,
         reps.map((rep) => { if (rep.status !== "done") return state(rep);
-          const det = h("details", { className: "fold card flat" }, h("summary", {}, h("div", { className: "grow" }, h("b", { textContent: rep.name }), h("div", { className: "snip", textContent: " " + rep.text.replace(/\s+/g, " ").slice(0, 190) }))), replyBody(rep, f, load));
+          const det = h("details", { className: "fold card flat" }, h("summary", {}, h("div", { className: "grow" }, h("b", { textContent: rep.name }), h("div", { className: "snip", textContent: " " + rep.text.replace(/\s+/g, " ").slice(0, 190) }), standIn(rep))), replyBody(rep, f, load));
           det.open = flowUi.open.has(rep.id); det.ontoggle = () => { det.open ? flowUi.open.add(rep.id) : flowUi.open.delete(rep.id); }; return det; }))); }));
     const sc = view.querySelector(".scroll"), top = sc ? sc.scrollTop : 0;
     show(head, flowUi.view === "columns" ? [f.status === "done" ? null : null, h("div", { className: "row" }, toggle, f.status === "failed" ? h("span", { className: "muted", textContent: f.error }) : null), body]
       : scroll(f.status === "done" ? summaryBlock(f, team, () => load(true)) : null,
+        briefCard(f), voteCard(f), debateCard(f), auditCard(f, () => load(true)),
+        f.steers && f.steers.length ? h("div", { className: "card flat" }, lab("Your notes mid-run"), f.steers.map((x) => h("div", { className: "muted", textContent: `After step ${x.at + 1}: ${x.text}` }))) : null,
         f.status === "failed" ? h("div", { className: "card" }, h("b", { textContent: "It didn't finish" }), h("div", { className: "muted", textContent: f.error || "" })) : null,
+        together,
+        f.status === "running" && f.state === "needs_you" ? h("div", { className: "card accent" }, h("b", { textContent: "This looks stuck" }), h("div", { className: "muted", textContent: f.state_why })) : null,
         h("div", { className: "row" }, toggle, f.status === "done" ? h("span", { className: "muted", textContent: "Tap an answer to open it." }) : null), body));
     const sc2 = view.querySelector(".scroll"); if (sc2 && force) sc2.scrollTop = top;
   };
@@ -201,28 +317,44 @@ async function askFlow(project, fid, show, live) {
 }
 
 const teamUi = { sel: null };
+const BRAINS = { "cli:claude": "Claude Code (your Claude plan)", "cli:codex": "Codex (your ChatGPT plan)", "cli:gemini": "Gemini CLI (your Google account)" };
 const JOBS = { Researcher: "Research this thoroughly. Prefer primary sources, cite everything, and say how sure you are.", Auditor: "Audit for factual errors, weak methods and unsupported claims. List each problem with a fix.",
   "Fact-checker": "Check every claim. Mark each supported, unsupported or wrong, with a source.", Explainer: "Explain so a high school student can follow, keeping every key point.", Planner: "Break the task into clear numbered steps another AI can follow." };
 async function teamBook(project, show, live) {
-  const members = ((await api(`/api/team?project=${esc(project)}`)).members || []).filter((m) => m.kind === "tab"); if (!live()) return;
+  const members = ((await api(`/api/team?project=${esc(project)}`)).members || []).filter((m) => m.kind === "tab" || m.kind === "brain"); if (!live()) return;
   const reload = () => teamBook(project, show, live);
   if (teamUi.sel !== "new" && !members.some((m) => m.id === teamUi.sel)) teamUi.sel = members.length ? members[0].id : "new";
   const m = members.find((x) => x.id === teamUi.sel) || {};
   const name = h("input", { className: "field", placeholder: "Name, e.g. Gemini", value: m.name || "", maxLength: 40 }), job = h("input", { className: "field", placeholder: "Its job in one line, e.g. finds papers", value: m.role || "", maxLength: 80 });
   const rules = h("textarea", { className: "field", placeholder: "Its rules: what it should always do. e.g. Cite every claim. Say how sure you are.", value: m.orders || "", style: "min-height:110px" });
-  const options = [...new Set([...(m.target ? [m.target] : []), ...chatTabs])];
-  const tab = h("select", { className: "field" }, options.length ? options.map((t) => new Option(short(t) + (chatTabs.includes(t) ? "" : " (not open right now)"), t)) : [new Option("No chats connected yet", "")]); if (m.target) tab.value = m.target;
+  const options = [...new Set([...(m.target && !BRAINS[m.target] ? [m.target] : []), ...chatTabs])];
+  const tab = h("select", { className: "field" }, h("optgroup", { label: "Your subscriptions on the PC (no tabs needed)" }, Object.entries(BRAINS).map(([v, t]) => new Option(t, v))),
+    h("optgroup", { label: "Chat tabs in Chrome" }, options.length ? options.map((t) => new Option(short(t) + (chatTabs.includes(t) ? "" : " (not open right now)"), t)) : [new Option("No chats connected yet", "")]));
+  if (m.target) tab.value = m.target; else if (!options.length) tab.value = "cli:claude";
   const sw = h("button", { type: "button", className: "switch", role: "switch", onclick: async () => { try { await api(`/api/team/${m.id}/toggle`, {}); reload(); } catch (e) { fail(e); } } }); sw.setAttribute("aria-checked", String(m.active !== 0));
   const page = h("div", { className: "page" }, h("div", { className: "row" }, h("h2", { className: "grow", textContent: m.id ? m.name : "New teammate" }), m.id ? [h("span", { className: "muted", textContent: m.active !== 0 ? "On: gets questions" : "Off: skipped" }), sw] : null),
     m.id ? null : h("div", { className: "row tight" }, h("span", { className: "muted", textContent: "Start from:" }), Object.entries(JOBS).map(([k, v]) => h("button", { type: "button", className: "btn sm", textContent: k, onclick: () => { job.value = k.toLowerCase(); rules.value = v; if (!name.value) name.focus(); } }))),
     h("div", { className: "grid two", style: "gap:10px" }, h("label", { className: "col", style: "gap:4px" }, lab("Name"), name), h("label", { className: "col", style: "gap:4px" }, lab("Which chat"), tab)),
-    options.length ? null : h("div", { className: "row" }, h("span", { className: "muted grow", textContent: "Connect a Gemini, Claude or ChatGPT tab first, on the Connect page." }), h("button", { type: "button", className: "btn sm", textContent: "Open Connect", onclick: () => { location.href = "/connectors"; } })),
+    options.length ? null : h("div", { className: "row" }, h("span", { className: "muted grow", textContent: "No chat tabs yet. Pick a subscription above, or connect a Gemini, Claude or ChatGPT tab on the Connect page." }), h("button", { type: "button", className: "btn sm", textContent: "Open Connect", onclick: () => { location.href = "/connectors"; } })),
     h("label", { className: "col", style: "gap:4px" }, lab("Job"), job), h("label", { className: "col", style: "gap:4px" }, lab("Rules"), rules),
-    h("div", { className: "row" }, btn(m.id ? "Save" : "Add to the team", "main", async () => { const r = await api("/api/team", { id: m.id, project, name: name.value, kind: "tab", target: tab.value, role: job.value, orders: rules.value }); teamUi.sel = r.id; toast("Saved", "good"); reload(); }),
+    h("div", { className: "row" }, btn(m.id ? "Save" : "Add to the team", "main", async () => { const r = await api("/api/team", { id: m.id, project, name: name.value, kind: BRAINS[tab.value] ? "brain" : "tab", target: tab.value, role: job.value, orders: rules.value }); teamUi.sel = r.id; toast("Saved", "good"); reload(); }),
       m.id ? btn("Remove", "danger", async () => { if (confirm(`Remove ${m.name} from this team?`)) { await api(`/api/team/${m.id}/delete`, {}); teamUi.sel = null; reload(); } }) : null));
   const spine = h("div", { className: "spine" }, members.map((x) => h("button", { type: "button", className: "pg" + (x.id === teamUi.sel ? " on" : "") + (x.active === 0 ? " off" : ""), onclick: () => { teamUi.sel = x.id; reload(); } }, creature(x.name, 34), h("span", { className: "t" }, h("b", { textContent: x.name }), h("span", { textContent: x.role || "no job yet" })))),
     h("button", { type: "button", className: "pg" + (teamUi.sel === "new" ? " on" : ""), onclick: () => { teamUi.sel = "new"; reload(); } }, h("span", { style: "width:34px;text-align:center;font-size:24px;color:var(--acc)", textContent: "+" }), h("span", { className: "t" }, h("b", { textContent: "Add a teammate" }))));
-  show(h("div", { className: "book" }, spine, page));
+  page.append(brainHealthCard(project, reload)); show(h("div", { className: "book" }, spine, page));
+}
+function brainHealthCard(project, reload) {
+  const card = h("div", { className: "card flat" }, lab("Subscription brains"), h("div", { className: "muted", textContent: "Checking…" }));
+  api(`/api/flow-health?project=${esc(project)}`).then((d) => {
+    const order = d.fallback.order, move = async (i, by) => { const o = [...order]; [o[i], o[i + by]] = [o[i + by], o[i]]; await api("/api/flow-health", { project, order: o, on: d.fallback.on }); reload(); };
+    const sw = h("button", { type: "button", className: "switch", role: "switch", onclick: async () => { await api("/api/flow-health", { project, order, on: !d.fallback.on }); reload(); } }); sw.setAttribute("aria-checked", String(d.fallback.on));
+    fill(card, h("div", { className: "row" }, lab("Subscription brains"), h("span", { className: "grow" }), h("span", { className: "muted", textContent: d.fallback.on ? "Stand-ins on" : "Stand-ins off" }), sw),
+      d.brains.map((b) => h("div", { className: "row tight" }, tag(b.state === "ok" ? "Ready" : b.label, b.state === "ok" ? "ok" : "bad"), h("b", { textContent: b.name }), b.until_words ? h("span", { className: "muted", textContent: b.until_words }) : null, h("span", { className: "grow" }),
+        b.state !== "ok" ? btn("It's fixed, try it", "sm", async () => { await api("/api/flow-health", { project, engine: b.engine, clear: true }); reload(); }) : null)),
+      h("div", { className: "muted", textContent: "If a brain is at its limit or not signed in, its turn goes to the next one in this order. Chat tabs are never swapped." }),
+      h("div", { className: "row tight" }, order.map((e, i) => h("span", { className: "row tight" }, i ? h("span", { className: "muted", textContent: "→" }) : null, i ? btn("◀", "sm ghost", async () => move(i, -1)) : null, h("b", { textContent: d.names[e] || e })))));
+  }).catch((e) => fill(card, lab("Subscription brains"), h("div", { className: "muted", textContent: e.message })));
+  return card;
 }
 VIEWS.research = async (r, show) => {
   const [, project, page = "ask", extra] = r, live = here();
@@ -346,7 +478,7 @@ VIEWS.coding = async (r, show) => {
     show(cols("440px 1fr", col(h("div", { className: "card" }, lab("Task for the agent"), task, h("div", { className: "row nowrap" }, agent, btn("Send", "main grow", async () => { if (!task.value.trim()) return toast("Describe the task first", "bad"); if (!agent.value) return toast("Install Claude Code or Codex on the PC first", "bad");
         if (!confirm(`Send this task to ${agent.selectedOptions[0].text} in ${repo}?\n\nIt has full access to this repo: it can edit files, run commands, commit and push.`)) return;
         await api(`/api/code/repos/${esc(repo)}/agent`, { task: task.value, agent: agent.value }); task.value = ""; toast("Sent. I'll show the result here.", "good"); load(); })),
-        h("div", { className: "muted", textContent: "Full access to this repo, started only by you from here. Every task is logged on the PC." }))), col(lab("What the agent did"), runs)));
+        h("div", { className: "muted", textContent: "Full access to this repo, started only by you from here. Every task is logged on the PC." }), typeof wsBar === "function" ? wsBar("repo", repo) : null)), col(lab("What the agent did"), runs)));
   }
   await load(); every(3000, load);
 };

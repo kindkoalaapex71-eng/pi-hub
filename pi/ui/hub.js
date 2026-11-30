@@ -156,6 +156,7 @@ async function refresh() {
     pending = st.pending || []; pcPending = st.pc_pending || [];
     if ((st.flows_done || []).length) { chime(); flowDone(st.flows_done[0]); }
     if ((st.study_made || []).length) { chime(); toast(`${st.study_made.join(" and ")} ready in Study`, "good"); }
+    if (typeof relayNeeds === "function") relayNeeds(st);       /* held or uncertain relay replies: Retry / Skip / Cancel (hub-relay-safe.js) */
   } else { pending = []; pcPending = []; }
   paintBanner();
   if (wantReview && (pending.length || pcPending.length)) { wantReview = false; openReview(); }
@@ -169,8 +170,8 @@ function paintBanner() {
   else if (bannerGo === openReview || !bannerGo) { b.classList.remove("on"); bannerGo = null; }
 }
 async function flowDone(fid) {
-  try { const f = (await api(`/api/flows/${fid}`)).flow; const b = $("banner");
-    fill(b, `Answers are in: ${f.question.slice(0, 70)}`, h("b", { textContent: "Read" })); b.classList.add("on");
+  try { const f = (await api(`/api/flows/${fid}`)).flow; const b = $("banner"), stuck = f.state === "needs_you" || f.state === "failed";
+    fill(b, `${stuck ? (f.state === "failed" ? "Didn't finish" : "Needs you") : "Answers are in"}: ${f.question.slice(0, 70)}`, h("b", { textContent: stuck ? "Look" : "Read" })); b.classList.add("on");
     bannerGo = () => { b.classList.remove("on"); bannerGo = null; go("research", f.project, "ask", f.id); };
     setTimeout(() => { if (bannerGo && bannerGo !== openReview) { b.classList.remove("on"); bannerGo = null; paintBanner(); } }, 20000);
   } catch (e) {}
@@ -185,7 +186,8 @@ function openReview() {
         item.busy ? h("div", { className: "muted", textContent: "Heads up: that chat was still writing, so this may be cut short." }) : null,
         h("div", { className: "pre", style: "max-height:240px;overflow:auto", textContent: item.text || "" }),
         h("div", { className: "row" }, btn("Send", "main grow", async () => { const r = await api(`/api/relay/${item.id}/confirm`, {}); const bad = (r.results || []).filter((x) => !x.ok);
-          toast(bad.length ? `Didn't reach ${bad.map((x) => short(x.to)).join(", ")}` : "Sent. I'll tell you when the reply is ready.", bad.length ? "bad" : "good"); await refresh(); }),
+          const unsure = (r.results || []).filter((x) => x.ok && x.delivery === "uncertain");
+          toast(bad.length ? `Didn't reach ${bad.map((x) => short(x.to)).join(", ")}` : unsure.length ? `Typed, but not sure it was sent in ${unsure.map((x) => short(x.to)).join(", ")}. Check the tab.` : "Sent. I'll tell you when the reply is ready.", bad.length || unsure.length ? "bad" : "good"); await refresh(); }),
           btn("Cancel", "", async () => { await api(`/api/relay/${item.id}/cancel`, {}); await refresh(); }))));
     }
     for (const pc of pcPending) out.push(h("div", { className: "card accent" }, lab("Your PC"), h("h3", { textContent: `Run "${pc.name}" on your PC?` }),
@@ -242,7 +244,7 @@ VIEWS.home = async (r, show) => {
     const cards = [], need = (k, title, sub, color, fn) => cards.push(h("button", { type: "button", className: "need", style: `--nc:${color}`, onclick: fn }, h("span", { className: "k", textContent: k }), h("b", { textContent: title }), h("span", { textContent: sub })));
     const n = pending.length + pcPending.length;
     if (n) need("Waiting for your OK", `${n} message${n > 1 ? "s" : ""} to check before ${n > 1 ? "they go" : "it goes"}`, "Tap to review", "#fbbf24", openReview);
-    for (const f of now.flows) need(f.status === "review" ? "Check and send" : f.status === "running" ? "Team is working" : f.status === "failed" ? "Didn't finish" : "Answers are in", f.question, f.project, f.status === "running" ? "#74ab92" : "#2ee6a0", () => go("research", f.project, "ask", f.id));
+    for (const f of now.flows) need(f.label || (f.status === "review" ? "Check and send" : f.status === "running" ? "Team is working" : f.status === "failed" ? "Didn't finish" : "Answers are in"), f.question, f.project, f.state === "needs_you" && f.status !== "review" || f.state === "failed" ? "#f87171" : f.status === "running" ? "#74ab92" : "#2ee6a0", () => go("research", f.project, "ask", f.id));
     for (const d of now.deadlines) need(d.late ? dueWords(d) : `Due ${dueWords(d)}`, d.title, d.project, d.late ? "#f87171" : "#5b8cff", () => go("school", d.project, "due"));
     for (const e of now.events.slice(0, 3)) need(e.all_day ? "Today" : `Today ${String(e.start || "").slice(11, 16)}`, e.summary || "Event", "Calendar", "#f5a524", () => go("office", "today"));
     if (now.inbox) need("Inbox", `${now.inbox} thing${now.inbox > 1 ? "s" : ""} to file`, "Office", "#f5a524", () => go("office", "inbox"));
@@ -330,6 +332,7 @@ function openApps() {
     fill(body, h("div", { className: "tiles" },
       tile("Idea Lab", "Hatch ideas, breed the strong ones, win medals", openIdeas, true), tile("LearnHarness", "An AI tutor that teaches hard things step by step", () => openLearn(), true), tile("Calculator", "Quick sums", openCalc), tile("This week", "What you did and what's coming", openRecap),
       tile("Connect", "Chats, Gmail, calendar, feeds, settings", () => { location.href = "/connectors"; }), tile(store.get("sound", "1") === "1" ? "Sound is on" : "Sound is off", "Chime when replies land", () => { store.set("sound", store.get("sound", "1") === "1" ? "0" : "1"); chime(); openApps(); }),
+      typeof radiant === "object" ? tile(radiant.label(), "Calm moving backdrops. Tap to change. Off when your system asks for less motion.", () => { radiant.cycle(); openApps(); }) : null,
       tile("Classic screen", "The older all-in-one screen", () => { location.href = "/classic"; })));
   });
 }
@@ -430,7 +433,7 @@ function openIdeas() {
 
 /* ---------- shared tools used inside the realms ---------- */
 const noteTitle = (n) => (String(n.text || "").split(/\n/).find((l) => l.trim()) || "Note").slice(0, 80);
-const noteCard = (n) => h("div", { className: "card flat" + (String(n.text || "").length > 520 ? " tap" : ""), onclick: String(n.text || "").length > 520 ? () => openReader([{ title: noteTitle(n), text: String(n.text) }], 0) : null }, h("div", { className: "row" }, tag({ reply: "Chat reply", photo: "Photo", source: "Source", relay: "Sent", email: "Email", voice: "Voice", link: "Link", agent: "Organizer" }[n.kind] || "Note"), h("span", { className: "muted", textContent: when(n.created) })),
+let noteCard = (n) => h("div", { className: "card flat" + (String(n.text || "").length > 520 ? " tap" : ""), onclick: String(n.text || "").length > 520 ? () => openReader([{ title: noteTitle(n), text: String(n.text) }], 0) : null }, h("div", { className: "row" }, tag({ reply: "Chat reply", photo: "Photo", source: "Source", relay: "Sent", email: "Email", voice: "Voice", link: "Link", agent: "Organizer" }[n.kind] || "Note"), h("span", { className: "muted", textContent: when(n.created) })),
   h("div", { className: "pre", textContent: String(n.text || "").slice(0, 520) + (String(n.text || "").length > 520 ? "…" : "") }));
 function filePicker(label, cls, accept, onFile, capture) {
   const f = h("input", { type: "file", accept, hidden: true }); if (capture) f.setAttribute("capture", "environment");
@@ -467,11 +470,12 @@ function studyTool(box, project, isCurrent) {
       d.review && d.review.due ? h("div", { className: "card accent" }, h("div", { className: "row nowrap" }, h("div", { className: "grow" }, h("h3", { textContent: `${d.review.due} card${d.review.due > 1 ? "s" : ""} to review` }), h("div", { className: "muted", textContent: "The ones you're about to forget. A minute now saves relearning later." })),
         btn("Review now", "main", async () => { const r = await api(`/api/study/due?project=${esc(project)}`); if (!r.cards.length) return load(); open = { item: { kind: "cards", title: "Review", content: r.cards }, i: 0, flipped: false, score: 0, picked: null, order: null }; load(); })))
         : d.review && d.review.next ? h("div", { className: "muted", textContent: (() => { const m = Math.max(1, Math.round(d.review.next - Date.now() / 1000) / 60); return `Next cards to review in ${m < 60 ? Math.round(m) + " min" : m < 1440 ? Math.round(m / 60) + " h" : Math.round(m / 1440) + " day" + (Math.round(m / 1440) > 1 ? "s" : "")}.`; })() }) : null,
+      typeof studyPlusRow === "function" ? studyPlusRow(project) : null,      /* Mistakes notebook (hub-study-plus.js) */
       d.jobs.map((j) => h("div", { className: "card" + (j.status === "failed" ? " accent" : "") }, h("div", { className: "row" }, j.status === "failed" ? null : h("span", { className: "dot live", style: "color:var(--acc)" }),
         h("h3", { className: "grow", textContent: { working: `${j.engine} is making your ${JOB_WORDS[j.kind]}…`, confirm: `Your ${JOB_WORDS[j.kind]} is waiting for you to tap Send`, waiting: `${j.engine} is writing your ${JOB_WORDS[j.kind]}…`, failed: `The ${JOB_WORDS[j.kind]} didn't work` }[j.status] || j.status }),
         j.status === "failed" || j.status === "working" ? btn(j.status === "failed" ? "Dismiss" : "Stop", "sm", async () => { await api(`/api/study/job/${j.id}/dismiss`, {}); load(); }) : null), j.error ? h("div", { className: "muted", textContent: j.error }) : null)),
       d.items.length ? h("div", { className: "grid two" }, d.items.map((it) => h("div", { className: "card" }, h("div", { className: "row" }, tag(JOB_WORDS[it.kind] || it.kind, "acc"), h("span", { className: "muted", textContent: [it.size, it.made_by].filter(Boolean).join(" · ") })), h("h3", { textContent: it.title }),
-        h("div", { className: "row" }, btn("Open", "main grow", async () => { open = { item: await api(`/api/study/item/${it.id}`), i: 0, flipped: false, score: 0, picked: null, order: null }; load(); }), btn("Delete", "danger", async () => { if (confirm(`Delete ${it.title}?`)) { await api(`/api/study/item/${it.id}/delete`, {}); load(); } }))))) : null);
+        h("div", { className: "row" }, btn("Open", "main grow", async () => { open = { item: await api(`/api/study/item/${it.id}`), i: 0, flipped: false, score: 0, picked: null, order: null }; load(); }), it.kind === "cards" && typeof openRecite === "function" ? btn("Recite", "", async () => openRecite(project, await api(`/api/study/item/${it.id}`))) : null, btn("Delete", "danger", async () => { if (confirm(`Delete ${it.title}?`)) { await api(`/api/study/item/${it.id}/delete`, {}); load(); } }))))) : null);
     if (d.jobs.some((j) => j.status === "working" || j.status === "waiting")) setTimeout(() => !open && load(), 4000);
   };
   function item() {
@@ -486,7 +490,7 @@ function studyTool(box, project, isCurrent) {
       const rate = ([rating, text, cls]) => btn(text, cls + " grow", async () => { const n = st.order[st.i]; api(`/api/study/item/${cur.item || it.id}/rate`, { i: cur.i !== undefined ? cur.i : n, rating }).catch(fail); if (rating === "again") st.order.push(n); st.i++; st.flipped = false; load(); });
       return fill(box, h("div", { className: "row" }, backB, progress), card, st.flipped ? h("div", { className: "row nowrap rates" }, [["again", "Again", "r-again"], ["hard", "Hard", "r-hard"], ["good", "Good", "r-good"], ["easy", "Easy", "r-easy"]].map(rate)) : h("div", { className: "row" }, btn("Show the answer", "main grow", async () => { st.flipped = true; load(); }))); }
     fill(box, h("div", { className: "row" }, backB, progress), h("div", { className: "card" }, h("h2", { textContent: cur.q })),
-      cur.choices.map((ch, n) => { const b = h("button", { type: "button", className: "btn choice" + (st.picked === null ? "" : n === cur.answer ? " right" : n === st.picked ? " wrong" : ""), textContent: ch }); b.onclick = () => { if (st.picked !== null) return; st.picked = n; if (n === cur.answer) st.score++; load(); }; return b; }),
+      cur.choices.map((ch, n) => { const b = h("button", { type: "button", className: "btn choice" + (st.picked === null ? "" : n === cur.answer ? " right" : n === st.picked ? " wrong" : ""), textContent: ch }); b.onclick = () => { if (st.picked !== null) return; st.picked = n; if (n === cur.answer) st.score++; else if (it.id) api("/api/study/mistake", { item: it.id, i: st.order[st.i], picked: n }).catch(() => null); load(); }; return b; }),
       st.picked !== null ? h("div", { className: "card" }, h("b", { textContent: st.picked === cur.answer ? "Right." : `Not quite. It's: ${cur.choices[cur.answer]}` }), cur.why ? h("div", { className: "muted", textContent: cur.why }) : null, btn("Next", "main", async () => { st.i++; st.picked = null; load(); })) : null);
   }
   return load();

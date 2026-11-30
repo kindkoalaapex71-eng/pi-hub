@@ -130,12 +130,19 @@ def now_view(c, events):
     now = time.time()
     soon = [d for d in deadlines(c) if d["due"] <= now + 3 * DAY][:6]
     flows = [dict(r) for r in c.execute(
-        "SELECT id, project, question, status, digest_state FROM flows WHERE status = 'review' OR status = 'running' "
-        "OR (status IN ('done', 'failed') AND seen = 0) ORDER BY updated DESC LIMIT 6")]
+        "SELECT id, project, question, status, digest_state, error, updated, seen, archived FROM flows WHERE COALESCE(archived, 0) = 0 AND (status = 'review' OR status = 'running' "
+        "OR (status IN ('done', 'failed') AND seen = 0)) ORDER BY updated DESC LIMIT 6")]
+    import flows as flowmod            # each one says plainly: working, needs you, done or failed
+    for f in flows:
+        reps = [dict(r) for r in c.execute("SELECT sent, done FROM flow_replies WHERE flow_id = ?", (f["id"],))]
+        f["state"], f["state_why"] = flowmod.flow_state(f, reps, now)
+        f["label"] = {"needs_you": "Check and send" if f["status"] == "review" else "Needs you", "working": "Team is working",
+                      "done": "Answers are in", "failed": "Didn't finish: needs you"}.get(f["state"], f["status"])
     inbox = c.execute("SELECT COUNT(*) FROM inbox WHERE status = 'new' AND NOT (COALESCE(ext_id, '') LIKE 'rss:%' OR COALESCE(ext_id, '') LIKE 'json:%')").fetchone()[0]
     todo = [dict(r) for r in c.execute("SELECT id, title FROM tasks WHERE col = 'now' ORDER BY pos LIMIT 3")]
     study = c.execute("SELECT COUNT(*) FROM study_jobs WHERE status IN ('working', 'waiting')").fetchone()[0]
-    return {"deadlines": soon, "flows": flows, "inbox": inbox, "tasks": todo, "events": events, "study_working": study}
+    import factory                     # Coding > Factory tickets waiting on you (needs you / ready to merge)
+    return {"deadlines": soon, "flows": flows, "inbox": inbox, "tasks": todo, "events": events, "study_working": study, "factory": factory.needs_you(c)}
 
 
 # ---------------- search everything ----------------

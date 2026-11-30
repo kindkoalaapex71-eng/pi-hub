@@ -25,3 +25,8 @@ hub/t3code.json
 # the words of your own files, and the list of which files
 hub/mystuff_list.json
 pi/ui/mystuff.json
+# the activity sensor's switch and block list (hub/activity_pc.py)
+hub/activity_settings.json
+# night jobs: the list (local paths) and the run history (hub/nightjobs.py)
+hub/nightjobs.json
+hub/night_runs/

@@ -36,11 +36,40 @@ function openResourceVault() {
         url.value = title.value = tags.value = note.value = ""; await load(); toast("Saved to Resource Vault", "good");
       } catch (e) { fail(e); }
     });
+    // Import a paste: every link in a long summary becomes a vault link; the whole paste becomes a notebook page (pi/vault_import.py).
+    const paste = h("textarea", { className: "field", rows: 7, maxLength: 400000, placeholder: "Paste a video summary or any notes with links. Every link is saved with the line it came from.", ariaLabel: "Pasted summary" });
+    const source = h("input", { className: "field", placeholder: "Where it's from, e.g. the video or newsletter name", maxLength: 60, ariaLabel: "Source label" });
+    const result = h("div", { className: "vault-import-result" });
+    const importRun = async (dry) => {
+      const out = await api("/api/vault/import", { text: paste.value, source: source.value, project: project.value, dry_run: dry });
+      const kinds = {}; for (const l of out.links) kinds[l.kind] = (kinds[l.kind] || 0) + 1;
+      const line = Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} ${n}`).join(" · ");
+      fill(result, h("p", { textContent: dry ? `${out.added} new links to add, ${out.skipped} already saved (${line || "no links found"}).` : `Added ${out.added} links, ${out.skipped} were already saved. ${out.page_new ? "The paste is in Project Notebook too." : "The paste was already in Project Notebook."}` }),
+        dry ? h("div", { className: "vault-tags" }, out.links.filter((l) => l.new).slice(0, 40).map((l) => tag(l.title, l.kind === "github" ? "acc" : ""))) : null);
+      if (!dry) { paste.value = ""; await load(); toast(`Imported ${out.added} links`, "good"); }
+    };
+    const importBox = h("div", { className: "vault-add vault-import", hidden: true }, paste, source,
+      h("div", { className: "row" }, btn("Preview", "ghost", () => importRun(true)), btn("Import links", "main", () => importRun(false))), result);
+    const importToggle = btn("Import a paste", "ghost", async () => { importBox.hidden = !importBox.hidden; if (!importBox.hidden) paste.focus(); });
+    // Ideas without a link: pasted summaries are notebook pages, so a search looks there too.
+    const fromPastes = h("div", { className: "vault-list" });
+    const loadPastes = async () => {
+      const q = query.value.trim();
+      if (!q) return fill(fromPastes);
+      try {
+        const d = await api(`/api/notebook/pages?q=${esc(q)}`);
+        if (sheetName !== "resourcevault" || q !== query.value.trim()) return;
+        const pages = (d.pages || []).filter((p) => p.title.startsWith("Source: ")).slice(0, 6);
+        fill(fromPastes, pages.map((p) => { const i = p.content.toLowerCase().indexOf(q.toLowerCase()); const bit = i < 0 ? "" : p.content.slice(Math.max(0, i - 90), i + 160).replace(/\s+/g, " ");
+          return h("article", { className: "vault-item" }, h("b", { textContent: p.title }), h("p", { className: "muted", textContent: bit ? `...${bit}...` : "Matches this pasted summary." }), tag("Project Notebook")); }));
+      } catch (e) { fill(fromPastes); }
+    };
     url.onkeydown = (e) => { if (e.key === "Enter") title.focus(); };
-    query.oninput = filter.onchange = project.onchange = load;
+    query.oninput = () => { load(); loadPastes(); };
+    filter.onchange = project.onchange = load;
     try { const d = await api("/api/projects"); for (const name of d.projects || []) if (name !== "General") project.append(h("option", { value: name, textContent: name })); } catch (e) {}
     fill(body, h("div", { className: "vault-app" }, h("div", { className: "vault-hero" }, h("span", { className: "lab", textContent: "YOUR PROJECT READING ROOM" }), h("h2", { textContent: "Save the good rabbit holes." }), h("p", { className: "muted", textContent: "Collect videos, repos, and articles by project. Add a note now so future-you remembers why it mattered." })),
-      h("div", { className: "vault-add" }, url, title, project, tags, note, add), h("div", { className: "row vault-filters" }, query, filter), list));
+      h("div", { className: "vault-add" }, url, title, project, tags, note, add), h("div", { className: "row vault-filters" }, query, filter, importToggle), importBox, list, fromPastes));
     await load();
   }, { full: true });
 }

@@ -10,6 +10,10 @@
 #   a chat tab     a stronger model in one of your connected chats (Claude, Gemini...). The request is
 #                  prepared like any relay: you see it and tap Send. When the chat finishes replying,
 #                  the reply is turned into the study material.
+#
+# Mistake notebook: a card rated Again or a wrong quiz pick is filed with what went wrong and the right answer from the
+# card data, and comes back on its own schedule. Recite: say or type a card's answer from memory; the Pi's model (or
+# offline matching) grades it against the stored answer and suggests a rating that you confirm. See the end of this file.
 
 import datetime
 import json
@@ -40,6 +44,12 @@ def init(c):
         id INTEGER PRIMARY KEY, project TEXT, kind TEXT, topic TEXT, engine TEXT, status TEXT, error TEXT,
         pending_id TEXT, watch_id TEXT, created REAL)""")
     c.execute("CREATE TABLE IF NOT EXISTS card_reviews (item_id INTEGER, idx INTEGER, state TEXT, due REAL, reps INTEGER, PRIMARY KEY (item_id, idx))")
+    # Mistake notebook: every card rated Again and every wrong quiz pick, with the right answer copied from the card data.
+    c.execute("""CREATE TABLE IF NOT EXISTS study_mistakes (
+        id INTEGER PRIMARY KEY, project TEXT, item_id INTEGER, idx INTEGER, kind TEXT, question TEXT, right_answer TEXT,
+        what_went_wrong TEXT, count INTEGER DEFAULT 1, step INTEGER DEFAULT 0, due REAL, resolved INTEGER DEFAULT 0,
+        created REAL, last_wrong REAL, UNIQUE (item_id, idx))""")
+    c.execute("CREATE TABLE IF NOT EXISTS study_recite_last (item_id INTEGER, idx INTEGER, said TEXT, at REAL, PRIMARY KEY (item_id, idx))")
 
 
 # ---------------- sources ----------------
@@ -239,7 +249,10 @@ def rate_card(c, item_id, idx, rating, now=None):
     due = card.due.timestamp()
     c.execute("INSERT INTO card_reviews (item_id, idx, state, due, reps) VALUES (?,?,?,?,1) "
               "ON CONFLICT(item_id, idx) DO UPDATE SET state = excluded.state, due = excluded.due, reps = reps + 1", (int(item_id), int(idx), card.to_json(), due))
-    return {"due": due}
+    out = {"due": due}
+    if rating == "again":
+        out["mistake"] = card_mistake(c, it, int(idx), now)
+    return out
 
 
 def review(c, project, now=None, with_cards=False):
@@ -275,6 +288,8 @@ def review_everywhere(c, now=None):
 
 def delete_item(c, item_id):
     c.execute("DELETE FROM card_reviews WHERE item_id = ?", (int(item_id),))
+    c.execute("DELETE FROM study_mistakes WHERE item_id = ?", (int(item_id),))
+    c.execute("DELETE FROM study_recite_last WHERE item_id = ?", (int(item_id),))
     c.execute("DELETE FROM study_items WHERE id = ?", (int(item_id),))
 
 
@@ -401,3 +416,184 @@ async def job_study(app, cfg, c, job):
 
 
 brain.JOBS["study"] = job_study
+
+
+# ---------------- mistake notebook: what you got wrong, the right answer (from the card data), and its own review ----------------
+# A card rated Again or a wrong quiz pick is filed with what went wrong and the stored right answer, never an invented one.
+# Mistakes come back on their own expanding schedule (1, 3, 7, 16, 35 days); after the last one you've beaten it.
+MISTAKE_DAYS = (1, 3, 7, 16, 35)
+DAY = 86400
+
+
+def _file_mistake(c, it, idx, kind, question, right, wrong, now=None):
+    now = now or time.time()
+    row = c.execute("SELECT id, count FROM study_mistakes WHERE item_id = ? AND idx = ?", (it["id"], idx)).fetchone()
+    if row:
+        c.execute("UPDATE study_mistakes SET kind = ?, question = ?, right_answer = ?, what_went_wrong = ?, count = count + 1, step = 0,"
+                  " due = ?, resolved = 0, last_wrong = ? WHERE id = ?", (kind, question, right, wrong, now + MISTAKE_DAYS[0] * DAY, now, row["id"]))
+        return row["id"]
+    return c.execute("INSERT INTO study_mistakes (project, item_id, idx, kind, question, right_answer, what_went_wrong, count, step, due,"
+                     " resolved, created, last_wrong) VALUES (?,?,?,?,?,?,?,1,0,?,0,?,?)",
+                     (it["project"], it["id"], idx, kind, question, right, wrong, now + MISTAKE_DAYS[0] * DAY, now, now)).lastrowid
+
+
+def card_mistake(c, it, idx, now=None):
+    """A card rated Again. If it was just recited, what you said is part of what went wrong."""
+    card = it["content"][idx]
+    said = c.execute("SELECT said, at FROM study_recite_last WHERE item_id = ? AND idx = ?", (it["id"], idx)).fetchone()
+    if said and (now or time.time()) - said["at"] < 3600 and said["said"].strip():
+        wrong = f'You recited: "{said["said"].strip()[:300]}". You rated it Again.'
+        kind = "recite"
+    else:
+        wrong, kind = "You rated this card Again: it didn't come back to you.", "card"
+    c.execute("DELETE FROM study_recite_last WHERE item_id = ? AND idx = ?", (it["id"], idx))
+    return _file_mistake(c, it, idx, kind, card.get("q", ""), card.get("a", ""), wrong, now)
+
+
+def quiz_mistake(c, item_id, idx, picked, now=None):
+    """A wrong quiz pick: what you picked, and the right choice and its reason from the quiz itself."""
+    it = item(c, item_id)
+    try:
+        idx, picked = int(idx), int(picked)
+    except (TypeError, ValueError):
+        raise StudyError("That question is gone")
+    if it["kind"] != "quiz" or not 0 <= idx < len(it["content"]):
+        raise StudyError("That question is gone")
+    q = it["content"][idx]
+    if not 0 <= picked < len(q["choices"]):
+        raise StudyError("Pick one of the choices")
+    if picked == q["answer"]:
+        return None                                   # right answers aren't mistakes
+    right = q["choices"][q["answer"]] + (f" ({q['why']})" if q.get("why") else "")
+    return _file_mistake(c, it, idx, "quiz", q["q"], right, f'You picked "{q["choices"][picked]}".', now)
+
+
+def mistakes(c, project, now=None, everything=False):
+    """The notebook for one project: due ones first. With everything, also the ones not due yet."""
+    now = now or time.time()
+    rows = [dict(r) for r in c.execute("SELECT * FROM study_mistakes WHERE project = ? AND resolved = 0 ORDER BY due", (project,))]
+    due = [r for r in rows if r["due"] <= now]
+    return {"due": len(due), "open": len(rows), "beaten": c.execute("SELECT COUNT(*) FROM study_mistakes WHERE project = ? AND resolved = 1", (project,)).fetchone()[0],
+            "mistakes": rows if everything else due}
+
+
+def review_mistake(c, mid, right, now=None):
+    """Review mode: got it -> it comes back later (1, 3, 7, 16, 35 days), then it's beaten. Wrong again -> back to day 1."""
+    now = now or time.time()
+    r = c.execute("SELECT * FROM study_mistakes WHERE id = ?", (int(mid),)).fetchone()
+    if not r:
+        raise StudyError("That mistake is gone")
+    if right:
+        step = r["step"] + 1
+        if step >= len(MISTAKE_DAYS):
+            c.execute("UPDATE study_mistakes SET step = ?, resolved = 1 WHERE id = ?", (step, r["id"]))
+            return {"beaten": True, "due": None}
+        due = now + MISTAKE_DAYS[step] * DAY
+        c.execute("UPDATE study_mistakes SET step = ?, due = ? WHERE id = ?", (step, due, r["id"]))
+        return {"beaten": False, "due": due}
+    due = now + MISTAKE_DAYS[0] * DAY
+    c.execute("UPDATE study_mistakes SET step = 0, due = ?, count = count + 1, last_wrong = ? WHERE id = ?", (due, now, r["id"]))
+    return {"beaten": False, "due": due}
+
+
+# ---------------- recite: say or type the answer from memory, get a suggested rating, you confirm ----------------
+STOP = set("a an the of to in on at for and or is are was were be by with as it its this that from into than then".split())
+VERDICT_RATING = {"right": "good", "close": "hard", "wrong": "again"}
+GRADE = ("You check a student's answer, given from memory, against the stored answer of a flashcard. Judge ONLY against the "
+         "stored answer: same meaning in other words is right; part of it is close; anything else is wrong. Don't add facts. "
+         'Reply with JSON only: {"verdict":"right|close|wrong","missing":"what from the stored answer was missing or wrong, in a few words, or empty"}')
+
+
+def _words(text):
+    return re.sub(r"[^a-z0-9 ]+", " ", str(text or "").lower()).split()
+
+
+def fuzzy_grade(said, answer):
+    """Offline grading: how much of the stored answer's key words came back (typos allowed), and how close it reads."""
+    from difflib import SequenceMatcher
+    a_all, s_all = _words(answer), _words(said)
+    a = [w for w in a_all if w not in STOP] or a_all
+    s = [w for w in s_all if w not in STOP] or s_all
+    if not a or not s:
+        return {"score": 0.0, "verdict": "wrong", "missing": ", ".join(a[:6])}
+    near = lambda w, x: w == x or (len(w) > 3 and SequenceMatcher(None, w, x).ratio() >= 0.8)   # noqa: E731
+    hit = [w for w in a if any(near(w, x) for x in s)]
+    recall = len(hit) / len(a)
+    precision = sum(1 for x in s if any(near(w, x) for w in a)) / len(s)
+    seq = SequenceMatcher(None, " ".join(s), " ".join(a)).ratio()
+    score = round(max(seq, 0.8 * recall + 0.2 * precision), 2)
+    verdict = "right" if score >= 0.8 else "close" if score >= 0.5 else "wrong"
+    missing = [w for w in a if w not in hit]
+    return {"score": score, "verdict": verdict, "missing": ", ".join(dict.fromkeys(missing))[:200]}
+
+
+async def grade_recite(app, cfg, db, item_id, idx, said):
+    """Grade a recited answer against the stored one: the Pi's model if it answers, else offline matching.
+    Only suggests a rating; Hari confirms it with the normal Again/Hard/Good/Easy buttons."""
+    with db() as c:                        # short: the database isn't held while the model thinks
+        return await _grade(app, cfg, c, item_id, idx, said)
+
+
+async def _grade(app, cfg, c, item_id, idx, said):
+    it = item(c, item_id)
+    try:
+        idx = int(idx)
+    except (TypeError, ValueError):
+        raise StudyError("That card is gone")
+    if it["kind"] != "cards" or not 0 <= idx < len(it["content"]):
+        raise StudyError("That card is gone")
+    said = " ".join(str(said or "").split())[:1000]
+    if not said:
+        raise StudyError("Say or type your answer first")
+    card = it["content"][idx]
+    c.execute("INSERT INTO study_recite_last (item_id, idx, said, at) VALUES (?,?,?,?) ON CONFLICT(item_id, idx) DO UPDATE SET said = excluded.said, at = excluded.at",
+              (it["id"], idx, said, time.time()))
+    c.commit()
+    out = fuzzy_grade(said, card.get("a", ""))
+    out["graded_by"] = "match"
+    try:
+        g = await brain.organizer(app, cfg, GRADE, f"Question: {card.get('q', '')}\nStored answer: {card.get('a', '')}\nStudent said: {said}", as_json=True, timeout=60)
+    except Exception:
+        g = None
+    if isinstance(g, dict) and g.get("verdict") in VERDICT_RATING:
+        out.update(verdict=g["verdict"], missing=str(g.get("missing") or "")[:200], graded_by="brain")
+    out.update(suggested=VERDICT_RATING[out["verdict"]], right_answer=card.get("a", ""), question=card.get("q", ""), said=said)
+    return out
+
+
+# ---------------- routes (study.setup is called from app.make_app) ----------------
+
+def setup(app, db):
+    from aiohttp import web
+
+    async def body(request):
+        return await request.json() if request.can_read_body else {}
+
+    async def api_mistakes(request):
+        with db() as c:
+            return web.json_response(mistakes(c, request.query.get("project", ""), everything=request.query.get("all") == "1"))
+
+    async def api_quiz_mistake(request):
+        b = await body(request)
+        with db() as c:
+            return web.json_response({"mistake": quiz_mistake(c, b.get("item", -1), b.get("i", -1), b.get("picked", -1))})
+
+    async def api_review(request):
+        b = await body(request)
+        with db() as c:
+            return web.json_response(review_mistake(c, request.match_info["id"], b.get("result") == "right"))
+
+    async def api_forget(request):
+        with db() as c:
+            c.execute("DELETE FROM study_mistakes WHERE id = ?", (int(request.match_info["id"]),))
+        return web.json_response({"ok": True})
+
+    async def api_recite(request):
+        b = await body(request)
+        return web.json_response(await grade_recite(request.app, request.app["cfg"], db, b.get("item", -1), b.get("i", -1), b.get("said", "")))
+
+    with db() as c:
+        init(c)
+    app.add_routes([web.get("/api/study/mistakes", api_mistakes), web.post("/api/study/mistake", api_quiz_mistake),
+                    web.post("/api/study/mistakes/{id}/review", api_review), web.post("/api/study/mistakes/{id}/delete", api_forget),
+                    web.post("/api/study/recite", api_recite)])

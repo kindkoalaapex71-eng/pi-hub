@@ -73,26 +73,35 @@ class OfficeTests(Base):
             self.assertIn("only on the Pi's own screen", (await r.json())["error"])
 
     async def test_feed_posts_go_to_reading_not_the_inbox(self):
-        import sqlite3, time
+        import asyncio, contextlib, sqlite3, time
+        # The app's housekeeping loop drops two-week-old feed items on its own (tidy_reading). It first runs
+        # once llm_up() gives up on the model (about 2 s on Windows, longer when the full suite is busy), so it
+        # could drop "Old paper" in the middle of this test. Stop it here: this test checks tidy_reading itself.
+        hk = self.pi_server.app["housekeeping"]
+        hk.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await hk
         c = sqlite3.connect(pi.DB_FILE)
-        old = time.time() - 20 * 86400
-        c.executemany("INSERT INTO inbox (kind, title, text, status, ext_id, created) VALUES (?,?,?,?,?,?)", [
-            ("link", "A paper", "", "new", "rss:1:a", time.time()), ("link", "Old paper", "", "new", "rss:1:b", old),
-            ("link", "API item", "", "new", "json:2:c", time.time()), ("text", "My note", "", "new", None, time.time()), ("email", "A mail", "", "new", "gm1", time.time())])
-        c.commit()
-        st, mine = await self.call("GET", "/api/inbox")
-        self.assertEqual(([i["title"] for i in mine["items"]], mine["reading"]), (["A mail", "My note"], 3))
-        st, reading = await self.call("GET", "/api/inbox?reading=1")
-        self.assertEqual(sorted(i["title"] for i in reading["items"]), ["A paper", "API item", "Old paper"])
-        st, now = await self.call("GET", "/api/now")
-        self.assertEqual(now["inbox"], 2)
-        c.row_factory = sqlite3.Row
-        self.assertEqual(pi.tidy_reading(c), 1); c.commit()                 # two weeks unfiled: gone
-        st, out = await self.call("POST", "/api/inbox/reading/clear")
-        self.assertEqual(out["cleared"], 2)
-        st, mine = await self.call("GET", "/api/inbox")
-        self.assertEqual((len(mine["items"]), mine["reading"]), (2, 0))
-        c.close()
+        try:                                                                # closed even when an assert fails, so the temp folder can go
+            old = time.time() - 20 * 86400
+            c.executemany("INSERT INTO inbox (kind, title, text, status, ext_id, created) VALUES (?,?,?,?,?,?)", [
+                ("link", "A paper", "", "new", "rss:1:a", time.time()), ("link", "Old paper", "", "new", "rss:1:b", old),
+                ("link", "API item", "", "new", "json:2:c", time.time()), ("text", "My note", "", "new", None, time.time()), ("email", "A mail", "", "new", "gm1", time.time())])
+            c.commit()
+            st, mine = await self.call("GET", "/api/inbox")
+            self.assertEqual(([i["title"] for i in mine["items"]], mine["reading"]), (["A mail", "My note"], 3))
+            st, reading = await self.call("GET", "/api/inbox?reading=1")
+            self.assertEqual(sorted(i["title"] for i in reading["items"]), ["A paper", "API item", "Old paper"])
+            st, now = await self.call("GET", "/api/now")
+            self.assertEqual(now["inbox"], 2)
+            c.row_factory = sqlite3.Row
+            self.assertEqual(pi.tidy_reading(c), 1); c.commit()                 # two weeks unfiled: gone
+            st, out = await self.call("POST", "/api/inbox/reading/clear")
+            self.assertEqual(out["cleared"], 2)
+            st, mine = await self.call("GET", "/api/inbox")
+            self.assertEqual((len(mine["items"]), mine["reading"]), (2, 0))
+        finally:
+            c.close()
 
 
 if __name__ == "__main__":

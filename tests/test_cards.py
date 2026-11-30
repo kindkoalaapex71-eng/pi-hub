@@ -1,4 +1,4 @@
-# Answer cards, the free-pool brain, falling back to the Pi's own brain, and the words the mic should know.
+# Answer cards, the free-pool brain, falling back to the Pi's own brain, the words the mic should know, and offline voice.
 # The brain is a script or a pretend web server. Nothing real is contacted.
 
 import sys
@@ -80,6 +80,26 @@ class CardTests(Base):
             many = cards.build(c, "notes", "Bio")
             self.assertEqual((len(many["rows"]), many["more"]), (cards.ROWS, 1))
 
+    async def test_done_on_a_row_ticks_your_own_task_or_deadline_and_undo_puts_it_back(self):
+        with pi.db() as c:
+            tid = planner.add_task(c, "Email Mr. Lee", "now")
+            did = planner.add_deadline(c, "Chemistry", "Lab report", time.time() + 86400)
+        st, card = await self.call("GET", "/api/card?card=tasks")
+        self.assertEqual(card["rows"][0]["act"], {"what": "task", "id": tid})
+        st, due = await self.call("GET", "/api/card?card=due")
+        self.assertEqual(due["rows"][0]["act"], {"what": "deadline", "id": did})
+        st, out = await self.call("POST", "/api/card/act", {"what": "task", "id": tid})
+        self.assertEqual((st, out["said"], out["undo"]), (200, "Done: Email Mr. Lee", "now"))
+        self.assertEqual((await self.call("GET", "/api/card?card=tasks"))[1]["rows"], [])
+        st, back = await self.call("POST", "/api/card/act", {"what": "task", "id": tid, "undo": "now"})
+        self.assertEqual([r["sub"] for r in (await self.call("GET", "/api/card?card=tasks"))[1]["rows"]], ["Now"])
+        st, out = await self.call("POST", "/api/card/act", {"what": "deadline", "id": did})
+        self.assertEqual((await self.call("GET", "/api/card?card=due"))[1]["rows"], [])
+        await self.call("POST", "/api/card/act", {"what": "deadline", "id": did, "undo": out["undo"]})
+        self.assertEqual(len((await self.call("GET", "/api/card?card=due"))[1]["rows"]), 1)
+        for bad in ({"what": "task", "id": 999}, {"what": "grades", "id": 1}, {"what": "task", "id": "x"}):
+            self.assertEqual((await self.call("POST", "/api/card/act", bad))[0], 502)
+
     async def test_a_wrong_card_name_is_told_to_the_brain_and_nothing_is_drawn(self):
         b = self.brain(call("show_card", card="secrets"), say("I can't show that."))
         st, out = await self.call("POST", "/api/assistant", {"text": "show secrets"})
@@ -131,6 +151,38 @@ class CardTests(Base):
         self.assertNotIn("Grant tracker", words)
         pi.CFG["voice_words"] = ", ".join(f"word{i}" for i in range(200))
         self.assertLessEqual(len(pi.hotwords()), 600)
+
+    async def test_with_no_groq_key_the_pi_does_speech_to_text_itself(self):
+        got = {}
+
+        async def inference(request):
+            data = await request.post()
+            got.update(prompt=data.get("prompt"), fmt=data.get("response_format"), size=len(data["file"].file.read()))
+            return web.json_response({"text": " what is due  tomorrow\n"})
+        srv = web.Application(); srv.router.add_post("/inference", inference); srv.router.add_get("/", lambda r: web.Response(text="ok"))
+        server = TestServer(srv); await server.start_server()
+        keep = {k: pi.CFG.get(k) for k in ("groq_api_key", "stt_url")}
+        try:
+            pi.CFG.update(groq_api_key="", stt_url=str(server.make_url("")).rstrip("/"))
+            pi.STT_SEEN.update(at=0)
+            async with self.http.post(self.base + "/api/transcribe", data=b"fake-audio", headers={"Content-Type": "audio/webm"}) as r:
+                out = await r.json()
+            self.assertEqual((r.status, out), (200, {"text": "what is due tomorrow", "by": "pi"}))
+            self.assertEqual((got["fmt"], got["size"]), ("json", 10))
+            st, status = await self.call("GET", "/api/status")
+            self.assertTrue(status["voice"])                         # the mic shows even with no key
+            pi.CFG["stt_url"] = "http://127.0.0.1:9"                 # nothing there: the reason names both
+            pi.STT_SEEN.update(at=0)
+            async with self.http.post(self.base + "/api/transcribe", data=b"fake-audio") as r:
+                err = await r.json()
+            self.assertEqual(r.status, 502)
+            self.assertIn("Groq key isn't set", err["error"]); self.assertIn("isn't answering", err["error"])
+            pi.CFG["stt_url"] = ""
+            st, status = await self.call("GET", "/api/status")
+            self.assertFalse(status["voice"])
+        finally:
+            pi.CFG.update(keep); pi.STT_SEEN.update(at=0)
+            await server.close()
 
 
 if __name__ == "__main__":

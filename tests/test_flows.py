@@ -60,6 +60,48 @@ class FlowBase(Base):
 
 
 class FlowTests(FlowBase):
+    async def test_frenemies_subscription_brains_argue_it_out_with_no_chat_tabs(self):
+        cl = await self.member("Rivals", "Claude Code", kind="brain", target="cli:claude", orders="Cite sources.")
+        cx = await self.member("Rivals", "Codex", kind="brain", target="cli:codex")
+        st, out = await self.call("POST", "/api/team", {"project": "Rivals", "name": "Bad", "kind": "brain", "target": "cli:nope"})
+        self.assertNotEqual(st, 200)                                                               # only the real subscription brains
+        self.assertEqual(flows.recommend("Nuclear vs solar: which is better?", 2)[0], "debate")
+        _, out = await self.call("POST", "/api/flows", {"project": "Rivals", "question": "Is nuclear better than solar?", "kind": "debate", "picks": {"first": cl}})
+        fid = out["flow"]["id"]
+        self.assertEqual([(s["label"], s["names"]) for s in out["flow"]["steps"]],
+                         [("Answers", ["Claude Code"]), ("Challenges it", ["Codex"]), ("Replies", ["Claude Code"]), ("Verdict", ["Codex"])])
+        self.asked.clear()
+        await self.call("POST", f"/api/flows/{fid}/go", {})
+        f = await self.finished(fid)
+        # the stand-in challenger names no flaws, so it is pushed back once (anti-sycophancy), then the debate goes on
+        self.assertEqual([(r["step"], r["name"], r["status"]) for r in f["replies"]],
+                         [(0, "Claude Code", "done"), (1, "Codex", "redo"), (1, "Codex", "done"), (2, "Claude Code", "done"), (3, "Codex", "done")])
+        turns = [(k, p) for k, p in self.asked if "high-school student read answers" not in p]
+        self.assertEqual([k for k, _ in turns], ["claude", "codex", "codex", "claude", "codex"])   # they took turns, in order
+        self.assertTrue(turns[0][1].startswith("Cite sources.") and turns[0][1].endswith("Is nuclear better than solar?"))
+        self.assertIn("You are debating a rival AI", turns[1][1])
+        self.assertIn("mostly agreed with it", turns[2][1])
+        self.assertIn("--- Claude Code (Answers) ---", turns[4][1]); self.assertIn("--- Codex (Challenges it) ---", turns[4][1])  # the verdict sees the whole debate
+        self.assertEqual(self.a.sent + self.b.sent, [])                                            # no chat tab was touched
+        self.assertEqual(f["digest_state"], "done")
+
+    async def test_a_brain_that_fails_is_reported_and_the_flow_stops(self):
+        cl = await self.member("Rivals", "Claude Code", kind="brain", target="cli:claude")
+        await self.member("Rivals", "Codex", kind="brain", target="cli:codex")
+        self.claude_ok = False
+        _, out = await self.call("POST", "/api/flows", {"project": "Rivals", "question": "Pros and cons of homework?", "kind": "debate", "picks": {"first": cl}})
+        await self.call("POST", f"/api/flows/{out['flow']['id']}/go", {})
+        f = await self.finished(out["flow"]["id"], summary=False)
+        self.assertEqual(f["status"], "failed"); self.assertEqual(len(f["replies"]), 1)
+        self.assertIn("signed in", f["replies"][0]["error"])
+
+    async def test_a_mixed_team_of_a_chat_tab_and_a_brain_both_answer(self):
+        await self.member("Sleep", "Codex", kind="brain", target="cli:codex")
+        _, out = await self.call("POST", "/api/flows", {"project": "Sleep", "question": "How does sleep affect memory?", "kind": "everyone"})
+        await self.call("POST", f"/api/flows/{out['flow']['id']}/go", {})
+        f = await self.finished(out["flow"]["id"])
+        self.assertEqual(sorted((r["name"], r["status"]) for r in f["replies"]), [("Claude", "done"), ("Codex", "done"), ("Gemini", "done")])
+
     def test_a_flow_is_suggested_from_the_question(self):
         self.assertEqual(flows.recommend("Is it true that naps help memory? Fact-check this", 2)[0], "audit")
         self.assertEqual(flows.recommend("Write a plan for my science fair project", 3)[0], "boss")

@@ -27,6 +27,7 @@ import daily
 import planner
 import sites
 import study
+import welcome
 
 DAY = 86400
 LEVELS = {"urgent": 0, "heads": 1, "info": 2}
@@ -893,6 +894,7 @@ async def tick(app, env, now=None, force_brain=False):
     with db() as c:                                           # everything raised this turn, including what rules and the night shift said
         new = [alert_row(r) for r in c.execute("SELECT * FROM alerts WHERE id > ? AND state = 'new' ORDER BY id", (top,))]
     loud = [a for a in new if a["level"] in ("urgent", "heads")]
+    loud = welcome.gate_alerts(db, loud, now)                 # learned: hold low-value buzzes for the digest (urgent always buzzes; fails open)
     if loud and not quiet(cfg, now):
         env["buzz"]("urgent" if any(a["level"] == "urgent" for a in loud) else "heads")
     return new

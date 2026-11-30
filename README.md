@@ -2,7 +2,8 @@
 
 ## Research apps
 
-The Apps shelf includes **Resource Vault** for searchable, project-tagged links;
+The Apps shelf includes **Resource Vault** for searchable, project-tagged links (it can also import every link
+from a pasted summary; see "Paste importer, Claude usage and night jobs" at the end);
 **Project Notebook** for persistent Markdown pages with a live preview; and
 **Page Watch** for scheduled snapshots and change history on public HTML, text,
 and JSON pages. Page Watch checks run while the Pi Hub server is running and
@@ -61,10 +62,94 @@ illustrated look and the newer features; `hub-x.js` also starts the app. The pic
 - The two browser libraries are copied unchanged from the npm registry and checked against its sha512; `pi/ui/vendor/README.md` lists versions. They are files in the zip, so the Pi needs no internet for them.
 
 **Research flows** (`pi/flows.py`). Ask a question, pick a flow (Everyone answers, Boss to worker, Answer then
-audit, Chain, Custom; one is suggested from the wording), check the exact first message, tap Go. It runs its
+audit, Chain, Council, Deep Brief, Custom and the ones below; one is suggested from the wording), check the exact first message, tap Go. It runs its
 steps once and stops; Stop is always there. Each teammate gets its own rules + the flow's rules. When it ends a
 brain writes a summary (agree / disagree / still unknown / hard words). Answers have Explain simpler and a
 big-text Reading mode.
+
+**Frenemies and subscription teammates (2026-11-25, idea from noblehacks/frenemy).** A Research teammate can now be
+Claude Code, Codex or Gemini CLI on the PC (Team page > "Which chat" > *Your subscriptions on the PC*), not only a
+Chrome chat tab. These answer directly through `hub/brains.py` (no tools, empty folder) and can be mixed with tabs in
+any flow. New flow **Frenemies** (`debate`): A answers, B challenges it, A replies (concedes or pushes back), B gives a
+verdict; every turn after the first sees the whole conversation. Suggested for "X vs Y", "which is better", "pros
+and cons". Code: `pi/flows.py` (`ask_brain`, member kind `brain`), `pi/brain.py` (`BRAIN_TARGETS`), Team and Ask
+pages in `pi/ui/hub-realms.js`. Tests: `tests/test_flows.py` (three Frenemies tests). Separately, the Frenemy app
+itself (v2.0.0, MIT) is installed on the PC (`~/.local/share/frenemy/2.0.0`), connecting Claude Code and Codex as
+MCP tools for each other; backups of the changed settings are `*.before-frenemy-20261125-112614`.
+
+**Stand-ins, states, presets and calm backgrounds (2026-11-25).**
+- *Stand-in brains.* If a subscription brain can't answer (usage limit, not signed in, not installed), its turn goes
+  to the next brain in the project's order (default Claude, then Gemini, then Codex) and the reply is tagged
+  "Answered by Gemini instead of Codex (...)". A brain that failed is skipped until its "try again at ..." time (read
+  from the error, e.g. Codex's "try again at Dec 20th, 2026 9:56 PM"), else for an hour (15 min if signed out).
+  Chat tabs are never swapped. Team page > *Subscription brains* shows each one (Ready / At its usage limit until
+  ... / Not signed in), the order, a switch for stand-ins, and "It's fixed, try it". Code: `pi/brainhealth.py`.
+- *States.* Every flow and reply is Working, Needs you, Done or Failed. A running flow with no new reply for 15
+  minutes (`flows.STUCK_AFTER`), or one that fails, pings the screen once and shows red on Home. A finished flow
+  you have opened says *Ready to close*; Close moves it to *Show closed ones* (nothing is deleted; Reopen brings it back).
+- *Grant check (internal)*, flow kind `grant`: Claude drafts from a facts block only (paste it, pick a .md/.txt
+  file, or give a path on the Pi; secrets files are refused), a rival plays a skeptical funder and flags every
+  claim the facts don't back, the drafter fixes them, then the funder's verdict. Every step is told to write
+  TODO(...) for anything missing and never invent figures. It is only a flow: nothing is sent anywhere.
+  "Add them to the team" creates the saved team (Grant drafter on Claude, Skeptical funder on Gemini).
+- *Persona reviews*, flow kind `personas`: one draft (page, flyer, letter) is read in turn by up to five readers
+  (default a parent, a teacher, a donor; editable), each reading the draft itself, then a combined verdict. One
+  brain teammate is enough.
+- *Working together, not only arguing* (2026-11-25). **Split the work** (`split`): a lead splits the question into
+  2-4 sub-questions and names who takes each (lines like `1. ... -> Gemini`; unnamed parts are handed round). The
+  teammates answer their parts at the same time, each seeing the whole plan; then the lead merges them into one
+  answer with a "Gaps" list. The answer page shows *Who does which part* and tags each reply "Part 2: ...". If the
+  lead's plan can't be read, everyone gets the whole question. **Build together** (`build`): up to 4 teammates take
+  turns on one shared draft; each turn replies with *Draft*, *What I changed* and a running *Notes for the team*
+  that the next teammate acts on, then a final pass by the first. The page shows the latest notes. Both mix chat
+  tabs and subscription brains, and brain turns use the stand-ins above. Suggested for "research everything about",
+  "big report", "cover all angles" (split) and "co-write", "write together", "take turns" (build).
+- *After a flow:* Rematch (a debate or grant check with roles swapped; others run again), Save to notebook (the
+  whole transcript as a project note, the summary as a notebook finding).
+- Routes: `pi/flowx.py` (`/api/flow-health`, `/api/flow-presets`, `/api/flow-facts`, `/api/flows/{id}/archive|rematch|export`).
+  Tests: `tests/test_flows_plus.py`.
+
+**Council, votes, honest debates, claim checks and Deep Brief (2026-11-25, items 1, 2, 3, 9 and 10 of
+`docs/feature-scan-2026-11-25.md`).** All written from scratch; the AGPL and non-commercial projects in the scan
+were used as ideas only.
+- *Council* (`council`, `pi/council.py`): everyone answers on their own; then each AI ranks the **others'**
+  answers, shown as Answer A, B, C in a different shuffled order for each ranker and cut to the same length (2,500
+  characters) so a long answer can't win just by being long. Each ranker gives a ranking, the answers it would
+  rely on, and a reason per answer. The chairman (pick it with *Who chairs*) then sees who wrote what, every ranking
+  and the count, and writes the final answer. The answer page shows the leaderboard.
+- *Voting* (`pi/voting.py`, pure functions): Borda points (1st of k gets k, last gets 1, your own answer never
+  counts) and approvals. If the top two are within 10% (`NO_CONSENSUS_MARGIN`) the result says **No consensus**
+  instead of forcing a winner. A **minority report** is always shown: the ranking furthest from the result, with
+  its reason. "Everyone answers" can end with the same vote (*End with a vote*).
+- *Honest Frenemies* (`pi/deliberate.py`): the challenger must list at least N concrete flaws (1-3, default 2)
+  under "## Flaws", or write "No flaw found, because ..." with real reasons. A rubber stamp ("I agree, great
+  answer") is caught by simple checks, with the Pi's own model as a second opinion when it can't tell (run in the
+  background, never holding up other flows; the debate waits for its verdict, or 2 minutes at most), and
+  is pushed back **once** (the first reply is kept and marked *Pushed back*). You can pick 1-3 rounds; it **stops
+  early** when the challenger finds no flaw or the first AI's answer stays at least 80% the same, and goes straight
+  to the verdict. The page shows *Keeping it honest* and *What changed* (points added and dropped between the
+  first answer and the revised one).
+- *Claim check* (`pi/claimaudit.py`): an optional last step for any flow (*Check the claims at the end*, or the
+  *Check the claims* button on a finished flow), always on for the Grant check. A brain lists the facts the final
+  answer states and marks each backed, not backed or contradicted, quoting the sentence from your facts block or the
+  team's earlier replies (the Grant check uses the facts block only). Every quote is matched in code; a made-up quote
+  doesn't count, so the claim is shown as not backed. TODO(...) markers are listed for you to fill in.
+- *Deep Brief* (`deepbrief`, `pi/deepbrief.py`): the lead picks 3-4 viewpoints, each teammate writes questions for
+  its viewpoints, the questions are answered in parallel (each answer ends with *Learnings* and *Follow-up
+  questions*), a follow-up round answers up to half as many follow-ups (research rounds 1-3, default 2), then the
+  lead writes an outline and hands out sections, the writers tag every fact with its note ([S1], or [F] for the
+  facts block), and the lead puts the brief together. The code adds the list of sources. A **hard budget** (default
+  12 AI calls, 5-24, shown before Go) is never passed: optional rounds are trimmed or skipped so the outline,
+  sections and final brief always fit. *Ask me mid-run* adds a note every later step follows (any running flow,
+  up to 5). The finished brief is saved to the project's notes and notebook.
+- Routes (`pi/flowx.py`): `POST /api/flows/{id}/steer` `{text}`, `POST /api/flows/{id}/audit`. New flow options in
+  `picks`: `vote`, `audit`, `chair`, `rounds`, `min_flaws`, `depth`, `max_calls`. Results live in the new
+  `flows.extras` JSON column. Tests: `tests/test_flows_council.py` (22 tests: ballot tables, rubber stamps,
+  invented quotes, and each flow end to end with stand-in brains).
+- *Moving backgrounds* (Apps > "Moving backgrounds"): Off (default) / clock / clock and realms. Four Radiant
+  shaders (MIT, `pi/ui/vendor/radiant/`, copied unchanged, see its README for the commit and hashes) behind the idle
+  clock and, faintly, behind Home, Research and Coding. Drawn at half size, one at a time, removed when hidden, never
+  on the night clock, never with reduced motion. Code: `pi/ui/hub-radiant.js`.
 
 **Planner** (`pi/planner.py`): deadlines per class, the Office task board, Home's "needs you now", search
 across everything, and the weekly recap.
@@ -117,6 +202,107 @@ confirmed, and logged to `hub/code_runs.jsonl`.
 ```json
 {"roots": ["C:/Users/you/code"], "commands": {"*": {"Tests": ["pytest", "-q"]}, "site": {"Build": ["npm", "run", "build"]}}}
 ```
+
+**Factory (added 2026-11-25, idea from a "software factory" video).** Each repo has a Factory tab next to Agent,
+Changes and Run. You stand at the two ends: you write a ticket, and you press Merge. A ticket is a title, a
+required **Done looks like** checklist, an optional check (only the repo's allowed ones), and which builder.
+Templates (bug, small feature, tests, tidy up) fill in a starting checklist.
+
+1. **Queued.** Tickets wait in line. Only one ticket per repo moves through build, check and review at a time.
+2. **Building.** Claude Code (or Codex) works on the PC in its own git worktree on branch `factory/<id>-<slug>`,
+   in `~/.pihub-factory/<repo>/` (never your main checkout). The hub commits whatever it leaves.
+3. **Checking.** The hub reruns the chosen check itself in that worktree, plus the repo's default test if one is
+   marked. What the builder says about its own tests is not trusted. The end of each check's output is kept.
+4. **Reviewing.** A different brain reads the diff against "Done looks like" and answers pass or changes, with
+   notes: Codex first (skipped until 2026-12-20, when its usage comes back; `factory_skip_until` in config.json
+   changes that), then Gemini, then a fresh Claude session told to assume the code cut corners. The ticket says
+   which one reviewed. A failed check or "changes" goes back to the builder once; after 2 rounds it's yours
+   (or up to 5 with "keep going until checks pass", below).
+5. **Ready to merge / Needs you.** Both show on Home's "needs you now". Merge takes two taps (the second within
+   8 seconds, with a one-time token from the Pi) and merges the branch into the repo's current branch
+   (fast-forward if it can, else a merge commit), then deletes the worktree and branch. It refuses if the main
+   folder has uncommitted changes, and backs out cleanly on a conflict. **Nothing is ever pushed.** Throw away
+   (also two taps) deletes the branch and its folder. Also: See the diff (diff2html), Run checks again, Try again,
+   Stop, and a dated activity trail for every ticket.
+
+The **Captain** card on the Factory page gives one line per repo: what's moving, what's blocked and why, and the
+next thing to do (plain rules, no AI). Merged and thrown-away tickets are flagged "ready to close" with a one-tap
+Close. Checks a repo allows: its `repos.json` commands (not Status/Fetch/Pull) and `hub/tasks.json` command
+tasks that list it, e.g. `{"id": "site_tests", "type": "command", "command": ["npm", "test"], "repos": ["site"],
+"default_test": true}` (tasks with inputs or `confirm` are left out). A `repos.json` command can be the default
+with `"default_checks": {"site": "Tests"}`. Code: `pi/factory.py` (queue, tables `factory_tickets` and
+`factory_events` in `memory.db`, routes `/api/factory...`), `hub/factory_pc.py` (worktrees, runs, merge; PC routes
+`/api/factory/repos/{name}/...`, which the Pi's `/api/code/` pass-through can't reach), `pi/ui/hub-factory.js`.
+Tests: `tests/test_factory.py`. The PC keeps a log in `hub/factory.jsonl`.
+
+**Factory crews: any AI at any station, working together (added 2026-11-25).** The **Who builds** card on the
+Factory page sets each repo's crew. Every station (builder, planner, integrator, reviewer) can be Claude Code or
+Codex on the PC, a subscription brain (Claude, Codex, Gemini), or a free web chat tab in Chrome (the same tabs
+Research teammates use, sent through the hub like a flow). A ticket keeps the crew it was written with.
+
+- **Patch lane.** Brains and chat tabs can't touch files, so they get the ticket, "Done looks like" and the files
+  they may change (size-capped; never `.env`, secrets, keys, databases, `data/`, `node_modules/` and the like),
+  and answer with whole files (`FILE: path`, the file in a ``` block, `END FILE`) or a unified diff. The PC
+  (`hub/factory_patch.py`) writes it only inside the ticket's worktree and only to the ticket's allowed files.
+  It refuses paths with `..`, absolute paths, symlinks and anything off the list, and nothing from a refused
+  reply is written. A reply in the wrong shape gets one "please resend in the format" retry. The allowed files are
+  the ones you list on the ticket (Edit files changes them), or a planner picks them.
+- **One AI / Pair / Crew.** Pair: the first member writes, the second reviews it inline and suggests fixes, the
+  first applies them (2 rounds at most). Crew: a planner splits the ticket into 2-4 parts, each with its own
+  files. A split that puts one file in two parts is refused and the planner gets one more try. The parts go to
+  different members at once, and each member sees the whole plan so the pieces agree. Then an integrator gets
+  every part (who wrote it, what it said, the diff, any failures) and fixes the seams.
+- **Stand-ins.** If a member is out of usage (Codex until 2026-12-20, or anything `pi/brainhealth.py` has marked)
+  or its tab isn't open, the next member does it and the trail says "done by X instead of Y". One question at
+  a time goes to each chat tab.
+- After that it's the same line as before: the hub runs the checks itself, and a reviewer that is a different
+  kind of AI from everyone who built it reviews the diff. A fresh Claude session told to be adversarial is the
+  last resort. Then your two-tap merge. Each ticket shows "Who did what" (each part, who did it, stand-ins,
+  refusals) and the handoffs in its trail.
+
+Code: `pi/factory_crew.py` (crews, asking brains and tabs, plan, parts, pair, integrator, reviewer choice; table
+`factory_crews`, routes `/api/factory/crew` and `/api/factory/tickets/{id}/files`), `hub/factory_patch.py` (PC
+routes `files`, `read`, `apply`). Tests: `tests/test_factory_crew.py`. Chat-tab replies are also saved into notes
+under a "Factory" project, like any other chat reply the hub watches.
+
+**Factory flow: loops, linked tickets, comments, spec first (added 2026-11-25, ideas from the feature scan, items
+5-8, re-implemented here).** Options on the New ticket form, and what happens between build and merge:
+
+- **Keep going until checks pass.** Pick up to 2-5 rounds (3 is the default when it's simply "on"; 5 is a hard
+  cap). Every failed round's check output goes back to the builder; the ticket shows "round 2 of 3" and the trail
+  keeps a line per round with the check's last output line. After the last round it's "needs you". Without the
+  option a ticket still stops after 2 rounds.
+- **Starts after ticket #N.** The ticket waits in line (it says "Waiting for #N ... to be merged") without holding
+  up the repo's other tickets, and starts from the latest code once #N is merged. If #N is thrown away, it waits
+  for you instead.
+- **Catching up before Merge.** When a ticket is merged, every other ready ticket in that repo is brought up to
+  date with the new code inside its own worktree (PC route `refresh`) and its checks run again before Merge is
+  offered. If the same lines changed on both sides, the merge is undone, its branch is thrown away and it is
+  rebuilt from the latest code; the builder is told which files clashed. Merge's first tap makes the same check,
+  so a repo that moved on by hand is caught too.
+- **Routing to the owner.** Failed checks, review notes, line comments and clashes go back to whoever owns the
+  files they name: in a crew, only the parts that own those files are written again (by the member who wrote
+  them), then the integrator. The trail says who got it ("Sent to Part 1 Helper (Gemini ..., owns util.py)").
+- **Part locks with a timeout.** One holder per ticket part (`factory_locks`). A builder on the PC still running
+  after `factory_lock_minutes` (config.json, default 40) is stopped and released, and the ticket waits for you; a
+  chat tab or brain that's stuck that long is released and the next crew member stands in. Never two at once.
+- **Line comments.** In See the diff, tap a line (or hunk header) to comment on it. Comments stay drafts until
+  you tap "Send N to the builder", which sends them together as one round. The reviewer may leave line comments
+  too; they wait for your Approve or Reject. Rejected ones are remembered per repo (`factory_rejected`): the
+  reviewer is told not to raise them again, and near-repeats are dropped.
+- **Spec first.** Three kinds: *Spec first* (user story, Done looks like, edge cases), *Bug fix* (repro, root
+  cause, fix, regression test) and *Idea check* (verdict: build it / don't / need more info; nothing is built
+  unless you agree to build it, which then goes on to a spec). The crew's planner, or Claude, Gemini or Codex,
+  writes it; you edit, approve, or ask for another version. Then a task list: build it as one ticket (a crew gets
+  the tasks as its parts when each lists files) or split it into linked sub-tickets, each waiting for the one
+  before to be merged. After the build, the reviewer compares the result with the spec and lists gaps; gaps go
+  back like review notes, and "Converged" shows when there are none. Bug fixes end with verified / partial /
+  failed.
+
+Code: `pi/factory_flow.py` (columns `loop_rounds`, `after_id`, `parent_id`, `spec_kind`, `spec`, `tasks`, `gaps`,
+`outcome`; tables `factory_comments`, `factory_rejected`, `factory_locks`; routes `/api/factory/tickets/{id}/comments`,
+`/send`, `/spec`, `/plan` and `/api/factory/comments/{cid}`), `hub/factory_pc.py` (`refresh`). Tests:
+`tests/test_factory_flow.py`.
 
 Also: an idle clock after 3 minutes (dims 22:00-06:00), a chime when answers land, and it scales to any
 screen from the 1280×720 design. Older screens are still at `/v6` and `/classic`.
@@ -220,12 +406,52 @@ Apps > Logins (also linked from the Connect page) shows which accounts Chrome on
 
 The assistant no longer moves. It has a round portrait on Home with a ring in the colour of the realm you're in, and a banner at the top of its sheet (`art-assistant.webp`, `art-face.webp`).
 
+### Open my tabs: a tab group per task (added 2026-11-25, extension 0.4.0)
+
+Every task screen has an **Open my tabs** button: a Research flow, a Factory ticket (open the ticket), a mission in Mission Control (under "Tabs for this mission") and a repo's Coding agent page. One tap opens the pages that task needs in Chrome on the PC, in one named, coloured tab group called `PiHub · <task>`.
+
+- **What each task opens.** A flow: the chat sites of its tab teammates. A ticket: its crew's chat sites, the repo's GitHub page (when its `origin` remote is on GitHub) and the local previews you list in `hub/repos.json` as `"previews": {"<repo>": ["http://localhost:5173"]}` (only `localhost`/`127.0.0.1` addresses). A mission: the links saved on it ("Links for this mission") plus Resource Vault links filed under that project or tagged with its name. The Coding agent page: the GitHub page and previews.
+- **The assistant** has a tool `open_workspace(title, urls)`. When you ask it to do a task that needs web pages it proposes the tabs, and its answer shows the list with **Open them** and **No thanks**. Settings > PC hub > **Open task tabs automatically** (off by default) opens them right away instead.
+- **Reused, not duplicated.** A page that is already open (same site and path) is moved into the group instead of opened again, and a group with the same title is reused. Tabs in one of your own tab groups, and pinned tabs, are left where they are.
+- **Chat tabs become relay targets.** A chat tab opened this way is registered under its name in that profile (the same thing the popup's Register button does), so `main/gemini` works for relays, flows and crews as soon as the page loads. A chat that was registered before reopens on the conversation it was on.
+- **A missing chat tab.** When a flow or a crew needs a chat tab that isn't open, the screen says so and offers **Open it**: it opens the group, waits up to 25 s for the tab to connect, then the task carries on (a failed ticket goes back in line; a flow whose step failed only because its tab was closed sends that step again; a flow not started yet waits for your Go). The stand-in still works as before if you don't tap it.
+- **Closing.** When a task is done, the strip offers **Close tabs** or **Collapse**. Nothing is closed or collapsed by itself.
+- **Limits.** Only `http`/`https` pages; `file:`, `chrome:`, `javascript:`, `data:` and addresses with a sign-in inside them are refused (by the Pi, the hub and the extension). At most 12 tabs per group. Nothing is ever typed, clicked or sent into these tabs by this feature; it only opens and arranges them.
+- **Reload the extension.** In each Chrome profile open `chrome://extensions` and click the reload arrow on Research Hub Relay (0.4.0 asks for the new `tabGroups` permission). Until then the hub answers "Reload the Research Hub Relay extension".
+- **Files and routes.** `pi/workspace.py` (plans, links, the assistant tool; routes `/api/workspace/plan`, `/open`, `/close`, `/groups`, `/links`, `/links/delete`, `/drop`), `pi/ui/hub-workspace.js` (`wsBar`, `wsCard`), `hub/hub.py` (`POST /api/groups/open {profile, title, color, urls, focus}`, `POST /api/groups/close {title, mode, profile?}`, `GET /api/groups`, `GET /api/repo-links?name=`; same token as every hub route), `extension/background.js` (`open_group`, `close_group`, `list_groups`). Tests: `tests/test_workspace.py`.
+
+### Safer relays, tab rules and a mistakes notebook (added 2026-11-25, extension 0.4.1)
+
+**Reload the extension first.** In each Chrome profile open `chrome://extensions` and click the reload arrow on Research Hub Relay so it shows 0.4.1. Until then relays still work the old way, and the Tabs app answers "Reload the Research Hub Relay extension ... to get version 0.4.1".
+
+**Safer relays** (`hub/hub.py`, `extension/background.js`, `extension/content.js`, `pi/ui/hub-relay-safe.js`):
+- **Request ids end to end.** Every send attempt gets its own request id. It goes to the extension with the text, comes back with the result, and is stored on the reply watch (`req`, `attempt` in `/api/state`). Every reply check carries it too. When a request is retried, skipped or cancelled, its id is marked dead: anything that comes back for it later is dropped and never attached to a newer question, and the extension refuses to type a dead or expired request (each send carries a deadline).
+- **Retry / Skip / Cancel.** When a reply can't be collected (the tab closed, or no finished reply in time) the hub holds it for up to 10 minutes instead of failing (`HUB_HOLD_SECONDS`, `0` turns this off). A card at the bottom of the screen offers **Retry** (send it again under a new request id; refused while the chat is still writing), **Skip this one** (that teammate only) or **Cancel all** (every chat the same relay or flow step went to). If nobody picks, the original failure goes through, so nothing waits forever. Research flows and Factory crews need no change: they just see the reply still waiting until you pick.
+- **Uncertain sends are never re-sent by themselves.** After pressing send, the extension checks the message actually left the box (the box emptied or the chat started answering). If it can't tell, or the extension never answered in time, the send is marked **uncertain: check the tab**. It's still watched (a reply proves it went). Only you can send it again: **It went** keeps waiting, **Retry** asks you to look at the tab first. A pending relay whose send was uncertain can't be confirmed a second time by accident.
+- **A new reply is a new turn, not new text.** The watch counts the chat's replies before sending (0.4.1 reports the count) and also notices when the chat starts writing. So a reply that is word for word the same as an earlier one ("OK") still finishes the request; with an older extension it falls back to "different text from before".
+- Routes: `POST /api/watches/{id}/choose {choice: retry|skip|cancel|sent|wait, sure?}` on the hub; on the Pi, `POST /api/relay/watches/{id}/choose`. Every choice is logged in `hub/relays.jsonl`.
+
+**Tabs app** (Apps > Tabs; `pi/tabrules.py`, `pi/ui/hub-workspace.js`, hub routes `/api/tabs/list`, `/api/tabs/focus`, `/api/tabs/group`, `/api/groups/sleep`, `/api/groups/lock`, `/api/groups/pages`):
+- **Rules first.** A rule is a site (`github.com`, which also matches its subdomains) or an address pattern with `*` (`docs.google.com/document*`), a group name and a colour. Rules apply the moment you save one, and again with **Sort my tabs now**. Pinned tabs and tabs in your own (non-PiHub) groups are left alone.
+- **AI only for leftovers.** Tabs no rule matched are listed. Only if you tap **Suggest groups** are their titles and sites shown to the Pi's own model, which proposes groups; nothing moves until you tap **Group them** (or **Group them and make rules**, which saves a site rule for each).
+- **Saved sessions.** **Save as session** keeps a PiHub group's pages under a name (at most 12 pages); **Reopen** opens them again as a group.
+- **Sleep** discards a group's tabs to free memory without closing them (`chrome.tabs.discard`); the tab you're on stays awake. **Lock**: a locked group is never closed by Pi Hub (Close tabs skips it; Collapse still works).
+- **Find a tab** searches every open web tab by title and address; tap one to bring it forward on the PC.
+- Only `http`/`https` tabs are listed, grouped, slept or focused, and only titles and addresses leave Chrome. Nothing is typed, clicked or sent into any tab. Pi routes: `/api/workspace/rules`, `/rules/delete`, `/tidy`, `/suggest`, `/suggest/apply`, `/sessions`, `/sessions/save`, `/sessions/open`, `/sessions/delete`, `/sleep`, `/lock`, `/spotlight`, `/focus`.
+
+**Study: Mistakes notebook and Recite** (`pi/study.py`, `pi/ui/hub-study-plus.js`):
+- A card rated **Again** and a wrong quiz pick are filed in the project's **Mistakes notebook** with what went wrong ("You picked ...", "You recited ...") and the right answer copied from the card or quiz itself, never written by a model. The notebook has its own review (**Got it** / **Still wrong**): a mistake comes back after 1, 3, 7, 16 and 35 days, then it's beaten; a miss starts it over. Deleting the material deletes its mistakes.
+- **Recite** (on a flashcard set): the question is shown, you type or say (**Talk**) the answer from memory, and the Pi's model compares it with the stored answer. When the model is off, word matching does it (typos allowed). It suggests Again / Hard / Good / Easy; nothing is saved until you tap a rating, and Again files it with what you said.
+- Routes: `GET /api/study/mistakes?project=&all=1`, `POST /api/study/mistake {item, i, picked}`, `POST /api/study/mistakes/{id}/review {result}`, `POST /api/study/mistakes/{id}/delete`, `POST /api/study/recite {item, i, said}`.
+
+Tests: `tests/test_relay_safe.py`, `tests/test_tabrules.py`, `tests/test_study_mistakes.py`; the extension logic with a stand-in Chrome: `node tests/fake_chrome_ext.js`.
+
 ## Layout
 
 | Folder | Runs on | What |
 |---|---|---|
 | `hub/` | PC, `127.0.0.1:8794` | Relay server and control page. Token in `hub/hub_token.txt`. |
-| `extension/` | Each Chrome profile | Load unpacked at `chrome://extensions`. |
+| `extension/` | Each Chrome profile | Load unpacked at `chrome://extensions`. Now 0.4.1: click its reload arrow after every update. |
 | `pi/` | Raspberry Pi | Touch app; `install.sh` sets it up. |
 | `tests/` | PC | `hub\.venv\Scripts\python -m unittest discover -s tests` (stand-in profiles, no real sites). |
 
@@ -881,3 +1107,74 @@ Ideas taken from a batch of videos about AI tools, built the hub's own way. No c
 - **Idle clock.** Also shows alerts waiting and jobs the Pi's brain is still doing.
 - **Safer updates.** `update.sh` keeps a copy of the version you had and puts it back by itself if the new one
   doesn't start within a minute.
+
+### Paste importer, Claude usage and night jobs (2026-11-29)
+
+**Resource Vault: import a paste.** Open Resource Vault, tap **Import a paste**, paste a video summary (or any
+markdown with links), give it a source label, then **Preview** or **Import links**. Every web address becomes a vault
+link with the heading and bullet it came from as its note, and tags for its kind (github, youtube, model, docs,
+paper, package, article, social, tool), the source label, the date and `import`. Tracking bits (utm_*, fbclid, ...)
+come off; YouTube links become the plain watch link (timestamp links merge into one video, each segment's line kept
+in the note); GitHub links become the repo `owner/name`. Links you already have are skipped, so importing the same
+paste twice adds nothing. The whole paste is also saved once as a Project Notebook page titled
+`Source: <label> (<date>)`, and the vault's search shows matching pastes under the links, so ideas without a link are
+findable too. Pure parsing, no network. From the PC:
+`hub\.venv\Scripts\python pi\vault_import.py summary.md --source "AI tools roundup" [--project Research] [--dry-run] [--db pi\memory.db]`.
+Route: `POST /api/vault/import {text, source, project, date, dry_run}`. `pi/vault_import.py`, tests in
+`tests/test_vault_import.py` (fixture: a short excerpt of a real paste in `tests/fixtures/`).
+
+**Claude usage (Apps).** Tokens and cost per day for the last 14 days, today, and this week (ccusage weeks start
+on Sunday), read from the PC's own Claude Code logs. The hub runs
+`npx --yes ccusage@latest claude daily --json --offline --since <14 days ago>` and
+`... claude weekly --json --offline --last 2` (with `DO_NOT_TRACK=1`, so ccusage's telemetry stays off, and
+`--offline`, so it uses its built-in prices), 4 minutes' timeout each, and keeps the answer for 5 minutes. The cost is
+what those tokens would cost at API prices; a subscription doesn't bill it. With no Node.js on the PC, or when
+ccusage fails, the panel says so in plain words. Hub route `GET /api/claude-usage[?fresh=1]`; Pi route
+`GET /api/pc/claude-usage`. `hub/ccusage_pc.py`, `pi/ui/hub-pcusage.js`.
+
+**Night jobs: use it before it resets.** A short list of heavy, local, useful jobs that run one after another,
+each with a timeout, logged to `hub/night_runs/runs.jsonl`. The list is `hub/nightjobs.json` (made with these two on
+first use: the office tests, `python -m unittest -q` in `detceti\kindkoala\tests`, and `graphify update .` in
+`KindKoalas`). Jobs may not use shells, git, or network tools, and may not have arguments like push, publish,
+upload, deploy, send or email: they never send email, post, or push git. The **Night jobs** app (Apps) shows the
+list and the last run; it can't start a run.
+
+- Run now: `hub\.venv\Scripts\python hub\nightjobs.py run` (`--only office_tests` for one job; `list`, `last`).
+- Turn on the weekly run (nothing is scheduled until you do). In **cmd** (not PowerShell), pick a day
+  (`MON`..`SUN`) and a 24-hour time an hour or two before your weekly reset, and run:
+
+  ```
+  schtasks /Create /TN "Pi Hub night jobs" /SC WEEKLY /D <DAY> /ST <HH:MM> /TR "\"C:\Users\sokku\KindKoalas\pi-hub\hub\.venv\Scripts\pythonw.exe\" \"C:\Users\sokku\KindKoalas\pi-hub\hub\nightjobs.py\" run"
+  ```
+
+  Check it with `schtasks /Query /TN "Pi Hub night jobs"`, try it with `schtasks /Run /TN "Pi Hub night jobs"`,
+  and turn it off with `schtasks /Delete /TN "Pi Hub night jobs" /F`. It runs while you're logged in.
+- Hub route `GET /api/night-jobs` (read only); Pi route `GET /api/pc/night-jobs`. `hub/nightjobs.py`; tests for
+  this and Claude usage in `tests/test_pc_usage_nightjobs.py`.
+- Restart the hub after updating so it has the two new routes.
+
+### Talk button, spare allowance, marked-up photos, offline voice, Done on cards, topic threads (2026-11-29)
+
+- **Offline voice.** With no Groq key, or no internet, the mic uses a small speech program on the Pi
+  (whisper.cpp with the `base.en` model, service `hub-voice`, port 8081). `install.sh` builds it; `OFFLINE_VOICE=0`
+  skips it. Slower and less accurate than Groq. Setting: Voice, "Offline voice address" (blank turns it off).
+- **Done on cards.** Rows in the due and tasks cards that are your own deadlines or tasks have a Done button, with
+  Undo for 8 seconds. Work found on school pages has none. `POST /api/card/act {what, id, undo?}`.
+- **Topic threads in chat.** A new subject opens its own thread (a class or project name, office words, the page
+  you're on, or General). Chips at the top of Chat show one thread at a time. `pi/ui/hub-threads.js`.
+- **Talk button.** A real push button: one leg to a GPIO pin, the other to ground, no resistor. Hold it to talk and
+  let go to send, or tap once to start and tap again to send. Pick the pin in Apps, **Talk button**, which also has
+  pretend presses for testing with no button. Only the Pi's own screen answers it unless you tick it on another.
+  Needs `gpiozero` and `lgpio` (install.sh adds them). `pi/talkbutton.py`, `pi/ui/hub-talk.js`.
+  Not yet tried on a real Pi.
+- **Spare allowance.** In the last 90 minutes before a subscription (Claude, Codex, Gemini on the PC) resets, the hub
+  spends up to the asks you allow on your night list: jobs you queued, saved as notes in their class, and a study
+  guide for any test this week that has none. Apps, **Spare allowance**: set each plan's reset time and asks a night.
+  The plans don't report what's left, so it can't measure leftover: it stops as soon as a plan says it's at its
+  limit, skips plans already at their limit, and runs once per reset. Office things are never sent.
+  `pi/sparequota.py`, `pi/ui/hub-spare.js`. (Separate from the PC's Night jobs above, which run local commands.)
+- **Marked-up photos.** Photo notes have a **Mark up** button. Type what to point at ("question 3", "the resistor")
+  and the brain that sees photos draws boxes round it, or drag on the photo to draw a box yourself. Tap a box to
+  remove it. Same privacy rule as reading photos: office photos never go to an online brain.
+  `pi/photomarks.py`, `pi/ui/hub-marks.js`.
+- **Fixed:** `hub-study-plus.js` never loaded (a name clash with `hub-island.js`), so its screens were missing.

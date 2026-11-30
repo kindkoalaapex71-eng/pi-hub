@@ -26,6 +26,8 @@ import pages
 import planner
 import sites
 import study
+import workspace
+import pulses
 import cards
 
 PRESETS = {
@@ -418,6 +420,8 @@ def context_line(c, project, screen, now=None, style=""):
     d = datetime.datetime.fromtimestamp(now or time.time())
     line = (f"[Now: {d.strftime('%A %d %B %Y, %I:%M %p')}. On screen: {screen or 'Home'}." + (f" Current class or project: {project!r}." if project else "")
             + STYLES.get(style, "") + "]")
+    import smarts  # lessons Hari approved and what he's working on now (pi/smarts.py; never a window title, fails quietly)
+    line += ("\n" + smarts.context_text(c, project)).rstrip()
     facts = memory_block(c, project)
     return line + (f"\n[Things the user asked you to remember:\n{facts}]" if facts else "") + "\n"
 
@@ -440,8 +444,9 @@ async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", 
         if isinstance(m, dict) and m.get("role") in ("user", "assistant") and str(m.get("content") or "").strip():
             messages.append({"role": m["role"], "content": str(m["content"])[:1500]})
     messages.append({"role": "user", "content": lead + str(text)[:4000]})
-    state = {"go": [], "remembered": [], "proposals": [], "sources": {}, "did": [], "left_out": 0, "tin": 0, "tout": 0, "prepared": False, "cards": []}
-    tools = [t for t in list(base_tools) + TOOLS + MORE_TOOLS + [cards.TOOL] if only is None or t["function"]["name"] in only]
+    state = {"go": [], "remembered": [], "proposals": [], "sources": {}, "did": [], "left_out": 0, "tin": 0, "tout": 0, "prepared": False,
+             "workspaces": [], "cards": [], "app": app}
+    tools = [t for t in list(base_tools) + TOOLS + MORE_TOOLS + [workspace.TOOL, pulses.TOOL, cards.TOOL] if only is None or t["function"]["name"] in only]
     reply = ""
     wait = 900 if b["local"] else 240                       # a brain on your own computer can be slow to start; an online one that's silent this long is stuck
     async def on_delta(raw):                                 # the answer so far, as it's being written
@@ -490,10 +495,17 @@ async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", 
         reply = " ".join(bits) or "I couldn't work that one out. Try saying it another way."
     return {"reply": reply, "proposals": state["proposals"], "go": state["go"], "remembered": state["remembered"],
             "sources": list(state["sources"].values())[:8], "left_out": OFFICE_NOTE if state["left_out"] else "",
-            "prepared": state["prepared"], "brain": b["name"], "did": state["did"], "cards": state["cards"]}
+            "prepared": state["prepared"], "brain": b["name"], "did": state["did"], "workspaces": state["workspaces"], "cards": state["cards"]}
 
 
 async def one_tool(db, base_tool, name, args, project, tabs, state, office, auto=False):
+    if name == "open_workspace" and state.get("app") is not None:      # tabs for a task: shown with an Open them tap (pi/workspace.py)
+        card, said = await workspace.from_assistant(state["app"], db, args, project)
+        state["workspaces"].append(card)
+        return said
+    if name == "schedule_checkin":                                    # "I'll check Thursday": really put on the list (pi/pulses.py)
+        with db() as c:
+            return pulses.from_assistant(c, args, state)
     if name in ASK_FIRST:
         with db() as c:
             p = propose(c, name, args, project or "General")

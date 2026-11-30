@@ -35,13 +35,14 @@ LLAMA_DIR="$HOME/llama.cpp"
 
 echo "== 1/6 System packages =="
 sudo apt-get update
-sudo apt-get install -y python3-venv curl git cmake build-essential espeak-ng pulseaudio-utils unzip alsa-utils fonts-noto-color-emoji
+sudo apt-get install -y python3-venv curl git cmake build-essential espeak-ng pulseaudio-utils unzip alsa-utils ffmpeg fonts-noto-color-emoji
 sudo apt-get install -y chromium || sudo apt-get install -y chromium-browser
 BROWSER="$(command -v chromium || command -v chromium-browser)"
 
 echo "== 2/6 Python environment =="
 python3 -m venv .venv
 .venv/bin/pip install --quiet --upgrade pip aiohttp pypdf fsrs
+.venv/bin/pip install --quiet gpiozero lgpio || echo "The talk button's GPIO library didn't install; everything else still works."
 
 echo "== 3/6 Tailscale =="
 if ! command -v tailscale >/dev/null; then curl -fsSL https://tailscale.com/install.sh | sh; fi
@@ -82,6 +83,21 @@ if [ ! -f "models/$MODEL_FILE" ]; then
   mv "models/$MODEL_FILE.part" "models/$MODEL_FILE"
 fi
 
+# Offline voice: whisper.cpp with the small English model, so the mic still works with no internet (OFFLINE_VOICE=0 skips it).
+WHISPER_DIR="$HOME/whisper.cpp"; WHISPER_BIN="$WHISPER_DIR/build/bin/whisper-server"; WHISPER_MODEL="ggml-base.en.bin"
+if [ "${OFFLINE_VOICE:-1}" != "0" ]; then
+  echo "== Offline voice: whisper.cpp + $WHISPER_MODEL =="
+  if ! "$WHISPER_BIN" --help >/dev/null 2>&1; then
+    [ -d "$WHISPER_DIR" ] || git clone --depth 1 https://github.com/ggml-org/whisper.cpp "$WHISPER_DIR"
+    cmake -S "$WHISPER_DIR" -B "$WHISPER_DIR/build" -DCMAKE_BUILD_TYPE=Release -DWHISPER_BUILD_TESTS=OFF || true
+    cmake --build "$WHISPER_DIR/build" --target whisper-server -j"$(nproc)" || echo "Offline voice didn't build; the mic will still work online."
+  fi
+  if [ ! -f "models/$WHISPER_MODEL" ]; then
+    curl -fL --retry 3 -o "models/$WHISPER_MODEL.part" "https://huggingface.co/ggerganov/whisper.cpp/resolve/main/$WHISPER_MODEL" \
+      && mv "models/$WHISPER_MODEL.part" "models/$WHISPER_MODEL" || echo "Couldn't download the offline voice model."
+  fi
+fi
+
 echo "== 5/6 Settings =="
 if [ ! -f config.json ]; then
   python3 - <<'PY'
@@ -96,6 +112,25 @@ fi
 
 echo "== 6/6 Start on boot =="
 mkdir -p ~/.config/systemd/user ~/.config/autostart
+# Offline voice. --convert lets it take the browser's recordings (needs ffmpeg). Only listens on this Pi.
+if [ -x "$WHISPER_BIN" ] && [ -f "$APP_DIR/models/$WHISPER_MODEL" ]; then
+cat > ~/.config/systemd/user/hub-voice.service <<EOF
+[Unit]
+Description=Research Hub offline voice (whisper.cpp)
+
+[Service]
+WorkingDirectory=$WHISPER_DIR
+ExecStart=$WHISPER_BIN -m $APP_DIR/models/$WHISPER_MODEL -t 3 --convert --host 127.0.0.1 --port 8081
+Nice=5
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now hub-voice.service || true
+fi
 # The local brain. 4 threads = all Pi 5 cores; 8k tokens of context.
 cat > ~/.config/systemd/user/brain-llm.service <<EOF
 [Unit]

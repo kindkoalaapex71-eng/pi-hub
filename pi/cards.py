@@ -40,8 +40,12 @@ class CardError(Exception):
     pass
 
 
-def _row(text, sub="", tone=""):
-    return {"text": " ".join(str(text).split())[:140], "sub": " ".join(str(sub).split())[:140], "tone": tone}
+def _row(text, sub="", tone="", act=None):
+    """act: {"what": "task" or "deadline", "id"} puts a Done button on the row (your own things only, never school pages)."""
+    out = {"text": " ".join(str(text).split())[:140], "sub": " ".join(str(sub).split())[:140], "tone": tone}
+    if act:
+        out["act"] = act
+    return out
 
 
 def _real_project(c, name):
@@ -67,7 +71,9 @@ def build(c, kind, project="", days=7, now=None):
         except (TypeError, ValueError):
             days = 7
         title = f"Due in the next {days} days" + (f": {proj}" if proj else "")
-        rows = [_row(x["title"], " · ".join(b for b in (x.get("project"), x.get("when")) if b), "late" if x.get("late") else "")
+        mine = {(d["title"].lower(), d["project"]): d["id"] for d in planner.deadlines(c, proj or None)}     # work found on school pages has no Done here
+        rows = [_row(x["title"], " · ".join(b for b in (x.get("project"), x.get("when")) if b), "late" if x.get("late") else "",
+                     None if x.get("found") or (x["title"].lower(), x.get("project")) not in mine else {"what": "deadline", "id": mine[(x["title"].lower(), x.get("project"))]})
                 for x in assistant.due_list(c, days, proj or None, now)]
         empty, route = f"Nothing is due in the next {days} days.", ([realm, proj, "deadlines"] if realm == "school" else [])
     elif kind == "grades":
@@ -89,7 +95,7 @@ def build(c, kind, project="", days=7, now=None):
     elif kind == "tasks":
         title = "Tasks"
         t = planner.tasks(c)
-        rows = [_row(x["title"], {"now": "Now", "next": "Next", "later": "Later"}[col]) for col in ("now", "next", "later") for x in t[col]]
+        rows = [_row(x["title"], {"now": "Now", "next": "Next", "later": "Later"}[col], "", {"what": "task", "id": x["id"]}) for col in ("now", "next", "later") for x in t[col]]
         empty = "The task list is empty."
     elif kind == "notes":
         if not proj:
@@ -112,3 +118,28 @@ def from_assistant(c, args, project, state):
         cards.append(card)
     return {"shown": True, "rows_on_screen": len(card["rows"]) + card["more"],
             "note": "The user can see it. Do not repeat what is on it." if card["rows"] else "The card is empty: " + card["empty"]}
+
+
+def act(c, what, rid, undo=None, now=None):
+    """The Done button on a card row, and its Undo. Returns {"said", "undo"}: undo is what to send back to take it back."""
+    now = now or time.time()
+    try:
+        rid = int(rid)
+    except (TypeError, ValueError):
+        raise CardError("That row is gone")
+    if what == "task":
+        r = c.execute("SELECT title, col FROM tasks WHERE id = ?", (rid,)).fetchone()
+        if not r:
+            raise CardError("That task is gone")
+        if undo is not None:
+            planner.move_task(c, rid, undo if undo in ("now", "next", "later") else "next")
+            return {"said": f'Put back: {r["title"]}', "undo": None}
+        planner.move_task(c, rid, "done")
+        return {"said": f'Done: {r["title"]}', "undo": r["col"]}
+    if what == "deadline":
+        r = c.execute("SELECT title FROM deadlines WHERE id = ?", (rid,)).fetchone()
+        if not r:
+            raise CardError("That deadline is gone")
+        c.execute("UPDATE deadlines SET done = ? WHERE id = ?", (None if undo is not None else now, rid))
+        return {"said": ("Put back: " if undo is not None else "Done: ") + r["title"], "undo": None if undo is not None else "x"}
+    raise CardError("That row has no button")

@@ -10,6 +10,13 @@ honest version of it: you say when each plan resets and how many asks it may spe
 skips a plan that already hit its limit, and it stops the moment a plan says it is at its limit.
 
 Office things are never sent: these are online brains.
+
+Real allowance: when Claude Code's status line runs tools/claude_statusline.py on the PC, the hub knows the plan's
+5-hour and 7-day % used and when each resets; for Codex it reads the same numbers from Codex's own session logs
+(GET /api/ai-limits). Then that brain's reset time comes from
+there instead of the hand-entered one, and it only spends when there is something spare: the 5-hour window is under
+SPARE_UNDER % and the week is under WEEK_KEEP % (spending a 5-hour leftover also uses up the week). It still spends
+at most the plan's asks, once per DAY_GAP. With no snapshot, or an old one, the hand-entered time is used as before.
 """
 import asyncio
 import datetime
@@ -28,6 +35,30 @@ LEAD = 90 * 60            # how long before the reset the hub may start
 MAX_ASKS = 10
 EVERY = 600               # how often the loop looks
 DAY = 86400
+
+PLAN_ENGINES = {"cli:claude": "claude", "cli:codex": "codex"}   # brains whose real allowance the PC can see
+SPARE_UNDER = 80             # % of the 5-hour window: at or above it there's nothing spare to spend
+WEEK_KEEP = 90               # % of the week: at or above it, the rest of the week is kept for Hari
+DAY_GAP = 20 * 3600          # with real 5-hour resets, still spend the plan's asks at most once a night
+LIMITS_EVERY = 300           # how often the snapshot is fetched from the hub
+LENGTH = {"five_hour": 5 * 3600, "seven_day": 7 * 86400}
+
+
+def _length(name):
+    """Seconds in a window: five_hour, seven_day, or window_<minutes> (Codex can have e.g. a 30-day window)."""
+    if name in LENGTH:
+        return LENGTH[name]
+    if name.startswith("window_") and name[7:].isdigit():
+        return int(name[7:]) * 60
+    return None
+
+
+def _label(name):
+    if name == "seven_day":
+        return "week"
+    n = _length(name) or 0
+    return f"{n / 86400:g}-day window" if n >= 86400 else f"{n / 3600:g}-hour window"
+_limits = {"at": 0.0, "data": None}
 
 
 class SpareError(Exception):
@@ -67,17 +98,89 @@ def next_reset(resets, now=None):
     return at.timestamp()
 
 
+def _pct(x):
+    try:
+        return float(x)
+    except (TypeError, ValueError):
+        return None
+
+
+def plan_windows(now=None, data=None, tool="claude"):
+    """One tool's current windows from the last answer the hub gave: {"five_hour": {"used", "resets_at"}, ...}.
+    tool is "claude" (status line snapshot) or "codex" (its session logs). A window counts only while its reset is
+    still ahead and the hub hasn't marked it stale. {} when there's nothing (the old hand-entered way)."""
+    now = now or time.time()
+    data = _limits["data"] if data is None else data
+    if isinstance(data, dict) and "ok" in data and tool == "claude":
+        pass                                            # an old hub's /api/claude-limits answer
+    elif isinstance(data, dict):
+        data = data.get(tool)
+    if not isinstance(data, dict) or not data.get("ok"):
+        return {}
+    out = {}
+    for name, w in (data.get("windows") or {}).items():
+        length = _length(name)
+        if not length or not isinstance(w, dict) or w.get("stale"):
+            continue
+        used, resets = _pct(w.get("used")), _pct(w.get("resets_at"))
+        if used is not None and resets and now < resets <= now + length + 60:
+            out[name] = {"used": used, "resets_at": resets}
+    return out
+
+
+def plan_hold(windows, ran_for, reset):
+    """Why the real allowance says not to spend now, or "" when it's fine."""
+    five = windows.get("five_hour")
+    if five and five["used"] >= SPARE_UNDER:
+        return f"Nothing spare: the 5-hour allowance is {five['used']:g}% used"
+    for name, w in sorted(windows.items(), key=lambda x: -(_length(x[0]) or 0)):
+        if name != "five_hour" and w["used"] >= 100:
+            return f"At its plan limit: the {_label(name)} is used up"
+        if name != "five_hour" and w["used"] >= WEEK_KEEP:
+            return f"Keeping the rest of the {_label(name)}: it's {w['used']:g}% used"
+    if ran_for and reset and reset - ran_for < DAY_GAP:
+        return "Already used spare allowance tonight"
+    return ""
+
+
+async def refresh_limits(app, force=False):
+    """Fetch Claude's and Codex's allowance from the hub (GET /api/ai-limits; an older hub only has
+    /api/claude-limits), at most every LIMITS_EVERY seconds. The PC being off just leaves the last answer in place;
+    its windows lapse on their own once they reset."""
+    if not force and time.time() - _limits["at"] < LIMITS_EVERY:
+        return _limits["data"]
+    _limits["at"] = time.time()
+    try:
+        got = await app["hub_call"](app, "GET", "/api/ai-limits", timeout=10)
+    except Exception:
+        try:
+            got = {"claude": await app["hub_call"](app, "GET", "/api/claude-limits", timeout=10)}
+        except Exception:
+            return _limits["data"]
+    if isinstance(got, dict):
+        _limits["data"] = got
+    return _limits["data"]
+
+
 def settings(c, now=None):
     now = now or time.time()
     rows = {r["engine"]: dict(r) for r in c.execute("SELECT * FROM spare_set")}
     out = []
     for engine in brainhealth.DEFAULT_ORDER:
         r = rows.get(engine, {})
-        reset = next_reset(r.get("resets"), now)
+        reset, source, hold, plan = next_reset(r.get("resets"), now), "hand", "", None
+        if engine in PLAN_ENGINES:
+            windows = plan_windows(now, tool=PLAN_ENGINES[engine])
+            if windows.get("five_hour"):
+                reset, source = windows["five_hour"]["resets_at"], "plan"
+            if windows:         # with only the week known, the hand time stays, but a nearly used week still holds
+                hold = plan_hold(windows, r.get("ran_for"), reset)
+                plan = {k: {"used": v["used"], "resets_at": v["resets_at"]} for k, v in windows.items()}
         bad = brainhealth.out(c, engine, now)
         out.append({"engine": engine, "name": brainhealth.name(engine), "on": bool(r.get("is_on")), "resets": r.get("resets") or "", "asks": int(r.get("asks") or 3),
                     "next_reset": reset, "starts": reset - LEAD if reset else None, "ran_for": r.get("ran_for"),
-                    "state": brainhealth.LABEL.get(bad["state"], "Ready") if bad else "Ready", "why": brainhealth.why(bad, now) if bad else ""})
+                    "state": brainhealth.LABEL.get(bad["state"], "Ready") if bad else "Ready", "why": brainhealth.why(bad, now) if bad else "",
+                    "source": source, "hold": hold, "plan": plan})
     return out
 
 
@@ -136,7 +239,8 @@ def guide_jobs(c, now=None):
 def due(c, now=None):
     """The brains whose reset is close enough to start, that are on, fine to ask, and haven't run for this reset yet."""
     now = now or time.time()
-    return [s for s in settings(c, now) if s["on"] and s["next_reset"] and now >= s["starts"] and s["ran_for"] != s["next_reset"] and s["state"] == "Ready"]
+    return [s for s in settings(c, now) if s["on"] and s["next_reset"] and now >= s["starts"] and s["ran_for"] != s["next_reset"] and s["state"] == "Ready"
+            and not s["hold"]]
 
 
 def job_prompt(c, job):
@@ -244,6 +348,7 @@ def _answer(request, fn):
 
 
 async def api_view(request):
+    await refresh_limits(request.app)
     with request.app["db"]() as c:
         return web.json_response(view(c))
 
@@ -265,6 +370,7 @@ async def api_remove(request):
 async def api_run(request):
     """Run now for one brain, whatever the time. It still spends no more than its asks."""
     b = await _body(request)
+    await refresh_limits(request.app)
     with request.app["db"]() as c:
         s = next((x for x in settings(c) if x["engine"] == b.get("engine")), None)
     if not s:
@@ -280,6 +386,7 @@ async def loop(app):
     await asyncio.sleep(float(app["cfg"].get("spare_start", 180)))
     while True:
         try:
+            await refresh_limits(app)
             await run(app)
         except Exception as e:
             print(f"[spare] problem: {type(e).__name__}: {e}")

@@ -31,9 +31,11 @@ import t3code
 import factory_pc
 import activity_pc
 import ccusage_pc      # Claude Code usage from the PC's own logs (hub/ccusage_pc.py)
+import ccsessions_pc   # Claude Code sessions board, read only (hub/ccsessions_pc.py)
 import nightjobs       # the night jobs list and last run (hub/nightjobs.py)
 import apianything_pc  # api-anything bridge for the Pi's Any site app (hub/apianything_pc.py)
 import connects_pc    # pages connected from Chrome's Coco bubble, and saved sign-ins (hub/connects_pc.py)
+import learn_pc        # LearnHarness, one tutor per realm, started on demand (hub/learn_pc.py)
 
 HERE = Path(__file__).parent
 if sys.stdout is None:
@@ -1102,12 +1104,15 @@ def make_app():
         web.post("/api/code/runs/{id}/stop", api_code_stop),
         *factory_pc.routes(),                    # Factory worktrees (hub/factory_pc.py)
         *ccusage_pc.routes(),                    # GET /api/claude-usage
+        *ccsessions_pc.routes(),                 # GET /api/claude-sessions (read only, metadata only)
         *nightjobs.routes(),                     # GET /api/night-jobs (read only)
         *apianything_pc.routes(),                # /api/aa/*: ticked, read-only api-anything calls
+        *learn_pc.routes(),                      # /api/learn/*: start, status, stop
         web.post("/api/tasks/{id}/run", api_task_run),
         web.get("/api/task-runs", api_task_runs),
         web.get("/api/task-runs/{id}/screenshot", api_task_shot),
     ])
+    learn_pc.setup(app)                          # stops the tutors it started when the hub closes
     connects_pc.setup(app, TOKEN)                # saved sign-ins on 127.0.0.1:8795 only (hub/connects_pc.py)
     activity_pc.setup(app)                       # the activity sensor, OFF until Hari turns it on (hub/activity_pc.py)
     return app

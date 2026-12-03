@@ -19,6 +19,13 @@
 #   - Each job has a timeout; a job that runs over is stopped with everything it started.
 #   - One run at a time (night_runs/running.lock).
 #   - Results go to night_runs/runs.jsonl (last RUNS_KEEP runs, output tails only). GET /api/night-jobs shows them.
+#   - Waits while the PC is busy: before each job, if the CPU is over CPU_BUSY %, it checks again every CHECK_EVERY
+#     seconds and gives up after CPU_MAX_WAIT; the job (and the ones after it) are then logged as "held", not run.
+#     It never stops or kills anything to make room.
+#   - Waits while the Claude plan is nearly used up: when the allowance snapshot (claude_limits.py, from the status
+#     line) shows the 5-hour window at ALLOWANCE_HOLD % or more, it waits for that window to reset if that's within
+#     ALLOWANCE_MAX_WAIT, and otherwise holds the jobs. A job with "hold_for_allowance": false skips this check.
+#     No snapshot, or an old one, means no allowance hold.
 
 import argparse
 import datetime
@@ -35,6 +42,8 @@ from pathlib import Path
 
 from aiohttp import web
 
+import claude_limits
+
 HERE = Path(__file__).parent
 JOBS_FILE = HERE / "nightjobs.json"
 DATA = HERE / "night_runs"
@@ -42,6 +51,20 @@ RUNS_KEEP = 60
 OUTPUT_KEEP = 6000
 LOCK_STALE = 12 * 3600
 ROOT = HERE.parent.parent            # C:\Users\sokku\KindKoalas
+
+
+def _env_num(name, default):
+    try:
+        return float(os.environ.get(name) or default)
+    except ValueError:
+        return float(default)
+
+
+CPU_BUSY = _env_num("PIHUB_NIGHT_CPU_BUSY", 80)                # % CPU above which the PC counts as busy
+ALLOWANCE_HOLD = _env_num("PIHUB_NIGHT_ALLOWANCE_HOLD", 85)    # % of the 5-hour Claude window
+CHECK_EVERY = 60
+CPU_MAX_WAIT = 45 * 60
+ALLOWANCE_MAX_WAIT = 75 * 60
 
 DEFAULT_JOBS = [
     {"id": "office_tests", "name": "Office test suite", "enabled": True,
@@ -127,6 +150,83 @@ def _stop_tree(proc):
             proc.kill()
 
 
+def _cpu_times():
+    """(busy, total) CPU time since boot, or None where it can't be read. Standard library only."""
+    if os.name == "nt":
+        import ctypes
+        idle, kernel, user = ctypes.c_ulonglong(), ctypes.c_ulonglong(), ctypes.c_ulonglong()
+        if not ctypes.windll.kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+            return None
+        total = kernel.value + user.value                 # kernel time includes idle time
+        return total - idle.value, total
+    try:
+        f = [int(x) for x in Path("/proc/stat").read_text().splitlines()[0].split()[1:]]
+    except (OSError, ValueError, IndexError):
+        return None
+    idle = f[3] + (f[4] if len(f) > 4 else 0)
+    return sum(f) - idle, sum(f)
+
+
+def cpu_percent(sample=1.0):
+    """How busy the whole CPU was over `sample` seconds, 0-100, or None if it can't be told."""
+    a = _cpu_times()
+    time.sleep(sample)
+    b = _cpu_times()
+    if not a or not b or b[1] <= a[1]:
+        return None
+    return round(100.0 * (b[0] - a[0]) / (b[1] - a[1]), 1)
+
+
+# Swapped out by the tests, so they don't wait or depend on how busy the machine is.
+_cpu = cpu_percent
+_sleep = time.sleep
+_clock = time.time
+
+
+def _allowance():
+    """The 5-hour Claude window from the status line snapshot, or None (no snapshot, or it's old)."""
+    return claude_limits.current(claude_limits.read(), _clock()).get("five_hour")
+
+
+def wait_until_free(job, say=None):
+    """Wait while the PC is busy or the Claude allowance is nearly used. Never stops anything.
+    -> (go, waited_seconds, notes): go False means give up and hold the job."""
+    start, notes, said = _clock(), [], set()
+
+    def note(key, text):
+        if key not in said:
+            said.add(key)
+            notes.append(text)
+            if say:
+                say(f"[night] {job['id']}: {text}")
+
+    while True:
+        now = _clock()
+        waited = now - start
+        five = _allowance() if job.get("hold_for_allowance") is not False else None
+        if five and five["used"] >= ALLOWANCE_HOLD:
+            resets_in = five["resets_at"] - now
+            if waited + resets_in > ALLOWANCE_MAX_WAIT:
+                note("allow-give-up", f"Claude's 5-hour allowance is at {five['used']:g}% (hold at {ALLOWANCE_HOLD:g}%) and "
+                                      f"doesn't reset for {resets_in / 60:.0f} min, so this job was held, not run.")
+                return False, round(waited, 1), notes
+            note("allow", f"waiting: Claude's 5-hour allowance is at {five['used']:g}%, it resets in {resets_in / 60:.0f} min")
+            _sleep(max(1.0, min(CHECK_EVERY, resets_in + 5)))
+            continue
+        cpu = _cpu()
+        if cpu is not None and cpu > CPU_BUSY:
+            if waited >= CPU_MAX_WAIT:
+                note("cpu-give-up", f"The PC stayed busy (CPU {cpu:g}%, over {CPU_BUSY:g}%) for {waited / 60:.0f} min, "
+                                    "so this job was held, not run. Nothing was stopped.")
+                return False, round(waited, 1), notes
+            note("cpu", f"waiting: the PC is busy (CPU {cpu:g}%, over {CPU_BUSY:g}%); checking every {CHECK_EVERY} s")
+            _sleep(CHECK_EVERY)
+            continue
+        if notes and say:
+            say(f"[night] {job['id']}: free after {waited / 60:.1f} min")
+        return True, round(waited, 1), notes
+
+
 def run_job(job):
     started = time.time()
     out = {"id": job["id"], "name": job.get("name") or job["id"], "started": started}
@@ -181,10 +281,21 @@ def run_all(only=None, say=None):
     _take_lock()
     run = {"id": uuid.uuid4().hex[:8], "started": time.time(), "jobs": []}
     try:
+        held = None                     # once one job gives up waiting, the rest are held for the same reason
         for job in jobs:
             if say:
                 say(f"[night] {job['id']} ...")
-            res = run_job(job)
+            if held is None and not problem(job):
+                go, waited, notes = wait_until_free(job, say)
+                if not go:
+                    held = notes[-1] if notes else "Held."
+            else:
+                waited, notes = 0.0, []
+            if held is not None:
+                res = {"id": job["id"], "name": job.get("name") or job["id"], "started": time.time(), "status": "held",
+                       "seconds": 0.0, "waited": waited, "output": held}
+            else:
+                res = run_job(job) | ({"waited": waited, "note": "; ".join(notes)} if notes else {})
             run["jobs"].append(res)
             if say:
                 say(f"[night] {job['id']}: {res['status']} in {res['seconds']}s")
@@ -226,6 +337,7 @@ async def api_night_jobs(request):
     if last:
         last = last | {"jobs": [j | {"output": (j.get("output") or "")[-2000:]} for j in last.get("jobs", [])]}
     return web.json_response({"jobs": jobs, "error": error, "running": running(), "last": last,
+                              "holds": {"cpu_busy": CPU_BUSY, "cpu_max_wait": CPU_MAX_WAIT, "allowance_hold": ALLOWANCE_HOLD},
                               "history": [{k: r.get(k) for k in ("id", "started", "finished", "ok")} for r in history]})
 
 
@@ -261,7 +373,9 @@ def main(argv=None):
                 return 0
             print(f"Run {last['id']} at {_when(last.get('started'))}: {'all passed' if last.get('ok') else 'not all passed'}")
             for j in last.get("jobs", []):
-                print(f"  {j['id']:<18} {j['status']:<9} {j.get('seconds', 0)}s")
+                print(f"  {j['id']:<18} {j['status']:<9} {j.get('seconds', 0)}s"
+                      + (f"  (waited {j['waited'] / 60:.0f} min)" if j.get("waited") else "")
+                      + (f"\n{'':<20}{j['output']}" if j["status"] == "held" else ""))
             return 0 if last.get("ok") else 1
         run = run_all(a.only, say=print)
         return 0 if run["ok"] else 1

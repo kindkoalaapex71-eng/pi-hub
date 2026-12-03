@@ -1,7 +1,10 @@
 # Spare allowance: jobs you queued run on a subscription's leftover asks just before it resets.
 # The subscription brain is pretend (hub/brains.ask is swapped out). Nothing real is contacted.
 
+import datetime
+import json
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -16,6 +19,11 @@ import sparequota  # noqa: E402
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "hub"))
 import brains  # noqa: E402
+import claude_limits  # noqa: E402
+import codex_limits  # noqa: E402
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "tools"))
+import claude_statusline  # noqa: E402
 
 
 class ClockTests(unittest.TestCase):
@@ -33,6 +41,7 @@ class ClockTests(unittest.TestCase):
 class SpareTests(Base):
     async def asyncSetUp(self):
         await super().asyncSetUp()
+        sparequota._limits.update(at=float("inf"), data=None)        # no allowance snapshot: the hand-entered times
         self.asked, self.replies = [], []
         self.real_ask = brains.ask
 
@@ -110,6 +119,130 @@ class SpareTests(Base):
         self.assertEqual(res["did"], ["a study guide for Unit 3 test"])
         with pi.db() as c:
             self.assertEqual(sparequota.guide_jobs(c), [])                           # it has one now
+
+
+class RealAllowanceTests(Base):
+    """Claude's reset time and holds from the status line snapshot the hub serves (GET /api/claude-limits)."""
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.tmp2 = tempfile.TemporaryDirectory()
+        self.old_file, self.old_codex = claude_limits.FILE, codex_limits.SESSIONS
+        self.codex_dir = Path(self.tmp2.name) / "codex"
+        codex_limits.SESSIONS = self.codex_dir
+        claude_limits.FILE = Path(self.tmp2.name) / "claude_limits.json"
+        sparequota._limits.update(at=0.0, data=None)
+        with pi.db() as c:
+            sparequota.save(c, "cli:claude", on=True, resets="05:00", asks=2)
+
+    async def asyncTearDown(self):
+        claude_limits.FILE, codex_limits.SESSIONS = self.old_file, self.old_codex
+        sparequota._limits.update(at=0.0, data=None)
+        self.tmp2.cleanup()
+        await super().asyncTearDown()
+
+    def snapshot(self, five=None, week=None, now=None):
+        now = now or time.time()
+        w = {}
+        if five:
+            w["five_hour"] = {"used_percentage": five[0], "resets_at": int(now + five[1])}
+        if week:
+            w["seven_day"] = {"used_percentage": week[0], "resets_at": int(now + week[1])}
+        claude_statusline.save(w, claude_limits.FILE, now=now)
+
+    def claude(self, now=None):
+        with pi.db() as c:
+            return next(s for s in sparequota.settings(c, now) if s["engine"] == "cli:claude")
+
+    async def test_no_snapshot_keeps_the_hand_entered_time(self):
+        await sparequota.refresh_limits(self.pi_server.app, force=True)
+        s = self.claude()
+        self.assertEqual(s["source"], "hand")
+        self.assertEqual(s["next_reset"], sparequota.next_reset("05:00"))
+        self.assertEqual((s["hold"], s["plan"]), ("", None))
+
+    async def test_the_real_reset_time_replaces_it(self):
+        self.snapshot(five=(30, 3600), week=(20, 3 * 86400))
+        await sparequota.refresh_limits(self.pi_server.app, force=True)
+        s = self.claude()
+        self.assertEqual(s["source"], "plan")
+        self.assertAlmostEqual(s["next_reset"], time.time() + 3600, delta=5)
+        self.assertEqual(s["plan"]["five_hour"]["used"], 30.0)
+        self.assertEqual(s["hold"], "")
+        with pi.db() as c:                                       # inside the last 90 minutes of the real window: due
+            self.assertEqual([x["engine"] for x in sparequota.due(c)], ["cli:claude"])
+        other = next(x for x in self.settings_all() if x["engine"] == "cli:codex")
+        self.assertEqual(other["source"], "hand")                # only Claude's allowance is known
+
+    def settings_all(self):
+        with pi.db() as c:
+            return sparequota.settings(c)
+
+    async def test_holds_when_nothing_is_spare_or_the_week_is_nearly_gone(self):
+        self.snapshot(five=(85, 3600))
+        await sparequota.refresh_limits(self.pi_server.app, force=True)
+        self.assertIn("Nothing spare", self.claude()["hold"])
+        with pi.db() as c:
+            self.assertEqual(sparequota.due(c), [])
+        self.snapshot(five=(10, 3600), week=(95, 86400))
+        await sparequota.refresh_limits(self.pi_server.app, force=True)
+        self.assertIn("rest of the week", self.claude()["hold"])
+        self.snapshot(week=(95, 86400))                          # only the week known: hand time, still held
+        await sparequota.refresh_limits(self.pi_server.app, force=True)
+        s = self.claude()
+        self.assertEqual(s["source"], "hand"); self.assertIn("week", s["hold"])
+
+    async def test_once_a_night_even_with_five_hour_resets(self):
+        self.snapshot(five=(10, 3600))
+        await sparequota.refresh_limits(self.pi_server.app, force=True)
+        reset = self.claude()["next_reset"]
+        with pi.db() as c:
+            c.execute("UPDATE spare_set SET ran_for = ? WHERE engine = 'cli:claude'", (reset - 5 * 3600,))
+        self.assertIn("tonight", self.claude()["hold"])
+
+    async def test_a_window_that_has_reset_falls_back(self):
+        self.snapshot(five=(10, 600))
+        await sparequota.refresh_limits(self.pi_server.app, force=True)
+        self.assertEqual(self.claude(time.time() + 700)["source"], "hand")
+
+    async def test_codex_from_its_session_logs(self):
+        now = time.time()
+        day = datetime.date.fromtimestamp(now)
+        folder = self.codex_dir / f"{day:%Y}" / f"{day:%m}" / f"{day:%d}"
+        folder.mkdir(parents=True)
+
+        def write(primary, secondary=None):
+            line = {"timestamp": datetime.datetime.fromtimestamp(now - 60, datetime.timezone.utc).isoformat(), "type": "event_msg",
+                    "payload": {"type": "token_count", "rate_limits": {"limit_id": "codex", "primary": primary, "secondary": secondary}}}
+            (folder / "rollout-x.jsonl").write_text(json.dumps(line) + "\n")
+            codex_limits._cache.update(at=0.0, key=None, data=None)
+
+        with pi.db() as c:
+            sparequota.save(c, "cli:codex", on=True, resets="05:00", asks=2)
+        write({"used_percent": 20, "window_minutes": 300, "resets_at": now + 3600},
+              {"used_percent": 30, "window_minutes": 10080, "resets_at": now + 86400})
+        await sparequota.refresh_limits(self.pi_server.app, force=True)
+        with pi.db() as c:
+            cx = next(s for s in sparequota.settings(c) if s["engine"] == "cli:codex")
+        self.assertEqual((cx["source"], cx["hold"], cx["plan"]["seven_day"]["used"]), ("plan", "", 30.0))
+        self.assertEqual(self.claude()["source"], "hand")                 # Claude has no snapshot here
+        write({"used_percent": 100, "window_minutes": 43200, "resets_at": now + 20 * 86400})   # a used-up 30-day window
+        await sparequota.refresh_limits(self.pi_server.app, force=True)
+        with pi.db() as c:
+            cx = next(s for s in sparequota.settings(c) if s["engine"] == "cli:codex")
+            self.assertEqual(cx["source"], "hand")
+            self.assertIn("plan limit", cx["hold"]); self.assertIn("30-day", cx["hold"])
+            self.assertNotIn("cli:codex", [s["engine"] for s in sparequota.due(c, cx["starts"] + 60)])
+
+    async def test_view_shows_it_and_the_pc_being_off_keeps_the_last_answer(self):
+        self.snapshot(five=(42, 3600))
+        st, v = await self.call("GET", "/api/spare")
+        self.assertEqual(st, 200)
+        b = next(x for x in v["brains"] if x["engine"] == "cli:claude")
+        self.assertEqual((b["source"], b["plan"]["five_hour"]["used"]), ("plan", 42.0))
+        await self.hub_server.close()
+        await sparequota.refresh_limits(self.pi_server.app, force=True)
+        self.assertEqual(self.claude()["source"], "plan")
 
 
 if __name__ == "__main__":

@@ -46,7 +46,7 @@ import json, sys, pathlib
 log = pathlib.Path(sys.argv[1])
 with log.open("a") as f: f.write(" ".join(sys.argv[4:]) + "\n")
 print("npm notice run ccusage")
-print(json.dumps(json.loads(sys.argv[2 if "daily" in sys.argv else 3])))
+print(json.dumps({"blocks": []}) if "blocks" in sys.argv else json.dumps(json.loads(sys.argv[2 if "daily" in sys.argv else 3])))
 """
 
 
@@ -89,18 +89,20 @@ class Usage(unittest.IsolatedAsyncioTestCase):
         calls = self.calls.read_text()
         self.assertIn("claude daily --json --offline --since", calls)
         self.assertIn("claude weekly --json --offline --last 2", calls)
+        self.assertIn("claude blocks --json --offline --recent", calls)
 
     async def test_answer_is_cached_and_fresh_reads_again(self):
         await self.h("/api/claude-usage")
-        self.assertEqual(self.ncalls(), 2)
+        self.assertEqual(self.ncalls(), 3)                                              # daily, weekly, blocks
         _, d = await self.h("/api/claude-usage")
-        self.assertTrue(d["cached"]); self.assertEqual(self.ncalls(), 2)
+        self.assertTrue(d["cached"]); self.assertEqual(self.ncalls(), 3)
+        self.assertIn("forecast", d); self.assertIn("limits", d)                       # worked out fresh, even when cached
         _, d = await self.h("/api/claude-usage?fresh=1")
-        self.assertFalse(d["cached"]); self.assertEqual(self.ncalls(), 4)
+        self.assertFalse(d["cached"]); self.assertEqual(self.ncalls(), 6)
 
     async def test_many_askers_at_once_share_one_read(self):
         await asyncio.gather(*(self.h("/api/claude-usage") for _ in range(4)))
-        self.assertEqual(self.ncalls(), 2)
+        self.assertEqual(self.ncalls(), 3)
 
     async def test_failures_are_plain_messages(self):
         ccusage_pc.BASE = [PY, "-c", "import sys; print('Error: no logs found'); sys.exit(1)"]
@@ -128,12 +130,14 @@ class Usage(unittest.IsolatedAsyncioTestCase):
 class Night(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(); t = Path(self.tmp.name)
-        self.old = nightjobs.JOBS_FILE, nightjobs.DATA
+        self.old = nightjobs.JOBS_FILE, nightjobs.DATA, nightjobs._cpu, nightjobs.claude_limits.FILE
         nightjobs.JOBS_FILE, nightjobs.DATA = t / "nightjobs.json", t / "night_runs"
+        nightjobs._cpu = lambda: 0.0                            # a quiet PC, whatever this machine is doing
+        nightjobs.claude_limits.FILE = t / "claude_limits.json"  # no allowance snapshot
         self.t = t
 
     def tearDown(self):
-        nightjobs.JOBS_FILE, nightjobs.DATA = self.old
+        nightjobs.JOBS_FILE, nightjobs.DATA, nightjobs._cpu, nightjobs.claude_limits.FILE = self.old
         self.tmp.cleanup()
 
     def jobs(self, jobs):
@@ -204,8 +208,10 @@ class Night(unittest.TestCase):
 class ThroughThePi(unittest.IsolatedAsyncioTestCase):
     async def asyncSetUp(self):
         self.tmp = tempfile.TemporaryDirectory(); t = Path(self.tmp.name)
-        self.old = nightjobs.JOBS_FILE, nightjobs.DATA
+        self.old = nightjobs.JOBS_FILE, nightjobs.DATA, nightjobs._cpu, nightjobs.claude_limits.FILE
         nightjobs.JOBS_FILE, nightjobs.DATA = t / "nightjobs.json", t / "night_runs"
+        nightjobs._cpu = lambda: 0.0                            # a quiet PC, whatever this machine is doing
+        nightjobs.claude_limits.FILE = t / "claude_limits.json"  # no allowance snapshot
         nightjobs.JOBS_FILE.write_text(json.dumps([{"id": "ok", "name": "OK", "command": [PY, "-c", "print('fine')"]},
                                                    {"id": "push", "command": ["git", "push"]}]))
         script = t / "fake.py"; script.write_text(FAKE)
@@ -220,7 +226,7 @@ class ThroughThePi(unittest.IsolatedAsyncioTestCase):
         self.http = ClientSession()
 
     async def asyncTearDown(self):
-        nightjobs.JOBS_FILE, nightjobs.DATA = self.old
+        nightjobs.JOBS_FILE, nightjobs.DATA, nightjobs._cpu, nightjobs.claude_limits.FILE = self.old
         ccusage_pc.BASE = None; ccusage_pc.cache.update(at=0.0, data=None)
         await self.http.close(); await self.pi_server.close(); await self.hub_server.close(); self.tmp.cleanup()
 

@@ -88,9 +88,16 @@ const go = (...parts) => { const next = "#/" + parts.filter((p) => p != null && 
 const every = (ms, fn) => { clearInterval(ticker); ticker = setInterval(fn, ms); };
 /* A view calls show(...) to put its content on screen; if you've already moved on, it does nothing. */
 function painter() { const mine = renderId; return (...kids) => { if (mine !== renderId) return false; paintedId = mine; fill(view, ...kids); view.classList.remove("in"); void view.offsetWidth; view.classList.add("in"); return true; }; }
+let tabAt = { base: "", i: -1 };
 function setTabs(title, pages, current, base) {
+  /* which way did you move along the tab row? the page slides in from that side (hub-motion.css) */
+  const tb = (base || []).join("/"), ti = (pages || []).findIndex(([key]) => key === current);
+  view.dataset.dir = ti >= 0 && tb === tabAt.base && tabAt.i >= 0 && ti !== tabAt.i ? (ti > tabAt.i ? "fwd" : "back") : "";
+  if (ti >= 0) tabAt = { base: tb, i: ti };
   fill($("tabs"), title ? h("span", { className: "title", textContent: title }) : null,
-    (pages || []).map(([key, name, badge]) => h("button", { type: "button", className: "tab" + (key === current ? " on" : ""), onclick: () => go(...base, key) }, name, badge ? h("b", { textContent: String(badge) }) : null)));
+    (pages || []).map(([key, name, badge]) => h("button", { type: "button", className: "tab" + (key === current ? " on" : ""), onclick: () => go(...base, key) }, name, badge ? h("b", { textContent: String(badge) }) : null)),
+    /* every class, project, repo and the office gets the tutor, in that realm's colours */
+    title && base && LEARN_REALMS.includes(base[0]) ? h("button", { type: "button", className: "tab learn", title: "Learn it step by step with LearnHarness", onclick: () => openLearn(base[0], base[0] === "office" ? "" : title) }, "Learn") : null);
 }
 function setCrumbs() {
   const out = [], r = route;
@@ -101,9 +108,13 @@ function setCrumbs() {
 async function render() {
   route = parse(); renderId++; clearInterval(ticker); ticker = null; onState = null;
   const realm = REALMS[route[0]] ? route[0] : "home";
+  const realmChanged = realm !== lastRealm, mine0 = renderId;
   if (realm !== lastRealm) { document.body.classList.remove("enter"); void document.body.offsetWidth; document.body.classList.add("enter"); lastRealm = realm; }
   if (realm !== "home") document.body.classList.remove("home-arranging");
-  document.body.dataset.realm = realm; setCrumbs(); setTabs("", [], "", []);
+  const swap = () => { document.body.dataset.realm = realm; setCrumbs(); setTabs("", [], "", []); };
+  /* a new realm cross-fades in (backdrop and top bar); the same realm, an old browser or "less motion" swaps at once */
+  if (realmChanged && document.startViewTransition && !matchMedia("(prefers-reduced-motion: reduce)").matches) { document.documentElement.dataset.nav = realm === "home" ? "out" : "in"; try { await document.startViewTransition(swap).updateCallbackDone; } catch (e) { swap(); } if (mine0 !== renderId) return; }
+  else swap();
   if (realm !== "home" && typeof recordWorldDiscovery === "function") recordWorldDiscovery(realm);
   $("dkHome").classList.toggle("on", realm === "home");
   const mine = renderId;                 // a page that takes a moment says so, instead of leaving the last page up
@@ -340,13 +351,26 @@ function openApps() {
 $("dkApps").onclick = () => sheetName === "apps" ? closeSheet() : openApps();
 
 /* ---------- LearnHarness: the AI tutor running on the PC, shown full screen ---------- */
-function openLearn() {
-  openSheet("learn", "LearnHarness", async (body, tools) => {
-    const d = await api("/api/learn");
+const LEARN_REALMS = ["school", "research", "coding", "office"];
+const LEARN_START = { school: (t) => `Help me understand this in ${t}: `, research: (t) => `Help me understand this part of ${t}: `, coding: (t) => `Help me understand how ${t} works: `, office: () => "" };
+function openLearn(realm, about) {
+  if (!LEARN_REALMS.includes(realm)) realm = LEARN_REALMS.includes(document.body.dataset.realm) ? document.body.dataset.realm : "school";
+  const topic = about ? LEARN_START[realm](about) : "";
+  const q = "/api/learn?realm=" + realm + (topic ? "&topic=" + encodeURIComponent(topic) : "");
+  openSheet("learn", "LearnHarness · " + (REALMS[realm] || realm), async (body, tools) => {
+    let d = await api(q);
+    for (let i = 0; i < 45 && d.url && !d.up && d.starting && sheetName === "learn"; i++) {   // the PC hub is starting it
+      fill(body, empty("Starting your tutor", "Your PC is starting LearnHarness. This takes a few seconds the first time."));
+      await new Promise((done) => setTimeout(done, 2000));
+      d = await api(q);
+    }
+    if (sheetName !== "learn") return;
+    if (d.error) return fill(body, empty("LearnHarness can't start yet", d.error, btn("Try again", "main", () => openLearn(realm, about))));
     if (!d.url) return fill(body, empty("LearnHarness isn't set up", "Add its address under Connect > Settings > LearnHarness, or set the PC hub address first.", btn("Open Connect", "main", () => { location.href = "/connectors"; })));
-    if (!d.up) return fill(body, empty("Can't reach LearnHarness", `It runs on your PC at ${d.url}. Make sure the PC is on and LearnHarness is started, then try again.`, btn("Try again", "main", () => openLearn())));
-    const frame = h("iframe", { src: d.url, title: "LearnHarness", allow: "microphone; clipboard-read; clipboard-write; fullscreen", style: "flex:1;width:100%;min-height:0;border:0;border-radius:14px;background:#fff" });
-    fill(tools, btn("Reload", "sm", () => { frame.src = d.url; }));
+    if (!d.up) return fill(body, empty("Can't reach LearnHarness", `It runs on your PC at ${d.url}. Make sure the PC and its hub are on, then try again.`, btn("Try again", "main", () => openLearn(realm, about))));
+    const src = d.open || d.url;
+    const frame = h("iframe", { src, title: "LearnHarness", allow: "microphone; clipboard-read; clipboard-write; fullscreen", style: "flex:1;width:100%;min-height:0;border:0;border-radius:14px;background:#fff" });
+    fill(tools, btn("New lesson", "sm", () => { frame.src = d.url + "/chat/new"; }), btn("Practice", "sm", () => { frame.src = d.url + "/chat/new?mode=practice"; }), btn("My lessons", "sm", () => { frame.src = d.url + "/"; }));
     body.style.padding = "0 12px 12px"; fill(body, frame);
   }, { full: true });
 }
@@ -410,7 +434,7 @@ function openIdeas() {
         labState.breeding === i.id ? h("div", { className: "row" }, h("b", { className: "grow", textContent: "Now tap the creature to breed it with." }), btn("Never mind", "sm", async () => { labState.breeding = null; load(); }))
           : h("div", { className: "row" }, btn("Breed", "sm main", async () => { if (d.ideas.length < 2) return toast("Hatch another idea first", "bad"); labState.breeding = i.id; load(); }), btn("Mutate", "sm", async () => step(`/api/ideas/${i.id}/branch`, {}, "Three new takes are hatching…")),
             i.has_brief ? btn("Open brief", "sm", async () => { labState.brief = await api(`/api/ideas/${i.id}/brief`); load(); }) : btn("Make a brief", "sm", async () => step(`/api/ideas/${i.id}/brief`, {}, "Writing the brief…")),
-            btn("Release", "sm danger", async () => { if (confirm(`Release "${i.title}"? It leaves the lab for good.`)) { await api(`/api/ideas/${i.id}/delete`, {}); labState.pick = null; load(); } })));
+            btn("Release", "sm danger", async () => { if (await holdOk(`Release "${i.title}"? It leaves the lab for good.`)) { await api(`/api/ideas/${i.id}/delete`, {}); labState.pick = null; load(); } })));
       const field = h("div", { className: "lab-field" });
       fill(body, topBox, field, card);
       requestAnimationFrame(() => {
@@ -476,7 +500,7 @@ function studyTool(box, project, isCurrent) {
         h("h3", { className: "grow", textContent: { working: `${j.engine} is making your ${JOB_WORDS[j.kind]}…`, confirm: `Your ${JOB_WORDS[j.kind]} is waiting for you to tap Send`, waiting: `${j.engine} is writing your ${JOB_WORDS[j.kind]}…`, failed: `The ${JOB_WORDS[j.kind]} didn't work` }[j.status] || j.status }),
         j.status === "failed" || j.status === "working" ? btn(j.status === "failed" ? "Dismiss" : "Stop", "sm", async () => { await api(`/api/study/job/${j.id}/dismiss`, {}); load(); }) : null), j.error ? h("div", { className: "muted", textContent: j.error }) : null)),
       d.items.length ? h("div", { className: "grid two" }, d.items.map((it) => h("div", { className: "card" }, h("div", { className: "row" }, tag(JOB_WORDS[it.kind] || it.kind, "acc"), h("span", { className: "muted", textContent: [it.size, it.made_by].filter(Boolean).join(" · ") })), h("h3", { textContent: it.title }),
-        h("div", { className: "row" }, btn("Open", "main grow", async () => { open = { item: await api(`/api/study/item/${it.id}`), i: 0, flipped: false, score: 0, picked: null, order: null }; load(); }), it.kind === "cards" && typeof openRecite === "function" ? btn("Recite", "", async () => openRecite(project, await api(`/api/study/item/${it.id}`))) : null, btn("Delete", "danger", async () => { if (confirm(`Delete ${it.title}?`)) { await api(`/api/study/item/${it.id}/delete`, {}); load(); } }))))) : null);
+        h("div", { className: "row" }, btn("Open", "main grow", async () => { open = { item: await api(`/api/study/item/${it.id}`), i: 0, flipped: false, score: 0, picked: null, order: null }; load(); }), it.kind === "cards" && typeof openRecite === "function" ? btn("Recite", "", async () => openRecite(project, await api(`/api/study/item/${it.id}`))) : null, btn("Delete", "danger", async () => { if (await holdOk(`Delete ${it.title}?`)) { await api(`/api/study/item/${it.id}/delete`, {}); load(); } }))))) : null);
     if (d.jobs.some((j) => j.status === "working" || j.status === "waiting")) setTimeout(() => !open && load(), 4000);
   };
   function item() {
@@ -502,7 +526,7 @@ async function pcTool(box, isCurrent) {
   try { tasks = (await api("/api/pc/tasks")).tasks || []; runs = (await api("/api/pc/runs")).runs || []; } catch (e) { if (isCurrent()) fill(box, pcOff(e)); return; }
   if (!isCurrent()) return;
   fill(box, tasks.length ? tasks.map((t) => { const ins = {}; return h("div", { className: "card flat" }, h("div", { className: "row nowrap" }, h("div", { className: "grow" }, h("h3", { textContent: t.name }), h("div", { className: "muted", textContent: t.description })),
-    btn(t.confirm ? "Ask, then run" : "Run", "main sm", async () => { if (t.confirm && !confirm(`Run "${t.name}" on your PC?`)) return; await api(`/api/pc/tasks/${t.id}/run`, { inputs: Object.fromEntries(Object.entries(ins).map(([k, e]) => [k, e.value])) }); toast(`${t.name} is running`, "good"); setTimeout(() => pcTool(box, isCurrent), 2500); })),
+    btn(t.confirm ? "Ask, then run" : "Run", "main sm", async () => { if (t.confirm && !await holdOk(`Run "${t.name}" on your PC?`)) return; await api(`/api/pc/tasks/${t.id}/run`, { inputs: Object.fromEntries(Object.entries(ins).map(([k, e]) => [k, e.value])) }); toast(`${t.name} is running`, "good"); setTimeout(() => pcTool(box, isCurrent), 2500); })),
     (t.inputs || []).map((i) => (ins[i.name] = h("input", { className: "field", placeholder: i.label || i.name })))); }) : empty("No tasks allowed yet", "Add them to hub/tasks.json on your PC."),
     runs.slice(0, 3).map((r) => { const img = r.file ? h("img", { alt: "PC screenshot", style: "max-width:100%;border-radius:8px;border:1px solid var(--line)" }) : null;
       if (img) fetch(`${BASE}/api/pc/runs/${r.id}/screenshot`, { headers: authHeaders() }).then((x) => x.ok ? x.blob() : null).then((b) => { if (b) img.src = URL.createObjectURL(b); });

@@ -219,7 +219,7 @@
           every,
           h("span", { className: "muted small", textContent: c.checked ? "last tried " + hhmm(c.checked) : "" }),
           h("span", { style: "flex:1" }),
-          big(btn("Delete", "sm", async () => { if (confirm(`Delete the card "${c.name}"?`)) setCards(await api(`/api/aa/saved/${c.id}/delete`, {})); }))));
+          big(btn("Delete", "sm", async () => { if (await holdOk(`Delete the card "${c.name}"?`)) setCards(await api(`/api/aa/saved/${c.id}/delete`, {})); }))));
     };
     return h("div", { style: "display:grid;grid-template-columns:repeat(auto-fill,minmax(440px,1fr));gap:12px;align-items:start" }, S.cards.map(one));
   }

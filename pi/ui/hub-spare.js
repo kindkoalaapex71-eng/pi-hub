@@ -4,6 +4,7 @@
 "use strict";
 
 (() => {
+  const spareWin = (k) => k === "five_hour" ? "5 h" : k === "seven_day" ? "week" : /^window_\d+$/.test(k) ? (+k.slice(7) >= 1440 ? `${+k.slice(7) / 1440} days` : `${+k.slice(7) / 60} h`) : k;
   const when = (ts) => (ts ? new Date(ts * 1000).toLocaleString([], { weekday: "short", hour: "numeric", minute: "2-digit" }) : "");
 
   function openSpare() {
@@ -22,7 +23,9 @@
             h("label", { className: "row", style: "gap:8px;min-width:120px" }, on, h("b", { textContent: b.name })),
             h("label", { className: "row", style: "gap:6px" }, h("span", { className: "muted small", textContent: "Resets at" }), resets),
             h("label", { className: "row", style: "gap:6px" }, h("span", { className: "muted small", textContent: "Asks a night" }), asks),
-            b.state === "Ready" ? (b.on && b.starts ? h("span", { className: "muted small", textContent: "Next: " + when(b.starts) }) : null) : tag(b.why || b.state, "warn"),
+            b.state === "Ready" ? (b.hold ? tag(b.hold, "warn") : b.on && b.starts ? h("span", { className: "muted small", textContent: "Next: " + when(b.starts) }) : null) : tag(b.why || b.state, "warn"),
+            b.plan ? h("span", { className: "muted small", title: b.engine === "cli:codex" ? "From Codex's own session logs on the PC" : "From Claude Code's status line on the PC",
+              textContent: Object.entries(b.plan).map(([k, w]) => `${spareWin(k)}: ${Math.round(w.used)}% used, resets ${when(w.resets_at)}`).join(" · ") + (b.source === "plan" ? " (real reset time)" : "") }) : null,
             btn("Run now", "sm", send("/api/spare/run", { engine: b.engine })));
         };
         const ask = h("input", { className: "field", placeholder: "Turn my chem notes into a one page review", maxLength: 600, ariaLabel: "Job" });

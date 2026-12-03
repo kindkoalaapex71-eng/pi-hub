@@ -74,7 +74,7 @@ VIEWS.school = async (r, show) => {
     const box = scroll();
     show(cols("1fr 290px", col(box), col(timerCard(), h("div", { className: "card" }, lab("Stuck on something hard?"),
       h("div", { className: "muted", textContent: "LearnHarness finds where your understanding stops and teaches from there, one step at a time." }),
-      btn("Learn it with LearnHarness", "main", () => openLearn())))));
+      btn("Learn it with LearnHarness", "main", () => openLearn("school", cls))))));
     return studyTool(box, cls, live);
   }
   const q = h("input", { className: "field grow", placeholder: `Ask anything about ${cls}`, autocomplete: "off" }), out = scroll();
@@ -276,7 +276,7 @@ async function askFlow(project, fid, show, live) {
       f.status === "running" ? btn("Stop", "danger", async () => { await api(`/api/flows/${fid}/stop`, {}); load(true); }) : null,
       f.status === "done" ? btn("Reading mode", "", async () => { const done = f.replies.filter((x) => x.status === "done"); openReader([...(f.digest ? [{ title: "In short", text: [f.digest.summary, "", "They agree:", ...f.digest.agree.map((x) => "• " + x), "", "They disagree:", ...f.digest.disagree.map((x) => "• " + x), "", "Still unknown:", ...f.digest.unknown.map((x) => "• " + x)].join("\n") }] : []), ...done.map((x) => ({ title: `${x.name} · ${f.steps[x.step].label}`, text: x.text }))], 0, f.digest && f.digest.terms); }) : null,
       ...more, f.status !== "review" && f.status !== "running" ? btn("Ask another", f.ready_to_close ? "" : "main", async () => go("research", project, "ask")) : null,
-      f.status !== "running" ? btn("Delete", "danger", async () => { if (confirm("Delete this question and its answers?")) { await api(`/api/flows/${fid}/delete`, {}); go("research", project, "ask"); } }) : null);
+      f.status !== "running" ? btn("Delete", "danger", async () => { if (await holdOk("Delete this question and its answers?")) { await api(`/api/flows/${fid}/delete`, {}); go("research", project, "ask"); } }) : null);
     if (f.status === "review") {
       return show(head, scroll(h("div", { className: "card accent" }, lab("This is exactly what goes out first"), r.preview.map((p) => h("div", { className: "card flat tint" }, h("b", { textContent: `To ${p.name}` }), h("div", { className: "pre", style: "user-select:text", textContent: p.text })))),
         h("div", { className: "card flat" }, lab("Then"), stepStrip(f.steps.map((s) => [s.label, s.names.join(", ")])), h("div", { className: "muted", textContent: f.steps.length > 1 ? "Each step gets the answer from the step before. It runs these steps once and stops." : "One step. It stops when everyone has answered." }),
@@ -338,7 +338,7 @@ async function teamBook(project, show, live) {
     options.length ? null : h("div", { className: "row" }, h("span", { className: "muted grow", textContent: "No chat tabs yet. Pick a subscription above, or connect a Gemini, Claude or ChatGPT tab on the Connect page." }), h("button", { type: "button", className: "btn sm", textContent: "Open Connect", onclick: () => { location.href = "/connectors"; } })),
     h("label", { className: "col", style: "gap:4px" }, lab("Job"), job), h("label", { className: "col", style: "gap:4px" }, lab("Rules"), rules),
     h("div", { className: "row" }, btn(m.id ? "Save" : "Add to the team", "main", async () => { const r = await api("/api/team", { id: m.id, project, name: name.value, kind: BRAINS[tab.value] ? "brain" : "tab", target: tab.value, role: job.value, orders: rules.value }); teamUi.sel = r.id; toast("Saved", "good"); reload(); }),
-      m.id ? btn("Remove", "danger", async () => { if (confirm(`Remove ${m.name} from this team?`)) { await api(`/api/team/${m.id}/delete`, {}); teamUi.sel = null; reload(); } }) : null));
+      m.id ? btn("Remove", "danger", async () => { if (await holdOk(`Remove ${m.name} from this team?`)) { await api(`/api/team/${m.id}/delete`, {}); teamUi.sel = null; reload(); } }) : null));
   const spine = h("div", { className: "spine" }, members.map((x) => h("button", { type: "button", className: "pg" + (x.id === teamUi.sel ? " on" : "") + (x.active === 0 ? " off" : ""), onclick: () => { teamUi.sel = x.id; reload(); } }, creature(x.name, 34), h("span", { className: "t" }, h("b", { textContent: x.name }), h("span", { textContent: x.role || "no job yet" })))),
     h("button", { type: "button", className: "pg" + (teamUi.sel === "new" ? " on" : ""), onclick: () => { teamUi.sel = "new"; reload(); } }, h("span", { style: "width:34px;text-align:center;font-size:24px;color:var(--acc)", textContent: "+" }), h("span", { className: "t" }, h("b", { textContent: "Add a teammate" }))));
   page.append(brainHealthCard(project, reload)); show(h("div", { className: "book" }, spine, page));
@@ -476,7 +476,7 @@ VIEWS.coding = async (r, show) => {
     const task = h("textarea", { className: "field", placeholder: "Describe the task. e.g. Fix the failing test in tests/test_api.py and explain what was wrong.", style: "min-height:190px" });
     const agent = h("select", { className: "field" }, d.agents.length ? d.agents.map((a) => new Option(a.name, a.id)) : [new Option("No coding agent installed on the PC", "")]);
     show(cols("440px 1fr", col(h("div", { className: "card" }, lab("Task for the agent"), task, h("div", { className: "row nowrap" }, agent, btn("Send", "main grow", async () => { if (!task.value.trim()) return toast("Describe the task first", "bad"); if (!agent.value) return toast("Install Claude Code or Codex on the PC first", "bad");
-        if (!confirm(`Send this task to ${agent.selectedOptions[0].text} in ${repo}?\n\nIt has full access to this repo: it can edit files, run commands, commit and push.`)) return;
+        if (!await holdOk(`Send this task to ${agent.selectedOptions[0].text} in ${repo}?\n\nIt has full access to this repo: it can edit files, run commands, commit and push.`)) return;
         await api(`/api/code/repos/${esc(repo)}/agent`, { task: task.value, agent: agent.value }); task.value = ""; toast("Sent. I'll show the result here.", "good"); load(); })),
         h("div", { className: "muted", textContent: "Full access to this repo, started only by you from here. Every task is logged on the PC." }), typeof wsBar === "function" ? wsBar("repo", repo) : null)), col(lab("What the agent did"), runs)));
   }

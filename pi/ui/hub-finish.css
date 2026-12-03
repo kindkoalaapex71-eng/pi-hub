@@ -1,0 +1,33 @@
+/* Finishing pass, 2026-12-01. Loaded last. It changes no colours, fonts or art: it fills in the parts the browser was
+   still drawing by itself, and makes small controls easier to hit with a finger. Take the <link> out of hub.html to undo.
+   Sources: impeccable craft floor, power-design web rules (44px targets), Modern Web Guidance (same-document transitions),
+   Lighthouse and a page scan on 2026-12-01. */
+
+/* 1. Browser surfaces, in each realm's own accent */
+::selection { background: color-mix(in srgb, var(--acc) 36%, transparent); color: var(--ink); }
+input, textarea, [contenteditable] { caret-color: var(--acc); }
+body { scrollbar-color: color-mix(in srgb, var(--acc) 46%, transparent) transparent; }
+:where(*) { scrollbar-width: thin; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
+::-webkit-scrollbar-thumb { border-radius: 8px; background: color-mix(in srgb, var(--acc) 46%, transparent); }
+::-webkit-scrollbar-track { background: transparent; }
+:where(h1, h2, h3) { text-wrap: balance; }
+:where(p, .muted) { text-wrap: pretty; }
+#clock, .tab b, .countchip, .timebars em { font-variant-numeric: tabular-nums; }
+
+/* 2. Finger-sized targets. The buttons keep their drawn size; an unseen layer widens what a tap can hit to 44px. */
+:where(.btn.sm, .seg button, .pickq, #brand, #crumbs button) { position: relative; }
+:is(.btn.sm, .seg button, #brand)::after, #crumbs button::after, #mapBtn::before { content: ""; position: absolute; inset: -3px 0; }
+.pickq::after { content: ""; position: absolute; inset: -5px 0; }
+#mapBtn::before { inset: -7px -2px; }
+.btn.opt.rec::after { inset: auto; }                      /* this one already draws a badge there; leave it alone */
+
+/* 3. The smallest labels were 10px, which is about 6px on the 800x480 screen. 11px, with the tracking pulled in to fit. */
+.realm2 .k::before, .hero .k, #asstHero .k, .townhead .k { font-size: 11px; letter-spacing: .14em; }
+.oring .rl .k, .nums.tiles .k { font-size: 11px; letter-spacing: .06em; }
+.timebars .tb small { font-size: 11px; letter-spacing: .04em; }
+.timebars .tb em { font-size: 12px; }
+
+/* 4. Changing realm: the backdrop and top bar used to cut. They now cross-fade while the page content keeps its own entrance. */
+::view-transition-old(root), ::view-transition-new(root) { animation-duration: .24s; animation-timing-function: cubic-bezier(.2, .8, .2, 1); }
+@media (prefers-reduced-motion: reduce) { ::view-transition-group(*), ::view-transition-old(*), ::view-transition-new(*) { animation: none !important; } }

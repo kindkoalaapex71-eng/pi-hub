@@ -154,7 +154,7 @@ function lesCard(l) {
   return h("div", { className: "card col les-card" }, h("b", { className: "les-title", textContent: l.title }),
     h("div", { className: "row tight" }, status, h("span", { className: "les-mute", textContent: `${l.count} steps${l.predicts ? `, ${l.predicts} to try` : ""}` })),
     h("div", { className: "row" }, btn(started ? "Keep going" : l.done ? "Play again" : "Play", "main", () => lesOpen(l.id)),
-      btn("Delete", "", async () => { if (!confirm(`Delete the lesson "${l.title}"?`)) return; await api("/api/lessons/delete", { id: l.id }); toast("Deleted.", "good"); lesPaint(); })));
+      btn("Delete", "", async () => { if (!await holdOk(`Delete the lesson "${l.title}"?`)) return; await api("/api/lessons/delete", { id: l.id }); toast("Deleted.", "good"); lesPaint(); })));
 }
 
 /* ---------- player: try first, then the explanation. The Pi grades (pi/lessonplay.py); the screen never has the answers. ---------- */
@@ -540,7 +540,7 @@ function lesNode(n, i, len, jobs) {
     n.mastery !== null && n.mastery !== undefined ? h("div", { className: "row nowrap les-mastery" }, h("div", { className: "les-meter grow" }, h("i", { style: `width:${Math.round(n.mastery * 100)}%` })),
       h("span", { className: "les-mute", textContent: `${Math.round(n.mastery * 100)}% mastered` })) : null,
     h("div", { className: "row" }, main, up, down, btn("Rename", "", () => { les.renaming = n.id; lesPaint(); }),
-      btn("Remove", "", async () => { if (!confirm(`Take "${n.title}" off the path? Its lesson stays in your library.`)) return; await api("/api/lessons/path/remove", { id: n.id }); lesPaint(); })));
+      btn("Remove", "", async () => { if (!await holdOk(`Take "${n.title}" off the path? Its lesson stays in your library.`)) return; await api("/api/lessons/path/remove", { id: n.id }); lesPaint(); })));
 }
 
 /* ---------- wiring guides ---------- */
@@ -560,7 +560,7 @@ function wireList(d) {
   const cards = d.guides.map((g) => h("div", { className: "card col les-card" }, h("b", { className: "les-title", textContent: g.title }),
     h("div", { className: "row tight" }, tag(g.label, g.drafted_by ? "warn" : ""), h("span", { className: "les-mute", textContent: `${g.count} step${g.count === 1 ? "" : "s"}${g.project ? ", " + g.project : ""}` })),
     h("div", { className: "row" }, btn("Walk through", "main", () => wireOpen(g.id, "wire")), btn("Edit", "", () => wireOpen(g.id, "wedit")),
-      btn("Delete", "", async () => { if (!confirm(`Delete the guide "${g.title}"?`)) return; await api("/api/lessons/wiring/delete", { id: g.id }); toast("Deleted.", "good"); lesPaint(); }))));
+      btn("Delete", "", async () => { if (!await holdOk(`Delete the guide "${g.title}"?`)) return; await api("/api/lessons/wiring/delete", { id: g.id }); toast("Deleted.", "good"); lesPaint(); }))));
   return h("div", { className: "les-scroll col" }, make, lesJobCards(d.jobs, ["wiring"]),
     cards.length ? h("div", { className: "les-grid" }, cards) : empty("No wiring guides yet", "Type one by hand step by step, or let the brain draft one from a sentence."));
 }
@@ -654,7 +654,7 @@ function wireEditor(v) {
     return h("li", { className: "card flat col" + (v.edit === i ? " accent" : "") }, h("div", { className: "row nowrap" }, h("span", { className: "les-dot", textContent: String(i + 1) }),
       h("span", { className: "grow", textContent: `${s.part}: ${s.from} to ${s.to}${s.note ? " (" + s.note + ")" : ""}` })),
       h("div", { className: "row" }, up, down, btn("Edit", "", () => { v.edit = i; lesPaint(); }),
-        btn("Remove", "", async () => { if (!confirm(`Remove step ${i + 1}?`)) return; await save(g.steps.filter((_, j) => j !== i)); v.edit = null; lesPaint(); })));
+        btn("Remove", "", async () => { if (!await holdOk(`Remove step ${i + 1}?`)) return; await save(g.steps.filter((_, j) => j !== i)); v.edit = null; lesPaint(); })));
   });
   return [h("div", { className: "row nowrap les-top" }, btn("Back to guides", "", () => { les.view = null; lesPaint(); }), title,
       btn("Save name", "", async () => { await save(g.steps); toast("Saved.", "good"); lesPaint(); }),

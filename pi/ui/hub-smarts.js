@@ -67,7 +67,7 @@ async function smartsWelcome(body) {
     h("div", { className: "row" }, btn("Always show", k.mode === "always" ? "sm main" : "sm", () => set(k.kind, { mode: "always" })),
       btn("Never interrupt", k.mode === "never" ? "sm main" : "sm", () => set(k.kind, { mode: "never" })),
       k.mode !== "auto" ? btn("Let Coco decide", "sm", () => set(k.kind, { mode: "auto" })) : null,
-      btn("Reset", "sm ghost", () => { if (confirm("Forget what Coco learned about these?")) set(k.kind, { reset: true }); }))));
+      btn("Reset", "sm ghost", async () => { if (await holdOk("Forget what Coco learned about these?")) set(k.kind, { reset: true }); }))));
   fill(body, h("div", { className: "col" },
     h("div", { className: "muted", textContent: `Coco counts what happens to each thing it shows you: acted on, opened, dismissed or ignored. Two or three answers don't decide anything; older answers count less (half after ${d.rules.half_life_days} days). Things that rarely help at a time of day wait for the daily digest instead of interrupting. Urgent things (a failed turn-in, something due within 24 hours) always show.` }),
     rows.length ? rows : empty("Nothing learned yet", "As you answer Lookout alerts, pattern offers and questions, this fills in."),
@@ -88,7 +88,7 @@ async function smartsNow(body) {
       h("div", { className: "row" }, pc.on ? btn("Turn off", "sm", () => call("/api/smarts/now/switch", { on: false })) : btn("Turn on", "sm main", () => call("/api/smarts/now/switch", { on: true })),
         pc.on && pc.watching ? btn("Pause 1 hour", "sm", () => call("/api/smarts/now/pause", { minutes: 60 })) : null,
         pc.on && !pc.watching ? btn("Resume", "sm main", () => call("/api/smarts/now/pause", { minutes: 0 })) : null,
-        btn("Delete everything recorded", "sm ghost", () => { if (confirm("Delete all recorded activity on the PC and the Pi?")) call("/api/smarts/now/forget", {}); })),
+        btn("Delete everything recorded", "sm ghost", async () => { if (await holdOk("Delete all recorded activity on the PC and the Pi?")) call("/api/smarts/now/forget", {}); })),
       lab("Never record titles containing"), block, btn("Save block list", "sm", () => call("/api/smarts/now/block", { words: block.value.split(",").map((s) => s.trim()).filter(Boolean) }))),
     d.streak ? h("div", { className: "card col accent" }, h("b", { textContent: `On ${d.streak.project} for ${d.streak.minutes} minutes` })) : null,
     d.idle_minutes != null ? h("div", { className: "muted small", textContent: `PC idle for ${d.idle_minutes} min` }) : null,

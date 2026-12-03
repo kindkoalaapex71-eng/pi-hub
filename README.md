@@ -35,12 +35,34 @@ Every realm works the same way: big cards to pick from, then a short row of page
 
 Dock on every screen: Home · Back · Assistant · Apps.
 
-**LearnHarness** (added 2026-11-20). An open-source AI tutor (`../learnharness`, AGPL, run as its own app; its
-code is not copied in here). It opens full screen from **School > Study** ("Learn it with LearnHarness") and from
-**Apps**. On the PC, start it with `learnharness\start-learnharness.cmd`. It is shared on the tailnet with
-`tailscale serve --bg --http=3000 "http://[::1]:3000"` (Next listens on IPv6 only); undo with
-`tailscale serve --http=3000 off`. The Pi finds it at the hub's PC on port 3000, or at the **LearnHarness address**
-setting. It has no login, so any device on the tailnet can open it.
+**LearnHarness** (added 2026-11-20, built in 2026-12-01). An open-source AI tutor: it finds where your understanding
+stops, shows the plan, teaches one step at a time with a think-out-loud box, and keeps a knowledge map.
+
+- **Its code is in `learn/app`** (a copy of github.com/amosblomqvist/learnharness at v0.7.0+9, commit `95bb9171`,
+  AGPL-3.0). AGPL means: fine for Hari's own use; if pi-hub is ever shared or run for other people, the whole thing
+  has to be offered under AGPL too. One local patch, marked "Pi Hub patch": `app/chat/new/page.tsx` and
+  `components/new-session.tsx` accept `?topic=` to put a starting line in the box (nothing is sent). To update:
+  copy the new upstream source over `learn/app`, redo that patch, run `tools\build_learn.cmd`.
+- **Build once on the PC:** `tools\build_learn.cmd` (a few minutes). Nothing else to start: the PC hub
+  (`hub/learn_pc.py`) starts the tutor when the Pi asks and keeps at most two running.
+- **One tutor per realm**, each with that realm's colours and its own sessions and knowledge map:
+  School 3010 (notebook paper), Research 3011 (green console), Projects 3012 (violet), Office 3013 (amber).
+  Data: `learn/data/<realm>/` (not in git). Keys: `learn/data/auth.json`, shared by all four.
+- **Where it opens:** a dashed **Learn** button at the end of the tab row of every class, research project, repo and
+  the Office (`setTabs` in `pi/ui/hub.js`), **School > Study**, and **Apps**. From a class, project or repo the box
+  starts with "Help me understand ... in <its name>". The sheet has New lesson, Practice and My lessons.
+- **Models, once:** open Learn in any realm, go to its Settings and pick the models (provider keys, or Settings >
+  Providers > External CLI > Claude Code to use the Claude Code on the PC). The other realms copy that the first
+  time they start. Until then the tutor opens but can't teach.
+- **Reach:** the app listens on the PC only (127.0.0.1); the hub shares each port on the tailnet with
+  `tailscale serve --bg --http=<port> http://127.0.0.1:<port>` (undo: `tailscale serve --http=<port> off`;
+  `SHARE = False` in `hub/learn_pc.py` to do it by hand). The app has no login, so any device on the tailnet can open
+  it. For that reason a new realm starts with the tutor's file reading set to chosen folders only, with none chosen
+  (Settings > Agent > Tools to add some).
+- **Older set-up still works:** the **LearnHarness address** setting, or an older hub, means the single tutor on
+  port 3000 (`..\learnharness`, started by hand) as before.
+- Hub: `POST /api/learn/open {realm}`, `GET /api/learn/status`, `POST /api/learn/stop {realm}`. Pi:
+  `GET /api/learn?realm=&topic=`. Tests: `tests/test_learn.py`.
 
 **The cartoon layer (2026-11-20, later the same day).** `pi/ui/hub-x.css` and `hub-x.js` load last and hold the
 illustrated look and the newer features; `hub-x.js` also starts the app. The pictures are `pi/ui/art-*.webp|jpg`
@@ -1153,6 +1175,42 @@ list and the last run; it can't start a run.
   this and Claude usage in `tests/test_pc_usage_nightjobs.py`.
 - Restart the hub after updating so it has the two new routes.
 
+**Real Claude allowance, "runs out at", and night jobs that wait (2026-11-30).**
+
+- **Status line snapshot.** `tools/claude_statusline.py` is a Claude Code status line command (standard library
+  only). It prints `Opus | ctx 34% | 5h 23% (resets 18:40) | 7d 41%` and writes the plan's 5-hour and 7-day % used
+  and reset times, plus the time, to `hub/claude_limits.json` (or `PIHUB_CLAUDE_LIMITS`), atomically. Nothing else
+  from the status line JSON is kept: no tokens, prompt text, paths or session ids, and no login is read or sent.
+  Claude Code only reports this on Pro/Max plans, after a session's first reply. Register it yourself in
+  `~/.claude/settings.json`:
+
+  ```json
+  "statusLine": {"type": "command", "command": "\"C:/Users/sokku/KindKoalas/pi-hub/hub/.venv/Scripts/python.exe\" \"C:/Users/sokku/KindKoalas/pi-hub/tools/claude_statusline.py\""}
+  ```
+
+  Hub route `GET /api/claude-limits` (`hub/claude_limits.py`). A window counts only until it resets.
+- **Spare allowance uses it.** Claude's reset time comes from the snapshot instead of the hand-entered one, and it
+  holds when the 5-hour window is 80% used or more, when the week is 90% or more, or when it already ran in the last
+  20 hours. With no snapshot, or one whose 5-hour window has reset, the hand-entered time works as before.
+- **Runs out at.** Claude usage now also reads `ccusage claude blocks --json --offline --recent` and shows the
+  allowance, the burn rate ($/h at API prices) and when the 5-hour allowance runs out at that rate. With the
+  snapshot: % an hour = burn x (% used / $ spent this block). Without it, a rough guess against your busiest recent
+  block. Worked out on the PC; no outside service.
+- **Night jobs wait.** Before each job: CPU over 80% (`PIHUB_NIGHT_CPU_BUSY`) means it checks again every minute,
+  for up to 45 minutes; the 5-hour allowance at 85% or more (`PIHUB_NIGHT_ALLOWANCE_HOLD`) means it waits for the
+  reset if that's within 75 minutes. Otherwise the job and the rest are logged as **held**, not run. Nothing is
+  ever stopped to make room. `"hold_for_allowance": false` on a job skips the allowance check.
+- **Codex allowance, from Codex's own logs.** `hub/codex_limits.py` reads the newest few
+  `~/.codex/sessions/YYYY/MM/DD/rollout-*.jsonl` files (`CODEX_HOME` or `PIHUB_CODEX_SESSIONS` move it), only the
+  last 1 MB of each, line by line. Lines without both `token_count` and `rate_limits` are dropped unparsed; from the
+  rest only each window's % used, length and reset time, and the event's time, are kept. No prompt, reply, tool
+  call, file name or path is stored, logged, cached or returned, and no Codex login is read. A window is marked
+  stale when the newest event is older than the window or its reset has passed. Hub route `GET /api/ai-limits`
+  (`{claude, codex}`); the Claude usage panel shows a Codex row, and Spare allowance uses it for Codex the same way
+  it does for Claude (a used-up window of any length holds it). Night jobs run local commands only, so they don't
+  check Codex.
+- Tests: `tests/test_allowance.py`, plus `tests/test_sparequota.py` and `tests/test_pc_usage_nightjobs.py`.
+
 ### Talk button, spare allowance, marked-up photos, offline voice, Done on cards, topic threads (2026-11-29)
 
 - **Offline voice.** With no Groq key, or no internet, the mic uses a small speech program on the Pi
@@ -1251,6 +1309,67 @@ list and the last run; it can't start a run.
   - **Instructions:** `parts/README.md`.
 - **Known test failures.** `test_heartbeat` "unchanged state" and `test_lookout` "new deadline" fail late at night (after
   the 22:00 bedtime mute) on the old code too. They depend on the clock and aren't new.
+
+### Claude sessions board, Byte the token koala, session chimes (2026-11-30)
+
+**Claude sessions (Apps).** A read-only board of Claude Code sessions on the PC from the last 24 hours. Each one shows
+its project folder, branch, when it was last active, and whether it is **Working**, **Idle** or **Needs you**. A badge
+in the bottom-left corner shows on every screen while a session is waiting on a permission prompt or a question. Tap
+it to open the board. You can't answer prompts from the Pi; that will be a separate, later step.
+- **Where the data comes from.** `hub/ccsessions_pc.py` reads the last 512 KB of each `~/.claude/projects/*/*.jsonl`.
+  It looks only at line types, stop reasons, tool names, timestamps, cwd, branch and permission mode. Hub route:
+  `GET /api/claude-sessions`. Pi route: `GET /api/pc/claude-sessions` (the same hub pass-through as Claude usage).
+  UI: `pi/ui/hub-ccsessions.js` and `pi/ui/hub-claude.css`.
+- **Privacy.** No prompt or message text, no AI titles, and no full paths leave the PC. Only the project folder's
+  name is sent. The test puts a secret word in prompts, replies, titles and tool inputs, then checks it never comes out.
+- **How sure it is.** A question (`AskUserQuestion`) or a plan to approve (`ExitPlanMode`) is certain. A tool call
+  with no result after 20 s is shown as **Needs you?** (dashed, amber), because in the log a permission prompt looks
+  the same as a long build. Subagents and read-only tools count as working. In `bypassPermissions` mode nothing asks.
+- **Exact mode (optional; it changes Claude Code's settings, so Hari turns it on himself).** Add
+  `hub/claude_session_hook.py` as a command hook for `PreToolUse`, `PostToolUse`, `PermissionRequest`,
+  `Notification`, `UserPromptSubmit`, `Stop` and `SessionEnd` in `~/.claude/settings.json`, for example
+  `{"type": "command", "command": "python C:/Users/sokku/KindKoalas/pi-hub/hub/claude_session_hook.py"}`.
+  For each session it writes one tiny file to `~/.claude/pihub-session-events/` holding the event name, a one-word kind,
+  the tool name and the time. Nothing else is written. It always exits 0 and never prints, so it can't block Claude Code.
+- **Chimes.** When a session starts to need you for certain, or a working session finishes its turn, the hub chimes
+  (if Chime is on) and shows a short toast. Guesses stay silent, and there are no sounds from 22:00 to 07:00.
+
+**Byte, the token koala (Home, bottom-left corner; also in Apps).** Byte is a 16x16 pixel-art koala drawn on a
+canvas, with no images and no outside services. Byte is fed by today's Claude Code tokens from the existing Claude
+usage read, asked every 20 min. Byte's mood depends on today compared with a typical day (the average of the other
+days in the last two weeks that had any use):
+- Moods: hungry (nothing yet), peckish, happy, full, stuffed.
+- Byte grows in 4 sizes, and the belly gets rounder.
+- Byte hops when new tokens arrive.
+- Byte naps (eyes shut, floating "z") when no session has been busy for 20 minutes, or at night.
+- Tapping Byte shows today's tokens against a typical day.
+- Files: `pi/ui/hub-tokenpet.js`, `pi/ui/hub-claude.css`.
+
+Tests: `tests/test_ccsessions.py` (board, hook, privacy, through the Pi) and `node tests/claude_ui_test.js`
+(badge text, labels, chimes, Byte's moods, sizes, naps and sprite).
+
+## Finishing pass (2026-12-01)
+
+`pi/ui/hub-finish.css` is loaded last and changes no colours, fonts or art. It themes text selection, the text cursor
+and scrollbars in each realm's accent, balances heading line breaks, widens the tap area of small buttons, filter chips,
+the Map button and the breadcrumbs to 44px without changing how they are drawn, and lifts the 10px labels to 11px.
+Changing realm now cross-fades the backdrop and top bar (`render()` in `hub.js`, View Transitions; skipped on an old
+browser or when the system asks for less motion). The time bars button is now named by the text it shows.
+Undo: remove the `hub-finish.css` line from `pi/ui/hub.html`.
+
+## Hold to confirm, and motion that answers the hand (2026-12-01)
+
+- **Hold to confirm** (`pi/ui/hub-hold.js`): `await holdOk("Delete this?")` replaces the browser's OK / Cancel box in all
+  21 places (delete, remove, clear, reset, run a PC task, send to a coding agent). The question appears in the realm's
+  colours with a button you press and hold for 0.8 s; a quick tap does nothing, letting go drains it, Cancel, Escape or a
+  tap outside backs out. Space or Enter held down works too. The button reads "Hold to delete", "Hold to run" and so on,
+  taken from the first word of the question, or pass `{ verb, danger }`.
+- **Motion** (`pi/ui/hub-motion.js`, `hub-motion.css`), transform and opacity only: a soft light in the realm's accent
+  follows the finger under the page; every press leaves a ring; the art on a realm's banner leans toward the pointer and
+  hops when tapped; tabs slide in from the side you moved toward (`setTabs` in `hub.js` sets `#view[data-dir]`); going
+  into a realm pushes forward and going Home pulls back; rows in long lists ease in as they scroll into view.
+  All of it is off when the system asks for less motion. Undo: remove the `hub-motion.css` and `hub-motion.js` lines from
+  `pi/ui/hub.html` (keep `hub-hold.js`).
 
 ### Coco's bubble: connect pages from Chrome, and stay signed in (2026-12-02)
 

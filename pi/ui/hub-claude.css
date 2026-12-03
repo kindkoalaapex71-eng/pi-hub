@@ -1,0 +1,54 @@
+/* Pi Hub - Claude sessions board (hub-ccsessions.js) and Byte the token koala (hub-tokenpet.js). */
+
+/* the corner badge: shows only while a session needs you */
+.ccs-badge { position: absolute; z-index: 4; left: 16px; bottom: 106px; display: none; align-items: center; gap: 9px; padding: 9px 15px 9px 12px;
+  border-radius: 999px; border: 1.5px solid var(--bad); background: color-mix(in srgb, var(--surface) 92%, transparent); color: var(--ink);
+  font: 700 14px var(--font); box-shadow: 0 10px 26px #0007; cursor: pointer; max-width: 280px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ccs-badge.on { display: flex; animation: ccs-in .35s cubic-bezier(.2, .9, .2, 1) both; }
+.ccs-badge.maybe { border-color: var(--warn); border-style: dashed; }
+.ccs-badge i { width: 10px; height: 10px; border-radius: 50%; background: var(--bad); flex: none; animation: ccs-pulse 1.6s ease-in-out infinite; }
+.ccs-badge.maybe i { background: var(--warn); }
+@keyframes ccs-in { from { transform: translateY(30px); opacity: 0; } }
+@keyframes ccs-pulse { 50% { transform: scale(.6); opacity: .5; } }
+
+.ccs-list { display: flex; flex-direction: column; gap: 8px; margin: 14px 0; }
+.ccs-row { display: flex; align-items: center; gap: 12px; padding: 11px 14px; border-radius: 14px; background: var(--surface2); border: 1px solid var(--line); }
+.ccs-row:not(.live) { opacity: .72; }
+.ccs-row .grow { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.ccs-row .grow span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ccs-dot { width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--mute); }
+.ccs-row.working .ccs-dot { background: var(--ok); animation: ccs-pulse 1.4s ease-in-out infinite; }
+.ccs-row.needs_you .ccs-dot { background: var(--bad); }
+.ccs-row.needs_you { border-color: color-mix(in srgb, var(--bad) 55%, var(--line)); }
+
+/* Byte: Home only, bottom-left corner, size steps by the day's use */
+.tokenpet { position: absolute; z-index: 3; left: 18px; bottom: 6px; padding: 0; border: 0; background: none; cursor: pointer; display: none; line-height: 0; }
+body[data-realm="home"] .tokenpet { display: block; }
+.tokenpet canvas, .tokenpet-big canvas { image-rendering: pixelated; image-rendering: crisp-edges; display: block; filter: drop-shadow(0 4px 0 #0005); }
+.tokenpet canvas { width: 48px; height: 48px; animation: pet-bob 2.4s steps(2, jump-none) infinite; transform-origin: 50% 100%; }
+.tokenpet.size1 canvas { width: 64px; height: 64px; }
+.tokenpet.size2 canvas { width: 80px; height: 80px; }
+.tokenpet.size3 canvas { width: 92px; height: 92px; }
+.tokenpet.hungry canvas, .tokenpet.unknown canvas { filter: drop-shadow(0 4px 0 #0005) saturate(.7); }
+.tokenpet.sleepy canvas, .tokenpet-big.sleepy canvas { animation: pet-breathe 3.6s ease-in-out infinite; }
+.tokenpet.munch canvas { animation: pet-munch .35s steps(2) 4; }
+.tokenpet .zz, .tokenpet-big .zz { position: absolute; right: -6px; top: -4px; display: none; font: 700 15px var(--mono); color: var(--acc); line-height: 1; }
+.tokenpet.sleepy .zz, .tokenpet-big.sleepy .zz { display: block; animation: pet-z 2.8s ease-in infinite; }
+@keyframes pet-bob { 50% { transform: translateY(-3px); } }
+@keyframes pet-breathe { 50% { transform: scale(1.04, .96); } }
+@keyframes pet-munch { 50% { transform: translateY(-6px) scale(1.06); } }
+@keyframes pet-z { 0% { transform: translate(0, 6px); opacity: 0; } 30% { opacity: 1; } 100% { transform: translate(10px, -18px); opacity: 0; } }
+
+.tokenpet-home { display: flex; align-items: center; gap: 28px; padding: 18px 10px; }
+.tokenpet-big { position: relative; flex: none; display: grid; place-items: center; width: 220px; height: 220px; border-radius: 50%;
+  background: radial-gradient(circle at 50% 70%, color-mix(in srgb, var(--acc) 18%, transparent), transparent 70%); }
+.tokenpet-big canvas { width: 128px; height: 128px; animation: pet-bob 2.4s steps(2, jump-none) infinite; transform-origin: 50% 100%; }
+.tokenpet-big.size2 canvas { width: 160px; height: 160px; }
+.tokenpet-big.size3 canvas { width: 192px; height: 192px; }
+.tokenpet-big .zz { right: 40px; top: 30px; font-size: 26px; }
+.tokenpet-words { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.tokenpet-words h2 { margin: 0; }
+
+@media (prefers-reduced-motion: reduce) {
+  .tokenpet canvas, .tokenpet-big canvas, .tokenpet .zz, .tokenpet-big .zz, .ccs-badge i, .ccs-row .ccs-dot { animation: none !important; }
+}

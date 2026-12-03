@@ -409,7 +409,7 @@ function openMissions() {
       let pcTasks = [];
       try { pcTasks = (await api("/api/pc/tasks")).tasks || []; } catch (e) {}
       const runTask = async (task) => {
-        if (task.confirm && !confirm(`Run "${task.name}" on your PC?`)) return;
+        if (task.confirm && !await holdOk(`Run "${task.name}" on your PC?`)) return;
         const inputs = {};
         for (const spec of task.inputs || []) {
           const value = prompt(spec.label || spec.name);

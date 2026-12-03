@@ -66,6 +66,7 @@ body[data-realm="school"] #crumbs button:last-child { color: var(--hi); }
 .tab:active { transform: scale(.97); }
 .tab.on { background: var(--acc); border-color: var(--acc); color: var(--on-acc); box-shadow: 0 6px 18px color-mix(in srgb, var(--acc) 30%, transparent); }
 .tab b { font: 700 11px var(--mono); background: var(--bad); color: #fff; border-radius: 999px; padding: 1px 7px; }
+.tab.learn { margin-left: auto; border-style: dashed; color: var(--acc); }          /* the tutor, on every class, project, repo and the office (hub.js setTabs) */
 #tabs .title { font: 700 22px var(--head); margin-right: 10px; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 420px; }
 #tabs .grow { flex: 1; }
 body[data-realm="research"] .tab, body[data-realm="coding"] .tab { border-radius: 10px; font-family: var(--mono); font-size: 13px; letter-spacing: .06em; text-transform: uppercase; }

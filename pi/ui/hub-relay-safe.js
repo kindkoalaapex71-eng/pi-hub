@@ -22,10 +22,10 @@ function relayNeeds(st) {
     h("div", { className: "row" }, w.choices.map((c) => btn(RELAY_WORDS[c] || c, c === "retry" || c === "sent" ? "sm main" : "sm", async (b) => {
       let sure = false;
       if (c === "retry" && w.needs === "uncertain") {
-        if (!confirm(`It may already be in ${short(w.target)}. Look at that tab first.\n\nSend it again anyway?`)) return;
+        if (!await holdOk(`It may already be in ${short(w.target)}. Look at that tab first.\n\nSend it again anyway?`, { verb: "send again" })) return;
         sure = true;
       }
-      if (c === "cancel" && !confirm("Cancel this for every chat it went to?")) return;
+      if (c === "cancel" && !await holdOk("Cancel this for every chat it went to?")) return;
       b.disabled = true;
       try { await api(`/api/relay/watches/${w.id}/choose`, { choice: c, ...(sure ? { sure: true } : {}) }); toast({ retry: "Sent again", skip: "Skipped", cancel: "Cancelled", sent: "OK, waiting for its reply", wait: "Waiting again" }[c] || "Done", "good"); }
       catch (e) { fail(e); }

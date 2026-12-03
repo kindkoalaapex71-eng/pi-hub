@@ -42,7 +42,7 @@ else {
     h("em", { textContent: pct(b) }), big ? h("span", { className: "muted small", textContent: b.words }) : null);
 
   window.timeBarsTile = function timeBarsTile() {
-    const el = h("button", { type: "button", className: "timebars", ariaLabel: "Time bars: day, week, month, year and school year", onclick: () => openTimeBars() });
+    const el = h("button", { type: "button", className: "timebars", title: "Time bars: how far through the day, week, month, year and school year", onclick: () => openTimeBars() });
     const paint = () => fill(el, timeBars(new Date(), school).map((b) => bar(b, false)));
     const t = setInterval(() => (el.isConnected ? paint() : clearInterval(t)), 60e3); paint(); load().then(paint);
     return el;

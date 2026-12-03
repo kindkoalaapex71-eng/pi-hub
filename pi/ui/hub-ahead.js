@@ -48,7 +48,7 @@ function aheadCard(it, repaint) {
       else if (it.kind === "week" && typeof openWeek === "function") openWeek();
       return r;
     }), btn("Not this time", "", () => call("/api/ahead/dismiss", { id: it.id }, "Put away.")),
-    btn("Never do this kind", "", () => { if (confirm(`Stop Coco making "${it.label}" for good? You can switch it back on in Settings.`)) return call("/api/ahead/dismiss", { id: it.id, never: true }, "Coco won't make these again."); }));
+    btn("Never do this kind", "", async () => { if (await holdOk(`Stop Coco making "${it.label}" for good? You can switch it back on in Settings.`)) return call("/api/ahead/dismiss", { id: it.id, never: true }, "Coco won't make these again."); }));
   } else if (it.status === "used" && it.can_undo) acts.push(btn("Undo", "", () => call("/api/ahead/undo", { id: it.id })));
   else if (it.status === "failed" || it.status === "gave_up") acts.push(btn("Try again", "", () => call("/api/ahead/retry", { id: it.id }, "It's back in the queue.")));
   const state = { ready: ["Ready", "ok"], used: ["Used", ""], failed: ["Will try again", "warn"], gave_up: ["Couldn't make it", "bad"], queued: ["Coming up", ""], working: ["Working on it", ""] }[it.status] || [it.status, ""];

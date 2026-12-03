@@ -28,7 +28,7 @@ import time
 import uuid
 from contextlib import contextmanager
 from pathlib import Path
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin, urlsplit, urlencode
 
 from aiohttp import ClientSession, ClientTimeout, FormData, web
 
@@ -3846,7 +3846,25 @@ def learn_url():
     return f"{u.scheme or 'http'}://{u.hostname}:3000"
 
 
+LEARN_REALMS = ("school", "research", "coding", "office")
+
+
 async def learn(request):
+    """Where to open LearnHarness. With ?realm= the hub starts that realm's own tutor (its colours, its knowledge map)
+    and ?topic= is put in the tutor's box, not sent. An older hub, or the LearnHarness address setting, means the one
+    tutor on port 3000 as before."""
+    realm, topic = request.query.get("realm", ""), request.query.get("topic", "").strip()[:400]
+    u = urlsplit(CFG.get("hub_url") or "")
+    if realm in LEARN_REALMS and not CFG.get("learn_url") and u.hostname and "your-pc" not in u.hostname.lower():
+        try:
+            d = await hub(request.app, "POST", "/api/learn/open", {"realm": realm}, timeout=30)
+        except AppError:
+            d = None
+        if isinstance(d, dict) and d.get("port"):
+            base = f"http://{u.hostname}:{int(d['port'])}"
+            return web.json_response({"url": base, "open": base + ("/chat/new?" + urlencode({"topic": topic}) if topic else "/"),
+                                      "up": bool(d.get("up")), "starting": bool(d.get("starting")), "realm": realm,
+                                      "error": str(d.get("error") or "")})
     url = learn_url()
     up = False
     if url:
@@ -3953,6 +3971,11 @@ async def pc_claude_usage(request):
     """Claude Code tokens and cost from the PC's own logs (hub/ccusage_pc.py). A fresh read can take a minute or two."""
     fresh = "?fresh=1" if request.query.get("fresh") else ""
     return web.json_response(await hub(request.app, "GET", "/api/claude-usage" + fresh, timeout=400))
+
+
+async def pc_claude_sessions(request):
+    """Claude Code sessions on the PC: project, last active, working / idle / needs you (hub/ccsessions_pc.py). Read only."""
+    return web.json_response(await hub(request.app, "GET", "/api/claude-sessions"))
 
 
 async def pc_night_jobs(request):
@@ -4412,6 +4435,7 @@ def make_app():
         web.post("/api/vault/links/{id}/delete", vault_link_delete),
         web.post("/api/vault/import", vault_import_paste),
         web.get("/api/pc/claude-usage", pc_claude_usage),
+        web.get("/api/pc/claude-sessions", pc_claude_sessions),
         web.get("/api/pc/night-jobs", pc_night_jobs),
         web.get("/api/notebook/pages", notebook_pages),
         web.post("/api/notebook/pages", notebook_pages),

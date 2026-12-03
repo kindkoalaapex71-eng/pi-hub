@@ -147,7 +147,7 @@ function openTabsApp() {
       if (!live()) return;
       fill(sessBox, ss.length ? ss.map((s) => h("div", { className: "row tight" }, h("span", { className: "dot", style: `background:${s.color}` }), h("span", { className: "grow", textContent: `${s.name} · ${plural(s.pages.length, "page")}` }),
         btn("Reopen", "sm main", async () => { try { const r = await api("/api/workspace/sessions/open", { id: s.id }); toast(wsSaid(r), "good"); loadGroups(); } catch (e) { say(e); } }),
-        btn("Delete", "sm ghost", async () => { if (!confirm(`Delete the session "${s.name}"?`)) return; await api("/api/workspace/sessions/delete", { id: s.id }).catch(say); loadSessions(); })))
+        btn("Delete", "sm ghost", async () => { if (!await holdOk(`Delete the session "${s.name}"?`)) return; await api("/api/workspace/sessions/delete", { id: s.id }).catch(say); loadSessions(); })))
         : note("Save a group above to reopen it later."));
     };
 

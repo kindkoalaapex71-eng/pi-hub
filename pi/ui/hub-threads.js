@@ -126,9 +126,9 @@
             S.note = null; S.view = n.from; b.repaint();
           })));
       }
-      if (S.view !== ALL) kids.push(h("div", { className: "row" }, btn("Clear " + S.view, "sm danger", () => {
+      if (S.view !== ALL) kids.push(h("div", { className: "row" }, btn("Clear " + S.view, "sm danger", async () => {
         const name = S.view;
-        if (!confirm(`Clear everything in ${name}? Your other topics stay.`)) return;
+        if (!await holdOk(`Clear everything in ${name}? Your other topics stay.`)) return;
         asst.log = asst.log.filter((m) => thr(m) !== name || m.waiting);
         if (typeof asstKeep === "function") asstKeep();
         S.note = null; S.view = ALL; b.repaint();

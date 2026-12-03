@@ -1,10 +1,11 @@
 {
   "manifest_version": 3,
   "name": "Research Hub Relay",
-  "version": "0.4.1",
-  "description": "Connects this Chrome profile to your local Research Hub so chat replies can be relayed between tabs and profiles.",
+  "version": "0.5.0",
+  "description": "Connects this Chrome profile to your local Research Hub. Coco offers to connect pages you visit a lot to your Pi Hub, and can keep you signed in.",
   "permissions": ["storage", "tabs", "scripting", "alarms", "cookies", "tabGroups"],
   "host_permissions": ["<all_urls>"],
   "background": { "service_worker": "background.js" },
+  "web_accessible_resources": [{ "resources": ["coco.png"], "matches": ["https://*/*"] }],
   "action": { "default_title": "Research Hub Relay", "default_popup": "popup.html" }
 }

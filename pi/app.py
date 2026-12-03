@@ -68,6 +68,7 @@ import apianything     # Any site: website reads through api-anything on the PC 
 import screencare
 import photomarks
 import photoread
+import connects
 import pilot
 import watcher
 import factory
@@ -186,6 +187,13 @@ def add_note(project, kind, text):
             brain.after_new_material(c, project)
         brain.export_project(c, project, brain_dir())
         return cur.lastrowid
+
+
+def link_note_in(c, project, text):
+    """add_note for code that already holds a database connection: saves a link note."""
+    c.execute("INSERT INTO notes (project, kind, text, created) VALUES (?,?,?,?)", (project, "link", text, time.time()))
+    brain.after_new_material(c, project)
+    brain.export_project(c, project, brain_dir())
 
 
 def search_notes(query, project=None, limit=6):
@@ -4375,6 +4383,7 @@ def make_app():
     screencare.setup(app, db)    # Screen care and time bars: burn-in settings and the school year dates (pi/screencare.py)
     photomarks.setup(app, db, brain_dir)   # Marked-up photos: boxes on a photo note, drawn by you or the brain that sees photos (pi/photomarks.py)
     photoread.setup(app, db)     # Words on photos read on the Pi itself with indra-ocr: search, pointing, unread photos (pi/photoread.py)
+    connects.setup(app, db, hub, link_note_in, page_check_start)   # Pages connected from Chrome with Coco's bubble (pi/connects.py)
     app["after_note_change"] = lambda c, project: brain.export_project(c, project, brain_dir())
     app["photo_words"] = lambda path: photoread.read_file(CFG, path)
     talkbutton.setup(app, db)    # Talk button: a real push button on a GPIO pin starts and stops the mic (pi/talkbutton.py)

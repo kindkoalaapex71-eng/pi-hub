@@ -20,6 +20,7 @@ import uuid
 from pathlib import Path
 
 import re
+from urllib.parse import urlsplit
 
 from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
 
@@ -32,6 +33,7 @@ import activity_pc
 import ccusage_pc      # Claude Code usage from the PC's own logs (hub/ccusage_pc.py)
 import nightjobs       # the night jobs list and last run (hub/nightjobs.py)
 import apianything_pc  # api-anything bridge for the Pi's Any site app (hub/apianything_pc.py)
+import connects_pc    # pages connected from Chrome's Coco bubble, and saved sign-ins (hub/connects_pc.py)
 
 HERE = Path(__file__).parent
 if sys.stdout is None:
@@ -748,10 +750,45 @@ async def api_read(request):
         res = {k: v for k, v in res.items() if k not in ("ok", "id", "type")}
         res["profile"] = name
         res["signed_out"] = signed_out(res)
+        if res["signed_out"] and await sign_back_in(name, str(body["url"])):     # 0.5.0: a saved sign-in got it back
+            try:
+                again = await profile_command(name, "read", url=str(body["url"]), tab_mode=bool(body.get("tab_mode")))
+                res = {**{k: v for k, v in again.items() if k not in ("ok", "id", "type")}, "profile": name, "signed_back_in": True}
+                res["signed_out"] = signed_out(res)
+            except HubError:
+                pass
         if not res["signed_out"]:
             return web.json_response(res)
         last = res
     return web.json_response(last)
+
+
+SIGNIN_MIN = (0, 5, 0)
+SIGNIN_WAIT = 600                 # one try per site every 10 minutes, so a wrong password can't lock the account
+signin_tried = {}
+
+
+async def sign_back_in(profile, url):
+    """A page came back signed out. If you saved a sign-in, ask Chrome to open it and let the saved sign-in run."""
+    host = (urlsplit(url).hostname or "").lower()
+    if not host or not connects_pc.signins.hosts() or not can_read(profiles.get(profile) or {}, SIGNIN_MIN):
+        return False
+    if time.time() - signin_tried.get((profile, host), 0) < SIGNIN_WAIT:
+        return False
+    signin_tried[(profile, host)] = time.time()
+    try:
+        conn = profiles[profile]
+        cmd_id = uuid.uuid4().hex                              # its own longer wait: signing in takes a while
+        fut = asyncio.get_running_loop().create_future()
+        waiting[cmd_id] = fut
+        await conn["ws"].send_json({"type": "cmd", "id": cmd_id, "action": "signin_refresh", "url": url})
+        res = await asyncio.wait_for(fut, 40)
+    except (KeyError, asyncio.TimeoutError, ConnectionError):
+        waiting.pop(locals().get("cmd_id"), None)
+        return False
+    ok = bool(res.get("ok") and res.get("signed_in"))
+    write_log({"time": time.strftime("%Y-%m-%d %H:%M:%S"), "event": "sign_back_in", "profile": profile, "host": host, "ok": ok})
+    return ok
 
 
 async def api_canvas_submit(request):
@@ -1030,6 +1067,7 @@ def make_app():
     app = web.Application(middlewares=[auth_middleware], client_max_size=8 * 1024 * 1024)
     app.add_routes([
         web.get("/", index),
+        *connects_pc.ROUTES,
         web.get("/ws", ws_handler),
         web.get("/api/state", api_state),
         web.get("/api/grab", api_grab),
@@ -1070,6 +1108,7 @@ def make_app():
         web.get("/api/task-runs", api_task_runs),
         web.get("/api/task-runs/{id}/screenshot", api_task_shot),
     ])
+    connects_pc.setup(app, TOKEN)                # saved sign-ins on 127.0.0.1:8795 only (hub/connects_pc.py)
     activity_pc.setup(app)                       # the activity sensor, OFF until Hari turns it on (hub/activity_pc.py)
     return app
 

@@ -1251,3 +1251,25 @@ list and the last run; it can't start a run.
   - **Instructions:** `parts/README.md`.
 - **Known test failures.** `test_heartbeat` "unchanged state" and `test_lookout` "new deadline" fail late at night (after
   the 22:00 bedtime mute) on the old code too. They depend on the clock and aren't new.
+
+### Coco's bubble: connect pages from Chrome, and stay signed in (2026-12-02)
+
+- **Connect a page** (Relay extension 0.5.0, in your personal Chrome profile). After you visit a page a few times on
+  2 different days, Coco pops up in the corner: "Want me to connect this page to your Pi Hub?" Or click the
+  extension's icon and press **Connect this page** any time.
+  - **What it's for.** Pick a class, research topic or project, or type a new name. On Canvas there's also
+    **All my classes**, which adds your Canvas to School pages.
+  - **How it reaches the Pi.** The PC hub keeps the page until the Pi checks in (about once a minute). A page in a
+    class or project is saved as a link note there. `pi/connects.py`, `hub/connects_pc.py`.
+  - **Quiet when you want.** "Not now" waits 3 days, and "Never for this page" stops it for good.
+  - **What's counted.** Only the site and path of pages you visit, kept in this Chrome profile. Sign-in pages, mail
+    and plain http pages are never counted.
+- **Keep me signed in.** Tick it when you connect a page. The next time that site sends you to a sign-in page (like
+  WakeID), Coco asks to remember it. After that it fills the sign-in by itself, and the hub signs you back in when a
+  school page check comes back signed out.
+  - **Where the password lives.** `hub/signins.json` on the PC, locked with Windows' own lock for your account. The
+    Pi never gets it, and it's on its own port (127.0.0.1:8795) that only Chrome's extension on this PC can use.
+  - **Limits.** At most 2 tries in 3 minutes from the page, and 1 every 10 minutes from the hub, so a wrong password
+    can't lock your account. If a site asks for a code from your phone, you still type that yourself.
+  - **Forgetting one.** Click the extension's icon; your saved sign-ins are listed there. Click one twice.
+- **Tests.** `tests/test_connects.py`, `node tests/bubble_decide_test.js`.

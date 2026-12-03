@@ -32,3 +32,7 @@ hub/nightjobs.json
 hub/night_runs/
 hub/apianything/node_modules/
 hub/apianything_allow.json
+# Coco bubble: pages waiting for the Pi, and saved sign-ins (locked to this Windows account)
+hub/connects.json
+hub/signins.json
+hub/*.tmp

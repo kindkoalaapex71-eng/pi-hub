@@ -59,6 +59,8 @@ async function main() {
   storage.token = "t"; storage.profile = "main";
   storage.regs = [{ name: "claude", tabId: 2, url: "https://docs.google.com/document/d/1" }];
   const ctx = vm.createContext({ chrome, WebSocket: FakeWS, console, setTimeout, clearTimeout, setInterval: () => 0, clearInterval() {}, URL, Date, fetch: async () => { throw new Error("no net"); } });
+  ctx.self = ctx;
+  ctx.importScripts = (f) => vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", f), "utf8"), ctx, { filename: f });   // 0.5.0 loads decide.js
   vm.runInContext(fs.readFileSync(path.join(__dirname, "..", "extension", "background.js"), "utf8"), ctx, { filename: "background.js" });
   await new Promise((r) => setTimeout(r, 20));
   const ws = FakeWS.last;

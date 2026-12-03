@@ -1,6 +1,8 @@
-// Research Hub Relay - background service worker (0.4.1).
+// Research Hub Relay - background service worker (0.5.0).
 // Keeps a WebSocket open to the hub on this PC and carries out its commands
 // (grab the latest reply from a registered tab, or type text into one).
+// 0.5.0: Coco's bubble (bubble.js) offers to connect pages you visit a lot to the Pi Hub, and keeps you signed in.
+importScripts("decide.js");
 
 const DEFAULT_HUB = "ws://127.0.0.1:8794";
 let ws = null;
@@ -384,6 +386,7 @@ async function handleCommand(cmd) {
   if (cmd.action === "read") return cmd.tab_mode ? readTab(cmd.url) : readUrl(cmd.url);
   if (cmd.action === "canvas_submit") return canvasSubmit(cmd);
   if (cmd.action === "school_tabs") return { tabs: await schoolTabs() };
+  if (cmd.action === "signin_refresh") return signinRefresh(cmd.url);       // 0.5.0: sign back in by itself, with a sign-in you saved
   if (cmd.action === "open") {                             // Logins: show a sign-in page. Nothing is typed into it.
     const tab = await chrome.tabs.create({ url: readable(cmd.url), active: true });
     try { await chrome.windows.update(tab.windowId, { focused: true }); } catch (e) { /* not fatal */ }
@@ -455,6 +458,205 @@ chrome.storage.onChanged.addListener((changes) => {
 });
 connect();
 
+// ---------- Coco's bubble (0.5.0): connect pages you visit a lot, and keep you signed in ----------
+// Visits are counted here, in this profile only (site and path, never what's on the page). After a few visits on
+// different days, Coco's bubble asks whether to connect the page. Nothing is sent until you press Send.
+// Saved sign-ins live on the PC hub, locked to your Windows account, on a port only this PC can reach. They are only
+// ever typed into the sign-in page of the exact site they were saved for, at most twice in 3 minutes.
+
+const SIGNIN_BASE = "http://127.0.0.1:8795";
+const BUBBLE_ACTIONS = new Set(["bubble_later", "bubble_never", "bubble_places", "bubble_connect", "signin_save", "signin_no", "signin_fill_now"]);
+
+async function hubHttp(path, body) {
+  const hubUrl = await store.get("hubUrl", DEFAULT_HUB), token = await store.get("token", "");
+  if (!token) throw new Error("Connect the extension to the hub first (click its icon, Connection settings)");
+  const base = hubUrl.replace(/^ws/, "http").replace(/\/$/, "");
+  let r;
+  try {
+    r = await fetch(base + path, { method: body ? "POST" : "GET", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined, signal: AbortSignal.timeout(8000) });
+  } catch (e) { throw new Error("Can't reach the hub on this PC. Is it running?"); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `The hub said error ${r.status}`);
+  return data;
+}
+
+async function signinHttp(path, body) {
+  const token = await store.get("token", "");
+  let r;
+  try {
+    r = await fetch(SIGNIN_BASE + path, { method: "POST", headers: { Authorization: "Bearer " + token, "Content-Type": "application/json" },
+      body: JSON.stringify(body || {}), signal: AbortSignal.timeout(8000) });
+  } catch (e) { throw new Error("Can't reach the hub's sign-in keeper. Restart the hub on this PC."); }
+  const data = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
+  return data;
+}
+
+async function showBubble(tabId, mode, data) {
+  try {
+    await chrome.scripting.executeScript({ target: { tabId }, files: ["bubble.js"] });
+    await chrome.tabs.sendMessage(tabId, { action: "bubble", mode, data });
+    return true;
+  } catch (e) { return false; }            // a page Chrome won't let extensions touch (the Web Store, chrome:// pages)
+}
+
+const bubblePrefs = async () => store.get("bubble", { connected: {}, never: {}, later: {}, keep: {}, noSignin: {} });
+
+// What a tab was showing just before, so a jump to a sign-in page knows where it came from.
+async function tabTrail() { return (await chrome.storage.session.get("trail")).trail || {}; }
+async function setTrail(t) { await chrome.storage.session.set({ trail: t }); }
+
+// ---------- typing a saved sign-in into the page ----------
+// Runs inside the sign-in page. Fills the username and the password the way a person would and presses the button.
+// Handles two-step pages (username first, then the password appears). Stops if it can't find the boxes.
+function fillSigninPage(user, pass) {
+  const shown = (el) => { const r = el.getBoundingClientRect(); const st = getComputedStyle(el); return r.width > 0 && r.height > 0 && st.visibility !== "hidden" && !el.disabled; };
+  const set = (el, v) => {
+    el.focus();
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
+    setter.call(el, v);
+    el.dispatchEvent(new Event("input", { bubbles: true }));
+    el.dispatchEvent(new Event("change", { bubbles: true }));
+  };
+  const userBox = () => [...document.querySelectorAll("input")].filter(shown).find((i) =>
+    ["email", "text", "tel"].includes(i.type) && /user|email|login|name|id|identifier/i.test(i.name + " " + i.id + " " + i.autocomplete + " " + (i.getAttribute("aria-label") || "") + " " + i.placeholder));
+  const passBox = () => [...document.querySelectorAll("input[type=password]")].find(shown);
+  const press = (near) => {
+    const form = near && near.form;
+    const scope = form || document;
+    const b = [...scope.querySelectorAll("button, input[type=submit], [role=button]")].filter(shown).find((x) =>
+      x.type === "submit" || /sign ?in|log ?in|next|continue|submit|go/i.test(x.innerText || x.value || x.getAttribute("aria-label") || ""));
+    if (b) { b.click(); return true; }
+    if (form) { form.requestSubmit ? form.requestSubmit() : form.submit(); return true; }
+    near.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true }));
+    return true;
+  };
+  const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+  return (async () => {
+    for (let i = 0; i < 10 && !userBox() && !passBox(); i++) await wait(500);       // pages that draw their form late
+    let p = passBox(), u = userBox();
+    if (!p && !u) return { filled: false, why: "no sign-in boxes on this page" };
+    if (u && !u.value) set(u, user);
+    if (!p) {                                                                         // two-step: username, Next, then the password
+      press(u);
+      for (let i = 0; i < 16 && !(p = passBox()); i++) await wait(500);
+      if (!p) return { filled: true, step: "user only" };
+    }
+    set(p, pass);
+    await wait(250);
+    press(p);
+    return { filled: true, step: "both" };
+  })();
+}
+
+async function fillTab(tab, why) {
+  const host = Decide.hostOf(tab.url), now = Date.now();
+  let tries = await store.get("fillTries", {});
+  if (!Decide.fillAllowed(tries, host, now)) {
+    await showBubble(tab.id, "note", { title: "Sign in yourself this time", sub: `I already tried signing you in to ${host} twice. If your password changed, open my menu and save the new one.` });
+    return { filled: false, why: "tried twice already" };
+  }
+  let got;
+  try { got = await signinHttp("/signins/get", { host }); } catch (e) { return { filled: false, why: e.message }; }
+  if (!got || got.none) return { filled: false, why: "no saved sign-in" };
+  await store.set({ fillTries: Decide.noteFill(tries, host, now) });
+  try {
+    const [res] = await chrome.scripting.executeScript({ target: { tabId: tab.id }, func: fillSigninPage, args: [got.user, got.pass] });
+    return res.result || { filled: false };
+  } catch (e) { return { filled: false, why: "Chrome wouldn't let me type there" }; }
+}
+
+async function onPageLoaded(tabId, tab) {
+  const url = tab.url || "", now = Date.now();
+  if (!/^https:/.test(url)) return;
+  const host = Decide.hostOf(url);
+  const trail = await tabTrail();
+  const before = trail[tabId];
+  trail[tabId] = { url, host, at: now };
+  await setTrail(trail);
+  const prefs = await bubblePrefs();
+
+  if (Decide.isSignInUrl(url) || (before && before.host !== host && prefs.keep[before.host])) {
+    let saved = [];
+    try { saved = (await signinHttp("/signins/list")).hosts || []; } catch (e) { return; }
+    if (saved.includes(host)) { await fillTab(tab, "page"); return; }
+    const cameFrom = before && before.host !== host ? { host: before.host, at: before.at } : null;
+    if (Decide.offerSignin(cameFrom, prefs.keep, now) && !prefs.noSignin[host]) await showBubble(tabId, "save_signin", { host });
+    return;
+  }
+
+  const key = Decide.pageKey(url);
+  if (!key) return;
+  const visits = Decide.noteVisit(await store.get("visits", {}), key, now);
+  await store.set({ visits });
+  if (Decide.shouldOffer(visits, key, prefs, now)) {
+    prefs.later[key] = now;                    // asked once; "Not now" or closing it waits 3 days
+    await store.set({ bubble: prefs });
+    await showBubble(tabId, "offer", { key, often: true, guess: Decide.guessKind(url), canvasRoot: Decide.canvasRoot(url) });
+  }
+}
+
+chrome.tabs.onUpdated.addListener((tabId, change, tab) => { if (change.status === "complete" && tab) onPageLoaded(tabId, tab).catch(() => {}); });
+chrome.tabs.onRemoved.addListener(async (tabId) => { const t = await tabTrail(); if (t[tabId]) { delete t[tabId]; await setTrail(t); } });
+
+// The hub found a page signed out: open it in the background, let the saved sign-in run, and say whether it worked.
+async function signinRefresh(url) {
+  const target = Decide.hostOf(readable(url));
+  const tab = await chrome.tabs.create({ url: readable(url), active: false });
+  try {
+    for (let i = 0; i < 48; i++) {                 // up to 24 seconds: out to the sign-in page, filled, and back
+      await new Promise((r) => setTimeout(r, 500));
+      const t = await chrome.tabs.get(tab.id).catch(() => null);
+      if (!t) break;
+      if (i > 3 && t.status === "complete" && Decide.hostOf(t.url) === target && !Decide.isSignInUrl(t.url)) return { signed_in: true };
+    }
+    return { signed_in: false };
+  } finally { try { await chrome.tabs.remove(tab.id); } catch (e) {} }
+}
+
+const bubbleActions = {
+  async bubble_later({ key }) { const p = await bubblePrefs(); p.later[key] = Date.now(); await store.set({ bubble: p }); return {}; },
+  async bubble_never({ key }) { const p = await bubblePrefs(); p.never[key] = true; await store.set({ bubble: p }); return {}; },
+  async bubble_places() { return hubHttp("/api/connects"); },
+  async bubble_connect(msg, sender) {
+    const url = sender && sender.tab ? sender.tab.url : msg.url;
+    const r = await hubHttp("/api/connects", { url, title: msg.title, place: msg.place, kind: msg.kind, all_classes: msg.all_classes, keep: msg.keep });
+    const p = await bubblePrefs(), host = Decide.hostOf(url);
+    p.connected[Decide.pageKey(url) || url] = Date.now();
+    if (msg.keep) p.keep[host] = true;
+    await store.set({ bubble: p });
+    let hasSignin = false;
+    try { hasSignin = ((await signinHttp("/signins/list")).hosts || []).length > 0; } catch (e) {}
+    return { ...r, has_signin: hasSignin };
+  },
+  async signin_save(msg, sender) {
+    const host = sender && sender.tab ? Decide.hostOf(sender.tab.url) : msg.host;      // only ever the page it was typed on
+    return signinHttp("/signins", { host, user: msg.user, pass: msg.pass });
+  },
+  async signin_no(msg, sender) {
+    const p = await bubblePrefs(); p.noSignin[sender && sender.tab ? Decide.hostOf(sender.tab.url) : msg.host] = true; await store.set({ bubble: p }); return {};
+  },
+  async signin_fill_now(msg, sender) {
+    const tab = sender && sender.tab ? sender.tab : await activeTab();
+    await store.set({ fillTries: {} });
+    return fillTab(tab, "asked");
+  },
+  // From the popup:
+  async show_connect(msg) {
+    const tab = await tabFrom(msg);
+    if (!(await showBubble(tab.id, "pick", { key: Decide.pageKey(tab.url), guess: Decide.guessKind(tab.url), canvasRoot: Decide.canvasRoot(tab.url) }))) throw new Error("Chrome doesn't let extensions show things on this page");
+    return {};
+  },
+  async show_signin(msg) {
+    const tab = await tabFrom(msg);
+    if (!(await showBubble(tab.id, "save_signin", { host: Decide.hostOf(tab.url) }))) throw new Error("Chrome doesn't let extensions show things on this page");
+    return {};
+  },
+  async signin_list() { return signinHttp("/signins/list"); },
+  async signin_forget({ host }) { return signinHttp("/signins/forget", { host }); },
+};
+
 // ---------- popup requests ----------
 
 async function activeTab() {
@@ -491,6 +693,7 @@ async function diagnose() {
 }
 
 const popupActions = {
+  ...bubbleActions,
   async status(msg) {
     const tab = await tabFrom(msg).catch(() => null);
     const connected = !!ws && ws.readyState === WebSocket.OPEN;
@@ -547,6 +750,7 @@ const popupActions = {
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   const fn = popupActions[msg && msg.type];
   if (!fn) return false;
-  fn(msg).then((r) => sendResponse({ ok: true, ...r }), (e) => sendResponse({ ok: false, error: String(e && e.message || e) }));
+  if (sender && sender.tab && !BUBBLE_ACTIONS.has(msg.type)) return false;     // a page's bubble may only use the bubble's own actions
+  fn(msg, sender).then((r) => sendResponse({ ok: true, ...r }), (e) => sendResponse({ ok: false, error: String(e && e.message || e) }));
   return true;
 });

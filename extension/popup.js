@@ -65,5 +65,22 @@ async function teach(which) {
 $("teachReply").onclick = () => teach("reply");
 $("teachComposer").onclick = () => teach("composer");
 
+// 0.5.0: Coco's bubble, on demand.
+$("connectPage").onclick = async () => { const r = await ask({ type: "show_connect" }); if (!r.ok) return out(r.error); window.close(); };
+$("saveSignin").onclick = async () => { const r = await ask({ type: "show_signin" }); if (!r.ok) return out(r.error); window.close(); };
+async function showSignins() {
+  const r = await ask({ type: "signin_list" });
+  const box = $("signins");
+  box.replaceChildren();
+  if (!r.ok || !(r.hosts || []).length) return;
+  box.append("Signs you in to: ");
+  r.hosts.forEach((h, i) => {
+    const x = document.createElement("button");
+    x.textContent = h + " ×"; x.title = "Forget this sign-in"; x.style.margin = "2px";
+    x.onclick = async () => { if (!x.dataset.sure) { x.dataset.sure = 1; x.textContent = "Forget " + h + "?"; return; } await ask({ type: "signin_forget", host: h }); showSignins(); };
+    box.append(x);
+  });
+}
+showSignins();
 $("ver").textContent = "v" + chrome.runtime.getManifest().version;
 refresh();

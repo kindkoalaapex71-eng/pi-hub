@@ -46,6 +46,7 @@ rm -f "$APP_DIR/classic.html" "$APP_DIR/theme.css"   # screens removed in this v
 rm -rf "$TMP"
 .venv/bin/pip install --quiet --upgrade aiohttp pypdf fsrs
 .venv/bin/pip install --quiet indra-ocr || echo "The photo word reader (indra-ocr) did not install; photos still work without it."
+.venv/bin/pip install --quiet pyserial || echo "pyserial (for the Pico hands, pi/hdmihands.py) did not install; everything else still works."
 
 if [ "${UPDATE_LLAMA:-}" = "1" ]; then
   echo "== Fetching the newest llama.cpp =="

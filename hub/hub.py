@@ -34,6 +34,7 @@ import ccusage_pc      # Claude Code usage from the PC's own logs (hub/ccusage_p
 import ccsessions_pc   # Claude Code sessions board, read only (hub/ccsessions_pc.py)
 import nightjobs       # the night jobs list and last run (hub/nightjobs.py)
 import apianything_pc  # api-anything bridge for the Pi's Any site app (hub/apianything_pc.py)
+import cocolink_pc    # PC control: the Pi's signed requests to CocoClicky, and the saved Windows PIN (hub/cocolink_pc.py)
 import connects_pc    # pages connected from Chrome's Coco bubble, and saved sign-ins (hub/connects_pc.py)
 import learn_pc        # LearnHarness, one tutor per realm, started on demand (hub/learn_pc.py)
 
@@ -1069,7 +1070,7 @@ def make_app():
     app = web.Application(middlewares=[auth_middleware], client_max_size=8 * 1024 * 1024)
     app.add_routes([
         web.get("/", index),
-        *connects_pc.ROUTES,
+        *connects_pc.ROUTES, *cocolink_pc.ROUTES,
         web.get("/ws", ws_handler),
         web.get("/api/state", api_state),
         web.get("/api/grab", api_grab),

@@ -68,7 +68,9 @@ import apianything     # Any site: website reads through api-anything on the PC 
 import screencare
 import photomarks
 import photoread
+import hdmihands      # HDMI eyes and Pico hands: see and work another computer (pi/hdmihands.py)
 import connects
+import pclink
 import pilot
 import watcher
 import factory
@@ -4406,7 +4408,9 @@ def make_app():
     screencare.setup(app, db)    # Screen care and time bars: burn-in settings and the school year dates (pi/screencare.py)
     photomarks.setup(app, db, brain_dir)   # Marked-up photos: boxes on a photo note, drawn by you or the brain that sees photos (pi/photomarks.py)
     photoread.setup(app, db)     # Words on photos read on the Pi itself with indra-ocr: search, pointing, unread photos (pi/photoread.py)
+    hdmihands.setup(app, db)     # HDMI eyes and Pico hands: status and screen picture only, no action routes (pi/hdmihands.py)
     connects.setup(app, db, hub, link_note_in, page_check_start)   # Pages connected from Chrome with Coco's bubble (pi/connects.py)
+    pclink.setup(app, db, CFG, hub, is_local, write_config)   # PC control: approve Coco's actions, watch the PC, stop, unlock (pi/pclink.py)
     app["after_note_change"] = lambda c, project: brain.export_project(c, project, brain_dir())
     app["photo_words"] = lambda path: photoread.read_file(CFG, path)
     talkbutton.setup(app, db)    # Talk button: a real push button on a GPIO pin starts and stops the mic (pi/talkbutton.py)

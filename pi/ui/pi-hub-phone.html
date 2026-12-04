@@ -58,6 +58,13 @@
     <div id="cards"></div>
   </section>
 
+  <section class="card" id="pcCard" hidden><h2>Your PC</h2>
+    <div id="pcAsks"></div>
+    <img id="pcShot" alt="Your PC's screen" style="width:100%;border-radius:12px;margin-top:8px;display:none;background:#000">
+    <form id="pcForm" class="row" style="margin-top:8px"><input id="pcSay" autocomplete="off" placeholder="Tell Coco what to do on the PC" aria-label="Tell Coco what to do on the PC"><button type="submit">Send</button></form>
+    <div class="row" style="margin-top:8px"><button type="button" id="pcLook" style="flex:1">See the screen</button><button type="button" id="pcStop" style="flex:1;color:var(--bad);border-color:var(--bad)">Stop everything</button></div>
+    <div id="pcSaid" class="mute" style="margin-top:8px;font-size:14px"></div>
+  </section>
   <section class="card" id="alertCard" hidden style="border:2px solid #f59e0b"><h2>Heads up</h2><div id="alerts" aria-live="polite"></div><p class="mute" style="font-size:13px;margin:8px 0 0">Keep this page open and your phone buzzes when the hub flags something.</p></section>
   <section class="card"><h2>Start with</h2><div class="first" id="first">Loading…</div></section>
   <section class="card" id="dueCard" hidden><h2>Due</h2><div id="due"></div></section>
@@ -157,6 +164,30 @@ async function loadAlerts() {
 setInterval(loadAlerts, 20000);
 setMode("ask"); load(); loadClasses(); loadAlerts();
 document.addEventListener("visibilitychange", () => { if (!document.hidden) load(); });
+
+// ---- Your PC (pi/pclink.py): approve what Coco wants to do there, see the screen, stop it ----
+async function pcLoad() {
+  let st; try { st = await api("/api/pclink/state"); } catch (e) { return; }
+  if (!st.paired) { $("pcCard").hidden = true; return; }
+  $("pcCard").hidden = false;
+  const asks = ((st.software || {}).pending) || [];
+  $("pcAsks").replaceChildren(...(asks.length ? asks.map((a) => {
+    const box = el("div", { className: "do" }, el("b", { textContent: a.title }), a.what ? el("div", { textContent: a.what }) : null,
+      a.steps ? el("ol", { style: "margin:0;padding-left:20px" }, ...a.steps.map((x) => el("li", { textContent: x }))) : null, a.why ? el("div", { className: "mute", textContent: a.why }) : null);
+    const go = async (approve) => { try { const r = await api("/api/pclink/decide", { kind: a.kind, id: a.id, hash: a.hash, approve }); $("pcSaid").textContent = approve ? "Approved." : "Refused."; } catch (e) { $("pcSaid").textContent = e.message; } pcLoad(); };
+    box.append(el("div", { className: "row" }, el("button", { type: "button", className: "main", textContent: "Approve", onclick: () => go(true) }), el("button", { type: "button", textContent: "No", onclick: () => go(false) })));
+    return box;
+  }) : [el("div", { className: "mute", textContent: st.error || "Nothing waiting. Anything Coco wants to click, send or delete on the PC shows up here first." })]));
+}
+$("pcLook").onclick = async () => {
+  let t = ""; try { t = localStorage.getItem("piToken") || ""; } catch (e) {}
+  const r = await fetch("/api/pclink/screen.jpg", { headers: t ? { Authorization: "Bearer " + t } : {} }).catch(() => null);
+  if (!r || !r.ok) { $("pcSaid").textContent = "Couldn't get the PC's screen."; return; }
+  $("pcShot").src = URL.createObjectURL(await r.blob()); $("pcShot").style.display = "block";
+};
+$("pcStop").onclick = async () => { try { await api("/api/pclink/stop", {}); $("pcSaid").textContent = "Stopped everything on the PC."; } catch (e) { $("pcSaid").textContent = e.message; } pcLoad(); };
+$("pcForm").onsubmit = async (e) => { e.preventDefault(); const t = $("pcSay").value.trim(); if (!t) return; try { await api("/api/pclink/say", { text: t }); $("pcSay").value = ""; $("pcSaid").textContent = "Sent to Coco."; } catch (err) { $("pcSaid").textContent = err.message; } };
+pcLoad(); setInterval(() => { if (!document.hidden) pcLoad(); }, 6000);
 </script>
 </body>
 </html>

@@ -56,8 +56,13 @@ def read_path(path, threads=4):
     img = cv2.imread(str(path))
     if img is None:
         raise photomarks.MarkError("The photo couldn't be opened")
-    height, width = img.shape[:2]
-    gray = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
+    return read_image(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), threads)
+
+
+def read_image(gray, threads=4):
+    """Blocking: the words on a picture already in memory (a grey numpy array, e.g. a frame from the HDMI capture
+    stick in hdmihands.py). Same answer as read_path: {"text", "lines": [{x, y, w, h, text, conf}] as fractions, "ms"}"""
+    height, width = gray.shape[:2]
     with _lock:                                   # one read at a time: it uses every core it's given
         t = time.time()
         page = _reader(threads).ocr(gray)

@@ -1392,3 +1392,28 @@ Undo: remove the `hub-finish.css` line from `pi/ui/hub.html`.
     can't lock your account. If a site asks for a code from your phone, you still type that yourself.
   - **Forgetting one.** Click the extension's icon; your saved sign-ins are listed there. Click one twice.
 - **Tests.** `tests/test_connects.py`, `node tests/bubble_decide_test.js`.
+
+### PC control: approve, watch, stop and unlock your PC from the Pi or your phone (2026-12-04)
+
+Ideas from plug-in "screen-aware AI" boxes, built from scratch. Apps > **PC control** on the touchscreen, and a
+**Your PC** card on the phone page.
+- **Two ways in.**
+  - **CocoClicky on the PC** (works now). Tap **Pair**; the PC shows a Windows box with a 6-digit code. Click Allow
+    there if the codes match. After that every request is signed (HMAC-SHA256, 60 s, one-time nonce) and goes
+    through the PC hub to CocoClicky on 127.0.0.1. `pi/pclink.py`, `hub/cocolink_pc.py`, CocoClicky
+    `overlay/src/remote.js`.
+  - **An HDMI capture stick + a Pico** (about $20 of parts, `pico/README.md`, `pi/hdmihands.py`). The Pi sees and
+    types on any computer with nothing installed on it, and can wake and unlock a locked PC. Software can't type on
+    the Windows lock screen; a USB keyboard can.
+- **What you can do.** See the PC's screen. Approve or refuse what Coco wants to do (a plan, one action, or a job
+  step); the approval carries the card's hash, so a card that changed is void. **Stop everything.** Tell Coco what
+  to do. Run a **saved workflow** (it only asks; you still approve). See how many quick questions were answered on
+  the PC instead of the cloud.
+- **Unlock PC.** Save your Windows PIN once, on the Pi's own screen. It's kept on the PC, locked to your Windows
+  account (`hub/signins.json`), never on the Pi. Tapping Unlock (twice, on purpose) is the approval: the Pi gets the
+  PIN just for that and types it with the Pico. At most once a minute, so a wrong PIN can't lock you out; every
+  release is logged in `hub/unlock_log.jsonl` (no PIN in it).
+- **Tests.** `tests/test_pclink.py`, `tests/test_hdmihands.py`; CocoClicky `test/remote.test.js`,
+  `test/tabact.test.js`, `test/workflows.test.js`.
+- **Not tried yet:** pairing a real Pi with the real CocoClicky (CocoClicky has to be restarted to load it), the
+  parts (none bought yet), and unlocking a real locked PC.

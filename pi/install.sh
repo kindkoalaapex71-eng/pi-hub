@@ -44,6 +44,7 @@ python3 -m venv .venv
 .venv/bin/pip install --quiet --upgrade pip aiohttp pypdf fsrs
 .venv/bin/pip install --quiet gpiozero lgpio || echo "The talk button's GPIO library didn't install; everything else still works."
 .venv/bin/pip install --quiet indra-ocr || echo "The photo word reader (indra-ocr) did not install; photos still work, just without reading their words on the Pi."
+.venv/bin/pip install --quiet pyserial || echo "pyserial (for the Pico hands, pi/hdmihands.py) did not install; everything else still works."
 
 echo "== 3/6 Tailscale =="
 if ! command -v tailscale >/dev/null; then curl -fsSL https://tailscale.com/install.sh | sh; fi

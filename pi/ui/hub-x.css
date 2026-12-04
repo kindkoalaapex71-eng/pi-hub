@@ -337,34 +337,40 @@ h1.sm { font: 600 20px var(--cute); margin: 4px 0 0; flex: none; }
 
 /* ---------- World map: one illustrated island, named places, a grid, pan and zoom ---------- */
 .mapwrap { display: grid; grid-template-columns: 1fr 340px; gap: 14px; flex: 1; min-height: 0; }
-.mapstage { position: relative; min-height: 0; border-radius: 24px; overflow: hidden; border: 3px solid #0b2a44; background: radial-gradient(circle at 50% 45%, #4a9cc6, #2f6f9e 70%, #25587f); box-shadow: inset 0 0 0 2px #ffffff22, 0 6px 0 #0006; touch-action: none; cursor: grab; user-select: none; }
+.mapstage { position: relative; min-height: 0; border-radius: 24px; overflow: hidden; border: 3px solid #33405a; background: #7fd0f0; box-shadow: 0 6px 0 #33405a33; touch-action: none; cursor: grab; user-select: none; }
 .mapstage.zoomed { cursor: move; }
 .mapworld { position: absolute; inset: 0; display: grid; place-items: center; transform-origin: 50% 50%; transition: transform .28s cubic-bezier(.2, .9, .2, 1); will-change: transform; }
 .mapisle { position: relative; height: 100%; max-width: 100%; aspect-ratio: 4 / 3; }
-.mapisle img, .mapisle svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.mapworld img { pointer-events: none; filter: saturate(1.08); }
+.mapisle svg { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+/* cartoon look: flat colours, thick round outlines, a gently moving sea */
 .isleover { font-family: var(--cute); overflow: visible; }
-.isleover .grid line { stroke: #ffffff2e; stroke-width: 1; stroke-dasharray: 3 5; } .isleover .grid text { font: 700 10px var(--mono); fill: #ffffffb0; }
-.isleover .rname { font: italic 700 25px var(--cute); letter-spacing: .06em; paint-order: stroke; stroke: #0a1626; stroke-width: 6px; stroke-linejoin: round; filter: drop-shadow(0 3px 0 #0008); }
-.isleover .pname { font-style: italic; font-weight: 700; fill: #fff; letter-spacing: .03em; paint-order: stroke; stroke: #0a1626; stroke-width: 4.5px; stroke-linejoin: round; }
-.isleover .pcount { font: 700 7.5px var(--mono); fill: #ffe9a8; letter-spacing: .08em; paint-order: stroke; stroke: #0a1626; stroke-width: 3px; }
-.place { cursor: pointer; outline: none; } .place .hit { fill: transparent; } .place .ping { fill: none; stroke: #fff; stroke-width: 2.5; opacity: 0; }
-.place .pin { stroke: #0a1626; stroke-width: 2.5; stroke-linejoin: round; filter: drop-shadow(0 2px 0 #0007); transition: transform .15s; }
-.place:hover .pin, .place:focus-visible .pin { filter: drop-shadow(0 0 6px #fff); } .place:hover .pname, .place:focus-visible .pname, .place.on .pname { fill: #ffe45c; }
+.isleover .wave { fill: none; stroke: #ffffffaa; stroke-width: 3; stroke-linecap: round; animation: bob 3.2s ease-in-out infinite; animation-delay: var(--d); }
+@keyframes bob { 50% { transform: translateY(4px); } }
+.isleover .cloudlet ellipse { fill: #ffffffcc; }
+.isleover .beach ellipse { fill: #ffe3a3; stroke: #33405a; stroke-width: 3; }
+.isleover .grass ellipse { fill: #8ddc6c; }
+.isleover .piece.new { animation: rise .6s cubic-bezier(.3, 1.6, .5, 1) both; animation-delay: calc(var(--i) * 40ms + 150ms); transform-box: fill-box; transform-origin: 50% 50%; }
+@keyframes rise { from { opacity: 0; scale: .1; } }
+.isleover .rname { font: 700 24px var(--cute); paint-order: stroke; stroke: #33405a; stroke-width: 6px; stroke-linejoin: round; }
+.isleover .pname { font-weight: 700; fill: #33405a; paint-order: stroke; stroke: #fff; stroke-width: 3.5px; stroke-linejoin: round; }
+.isleover .signq { font: 700 9px var(--cute); fill: #33405a; }
+.place { cursor: pointer; outline: none; } .place .hit { fill: transparent; } .place .ping { fill: none; stroke: #fff; stroke-width: 3; opacity: 0; }
+.place .bld { transition: transform .15s; } .place:hover .bld, .place:focus-visible .bld { transform-box: fill-box; transform-origin: 50% 100%; }
+.place:hover .pname, .place:focus-visible .pname, .place.on .pname { fill: #e2531f; }
 .place.on .ping { animation: ping 1.4s ease-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
-@keyframes ping { from { opacity: .95; scale: .6; } to { opacity: 0; scale: 2.3; } }
-.place.new { animation: founded .7s cubic-bezier(.3, 1.6, .5, 1) both; animation-delay: calc(var(--i) * 70ms + 200ms); transform-box: fill-box; transform-origin: 50% 50%; }
-@keyframes founded { from { opacity: 0; scale: .2; } }
-.newflag rect { fill: #ffe45c; stroke: #0a1626; stroke-width: 2; } .newflag text { font: italic 700 8.5px var(--cute); fill: #0a1626; }
-.isleover .cloud ellipse { fill: #eef4fb; opacity: .97; } .isleover .fogq { font: italic 700 34px var(--cute); fill: #5d7391; } .isleover .fogt { font: 700 8.5px var(--mono); letter-spacing: .1em; fill: #4b607c; }
-.land > .fogt { fill: #fff; paint-order: stroke; stroke: #0a1626; stroke-width: 3px; }
-.you path { fill: #fff; stroke: #0a1626; stroke-width: 2; stroke-linejoin: round; } .you text { font: 700 7.5px var(--mono); fill: #fff; paint-order: stroke; stroke: #0a1626; stroke-width: 3px; letter-spacing: .1em; }
-.you .pulse { fill: #ffffff55; animation: ping 1.8s ease-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+@keyframes ping { from { opacity: .95; scale: .6; } to { opacity: 0; scale: 2.1; } }
+.place.new { animation: founded .7s cubic-bezier(.3, 1.6, .5, 1) both; animation-delay: calc(var(--i) * 40ms + 450ms); transform-box: fill-box; transform-origin: 50% 100%; }
+@keyframes founded { from { opacity: 0; translate: 0 -30px; scale: .4; } }
+.newflag rect { fill: #ffe45c; stroke: #33405a; stroke-width: 2; } .newflag text { font: 700 8.5px var(--cute); fill: #33405a; }
+.isleover .cloud ellipse { fill: #fff; stroke: #33405a22; stroke-width: 2; } .isleover .fogq { font: 700 40px var(--cute); fill: #9fb3c8; } .isleover .fogt { font: 700 11px var(--cute); fill: #6c809a; }
+.isleover .fogt.dark { fill: #33405a; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.you .dot { fill: #fff; stroke: #33405a; stroke-width: 2.5; } .you text { font: 700 10px var(--cute); fill: #33405a; paint-order: stroke; stroke: #fff; stroke-width: 3px; }
+.you .pulse { fill: #ffffff88; animation: ping 1.8s ease-out infinite; transform-box: fill-box; transform-origin: 50% 50%; }
+.mapstage:not(.zoomed) .place.minor:not(.on):not(:hover):not(:focus-visible) .pname { display: none; }   /* a crowded island shows names once you zoom in */
+@media (prefers-reduced-motion: reduce) { .isleover .wave, .isleover .piece.new, .place.new, .place.on .ping, .you .pulse { animation: none; } }
 .mapzoom { position: absolute; left: 12px; bottom: 12px; display: flex; gap: 6px; }
 .mapzoom button { min-width: 44px; height: 44px; padding: 0 12px; border-radius: 14px; border: 2px solid #0a1626; border-bottom-width: 5px; background: #fff; color: #0a1626; font: 700 20px var(--cute); cursor: pointer; }
 .mapzoom button.wide { font-size: 13px; } .mapzoom button:active { transform: translateY(3px); border-bottom-width: 2px; }
-.mapcompass { position: absolute; right: 12px; top: 12px; width: 46px; height: 46px; pointer-events: none; } .mapcompass svg { width: 100%; height: 100%; overflow: visible; }
-.mapcompass circle { fill: #0a1626aa; stroke: #fff; stroke-width: 1.5; } .mapcompass path { fill: #fff; opacity: .55; } .mapcompass .n { fill: #ff6b5c; opacity: 1; } .mapcompass text { font: 700 7px var(--mono); fill: #fff; text-anchor: middle; }
 .mappanel { display: flex; flex-direction: column; gap: 10px; min-height: 0; overflow-y: auto; padding-right: 2px; } .mappanel > * { flex: none; }
 .townhead { border-color: var(--tc); background-image: radial-gradient(240px 110px at 100% 0%, color-mix(in srgb, var(--tc) 22%, transparent), transparent 72%); display: flex; flex-direction: column; gap: 6px; }
 .townhead .k { font: 700 10px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--tc); } .townhead h2 { font: italic 700 26px var(--cute); margin: 0; text-transform: uppercase; }
@@ -377,9 +383,6 @@ h1.sm { font: 600 20px var(--cute); margin: 4px 0 0; flex: none; }
 #mapBtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; display: block; }
 #mapBtn i { display: none; position: absolute; right: -3px; top: -3px; width: 11px; height: 11px; border-radius: 50%; background: #2ee6a0; border: 2px solid var(--bar, #0b1220); } #mapBtn.new i { display: block; }
 .nums.tiles > div { min-width: 0; } .nums.tiles .k { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-right: 22px; }
-.place .pin-in { transform: scale(var(--k, 1)); transition: transform .28s; }
-.mapstage:not(.zoomed) .place.minor:not(.on):not(:hover) .pname, .mapstage:not(.zoomed) .place.minor:not(.on):not(:hover) .pcount { display: none; }
-.mapstage:not(.zoomed) .place.minor .pin-in { transform: scale(.72); }
 /* the Home row above the realm cards, laid out on one line */
 .world-toolbar { display: flex; align-items: center; gap: 10px; flex: none; } .world-toolbar > div:first-child { display: flex; align-items: baseline; gap: 10px; flex: 1; min-width: 0; }
 .world-toolbar .btn, .world-toolbar button { flex: none; }

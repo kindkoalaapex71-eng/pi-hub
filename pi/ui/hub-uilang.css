@@ -1,0 +1,35 @@
+/* Pi Hub - answer cards drawn by vendor/uilang/uilang.js, tuned for the 800x480 touchscreen. Loaded with the library, only
+   when an answer has a card (hub-uilang.js). Colours follow the hub's own theme tokens, so every theme works. */
+.asstui { display: flex; flex-direction: column; gap: 10px; margin: 2px 0 6px; max-width: 100%; }
+.asstui-card { color: var(--mute); font-size: 15px; }
+.asstui .uil {
+  --uil-ink: var(--ink); --uil-muted: var(--mute); --uil-panel: var(--surface); --uil-line: var(--line);
+  --uil-accent: var(--acc); --uil-radius: var(--r, 16px);
+  --uil-c0: var(--acc); --uil-c1: var(--ok); --uil-c2: var(--warn); --uil-c3: var(--bad); --uil-c4: var(--acc2, #b99cf5); --uil-c5: var(--mute);
+  --uil-info: color-mix(in srgb, var(--acc) 16%, var(--surface)); --uil-info-ink: var(--ink);
+  --uil-ok: color-mix(in srgb, var(--ok) 16%, var(--surface)); --uil-ok-ink: var(--ink);
+  --uil-warn: color-mix(in srgb, var(--warn) 18%, var(--surface)); --uil-warn-ink: var(--ink);
+  --uil-bad: color-mix(in srgb, var(--bad) 16%, var(--surface)); --uil-bad-ink: var(--ink);
+  font-size: 16px; user-select: text;
+}
+
+/* big tap targets: 48px tall at least, a finger's width apart */
+.asstui .uil-btn, .asstui .uil-chip, .asstui .uil-tab, .asstui .uil summary {
+  min-height: 48px; padding: 10px 18px; font-size: 16px; touch-action: manipulation;
+}
+.asstui .uil-btn-primary { color: var(--on-acc); }
+.asstui .uil-followups, .asstui .uil-buttons, .asstui .uil-form-actions { gap: 10px; }
+.asstui .uil input:not([type=checkbox]):not([type=radio]):not([type=range]), .asstui .uil select, .asstui .uil textarea {
+  min-height: 48px; font-size: 16px; padding: 10px 12px; color: var(--ink); background: var(--surface2, var(--surface)); border-color: var(--line);
+}
+.asstui .uil input[type=checkbox], .asstui .uil input[type=radio] { width: 26px; height: 26px; }
+.asstui .uil input[type=range] { min-height: 40px; width: 100%; }
+.asstui .uil label { min-height: 40px; }
+
+/* charts fit the 800x480 screen with the chat around them */
+.asstui .uil-chart svg { max-height: 200px; }
+.asstui .uil-chart svg.uil-pie { max-width: 180px; max-height: 180px; }
+.asstui .uil-chart text { font-size: 13px; }
+.asstui .uil-table-wrap { max-height: 300px; overflow: auto; -webkit-overflow-scrolling: touch; }
+.asstui .uil-table td, .asstui .uil-table th { padding: 8px 10px; }
+.asstui .uil-image img { max-height: 220px; }

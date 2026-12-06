@@ -1417,3 +1417,55 @@ Ideas from plug-in "screen-aware AI" boxes, built from scratch. Apps > **PC cont
   `test/tabact.test.js`, `test/workflows.test.js`.
 - **Not tried yet:** pairing a real Pi with the real CocoClicky (CocoClicky has to be restarted to load it), the
   parts (none bought yet), and unlocking a real locked PC.
+
+**Away mode (2026-12-05).** Once an Away PIN is set in CocoClicky (Settings > Agents), PC control and the phone's
+Your PC card get an **Away mode** button (`POST /api/pclink/away`, signed through to CocoClicky's `/remote/away`).
+It covers the PC's screens and keeps it awake so Coco can keep working; ending it from here needs no PIN, at the desk
+it does. Phone pings for "needs your OK" and "finished" come from CocoClicky through ntfy (see its README).
+
+### Papers, recycle bin, Anki export (2026-12-05)
+
+Ideas taken from the "build my own NotebookLM" research (Open Notebook, DeepTutor, PaperQA2 and friends) where the hub
+didn't already have them. The hub already had notebook-style sources, study guides, spaced-repetition flashcards,
+quizzes, mind maps, cited answers, hints and contradiction checks.
+- **Papers** (`pi/papers.py`, Apps > Papers). Paste a DOI, doi.org link, `PMID:123`, PubMed link, arXiv id or link, or
+  a title. Details come from OpenAlex (free, no key; only the id or title you typed is sent): authors, year, journal,
+  abstract, free full-text link, citation count. Copy an APA citation or BibTeX, and "Use as a source" files it into
+  the project so Study and Ask can cite it. Every paper is looked up again weekly (or Check now); one that becomes
+  retracted raises a hub alert, and retracted papers show in red.
+- **Recycle bin** (`pi/trash.py`, Apps > Recycle bin). A database trigger on projects, notes, tasks, deadlines, study
+  sets, lessons, ideas, flows, habits, drawings, team members, goals and papers keeps a full copy of every deleted row,
+  whichever button or module deleted it. Restore puts it back (same id if still free). Keeps the newest 5000; "Empty
+  the bin" needs two taps.
+- **Anki**: an Anki button on every flashcard set and quiz downloads a tab-separated file tagged with the project
+  (Anki: File > Import).
+- Tests: `tests/test_papers_trash.py`.
+
+### Answer blocks and Boards (2026-12-05)
+
+The assistant can now lay out an answer on screen instead of writing a wall of text. The idea comes from OpenUI
+(generative UI); the code is our own.
+
+- **Blocks** (`pi/blocks.py`, `pi/ui/hub-blocks.js`): heading, text, tip box, table, checklist, steps, bar or line
+  chart, stat tiles, side-by-side compare, timeline, mini quiz, buttons. The brain calls the `show_blocks` tool. Every
+  field is checked and clipped on the Pi, and the screen draws it all as plain text, never HTML from the brain.
+  Buttons only do four fixed things, and only when tapped: ask a follow-up, open a hub app, add a task, or open an
+  `https://` link.
+- **Extras**: checklist ticks stay ticked; "Save as tasks" (skips ticked items); a two-column table becomes a flashcard
+  set; tables download as CSV; follow-up questions you can tap; Copy as plain text; **Pin to Boards** (Apps > Boards)
+  keeps any answer to reopen later. An unpinned answer goes to the recycle bin.
+- Offered to the stronger brains only. The Pi's own small model gets it only with `"blocks_local": true` in config.
+- Blocks arrive whole at the end of a reply (they are a tool call), not streamed piece by piece.
+- Tests: `tests/test_blocks.py`.
+
+## Answer cards (2026-12-06)
+
+With an online or PC brain, the assistant can answer with a small card: a table, a chart, a checklist or a short form,
+written in the Kind Koala office's UI language. It writes one plain sentence, then the card in a ```ui block
+(`pi/uiprompt.py` adds the how-to to its briefing). The sheet draws it (`pi/ui/hub-uilang.js`, touch sizes in
+`hub-uilang.css`); the drawing library is fetched only the first time an answer has a card. Follow-up chips and buttons
+send their text as your next message; a form sends its answers to the assistant as a message, and anything it then wants
+to change still waits for your tap. Read aloud, Copy and Save as note use only the words, never the card's script.
+The Pi's own small brain isn't taught the cards (set `uilang_local: true` in config.json to try it); `uilang: false`
+turns them off. The library is a copy of the office's in `pi/ui/vendor/uilang/`: after the office changes it, run
+`hub\.venv\Scripts\python tools\sync_uilang.py` (`tests/test_uilang.py` fails until you do), then pack as usual.

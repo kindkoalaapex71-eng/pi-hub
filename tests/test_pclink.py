@@ -21,6 +21,14 @@ import cocolink_pc  # noqa: E402
 import signins  # noqa: E402
 
 
+def pclink_routes():
+    app = web.Application()
+    saved = dict(pclink._hooks)
+    pclink.setup(app, None, {}, None, lambda r: True, lambda ch: None)
+    pclink._hooks.clear(); pclink._hooks.update(saved)
+    return list(app.router.routes())
+
+
 class SignTests(unittest.TestCase):
     def test_header_is_time_nonce_and_a_mac_over_the_exact_request(self):
         secret = "ab" * 32
@@ -93,6 +101,15 @@ class Bridge(unittest.IsolatedAsyncioTestCase):
         ts, nonce, mac = header.split(".")
         want = hmac.new(bytes.fromhex("cd" * 32), pclink.signing_string("POST", "/remote/decide", ts, nonce, raw).encode(), hashlib.sha256).hexdigest()
         self.assertEqual((method, path, mac), ("POST", "/remote/decide", want))
+
+    async def test_away_mode_goes_to_the_pc_signed(self):
+        self.cfg["pc_link_secret"] = "cd" * 32
+        out = await pclink.coco(self.app, "POST", "/remote/away", {"on": True, "by": "phone"})
+        self.assertTrue(out["ok"])
+        method, path, header, raw = self.seen[-1]
+        self.assertEqual((method, path, json.loads(raw)), ("POST", "/remote/away", {"on": True, "by": "phone"}))
+        self.assertEqual(len(header.split(".")), 3)
+        self.assertIn("/api/pclink/away", [r.resource.canonical for r in pclink_routes()])
 
     async def test_the_hub_only_passes_on_remote_routes(self):
         async with self.http.get(self.cfg["hub_url"] + "/api/coco/kill") as r:

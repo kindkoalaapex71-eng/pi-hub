@@ -19,12 +19,18 @@ function asstWhere() {
 function asstKeep() { asstSave("asstLog", (typeof threadCap === "function" ? threadCap : (l) => l)(asst.log.filter((m) => !m.waiting)).slice(0, 12).map((m) => ({ ...m, quizAt: 0, shown: false }))); }
 function asstHistory(cur) {
   const out = [];
-  for (const m of (typeof threadLog === "function" ? threadLog(asst.log, cur) : asst.log).slice(0, 3).reverse()) if (m.them && !m.failed && !m.waiting && !m.instant) out.push({ role: "user", content: m.me }, { role: "assistant", content: m.them });
+  for (const m of (typeof threadLog === "function" ? threadLog(asst.log, cur) : asst.log).slice(0, 3).reverse()) if (m.them && !m.failed && !m.waiting && !m.instant) out.push({ role: "user", content: m.me }, { role: "assistant", content: m.them + (m.blocks_text ? "\n\n[What I showed on screen]\n" + m.blocks_text : "") });
   return out;
 }
 
-/* read an answer out loud: the browser's own voice if it has one, otherwise the Pi's Bluetooth speaker */
+/* an answer's words without any card script (hub-uilang.js): what is shown in the bubble, read aloud, copied or saved */
+function asstWords(text) { return typeof uiPlain === "function" ? uiPlain(text) : String(text || ""); }
+function asstLiveWords(raw) { return typeof uiLive === "function" ? uiLive(raw) : raw; }
+
+/* read an answer out loud: the browser's own voice if it has one, otherwise the Pi's Bluetooth speaker. Never a card's script. */
 function asstSpeak(text) {
+  text = asstWords(text);
+  if (!text) return toast("That answer is a card on the screen, with nothing to read out.", "", 4000);
   try {
     if (window.speechSynthesis && speechSynthesis.getVoices().length) { speechSynthesis.cancel(); speechSynthesis.speak(new SpeechSynthesisUtterance(text)); return; }
   } catch (e) {}
@@ -72,19 +78,21 @@ openAssistant = function (text, mode) {
       : h("div", { className: "row asstacts" },
         m.instant ? tag("instant") : null,
         m.failed || m.commands ? null : btn("Read aloud", "sm", () => asstSpeak(m.them)),
-        m.failed ? null : btn("Copy", "sm", async () => { try { await navigator.clipboard.writeText(m.them); toast("Copied", "good"); } catch (e) { toast("This screen won't let me copy", "bad"); } }),
-        m.failed || m.instant ? null : btn("Save as note", "sm", async () => { await api("/api/notes", { project: where.project || "General", text: `${m.me}\n\n${m.them}` }); toast(`Saved in ${where.project || "General"}`, "good"); }),
+        m.failed ? null : btn("Copy", "sm", async () => { try { await navigator.clipboard.writeText(asstWords(m.them)); toast("Copied", "good"); } catch (e) { toast("This screen won't let me copy", "bad"); } }),
+        m.failed || m.instant ? null : btn("Save as note", "sm", async () => { await api("/api/notes", { project: where.project || "General", text: `${m.me}\n\n${asstWords(m.them)}` }); toast(`Saved in ${where.project || "General"}`, "good"); }),
         m.failed || m.instant ? null : btn("Simpler", "sm", () => ask("Say that again in simpler words.", { style: "short" })),
         m.failed || m.instant ? null : btn("More detail", "sm", () => ask("Go into more detail on that.", { style: "detailed" })),
         m.instant && !m.commands ? btn("Ask the brain instead", "sm", () => ask(m.me, { brain_only: true })) : null,
         m.failed ? btn("Try again", "sm", () => ask(m.me)) : null);
     const paintLog = () => fill(log, (typeof threadShown === "function" ? threadShown(asst.log) : asst.log).slice(0, 10).map((m) => [
       h("div", { className: "msg me", textContent: m.me }),
-      h("div", { className: "msg them" + (m.failed ? " bad" : ""), textContent: m.them }),
+      m.waiting || m.failed || asstWords(m.them) ? h("div", { className: "msg them" + (m.failed ? " bad" : ""), textContent: m.waiting || m.failed ? m.them : asstWords(m.them) }) : null,
+      typeof asstUi === "function" ? asstUi(m, { ask: (q, o) => ask(q, o) }) : null,     // a card in the answer (hub-uilang.js)
       m.quiz ? quiz(m) : null,
       (m.proposals || []).map((p) => proposal(m, p)),
       (m.workspaces || []).map((w) => typeof wsCard === "function" ? wsCard(w) : null),
       (m.cards || []).map((k) => typeof asstCard === "function" ? asstCard(k) : null),
+      (m.blocks || []).map((set) => typeof asstBlocks === "function" ? asstBlocks(set, { question: m.me, ask: (q) => ask(q) }) : null),
       (m.go || []).length ? h("div", { className: "row" }, m.go.map((g) => btn(g.label, "sm", () => { closeSheet(); go(...g.route); }))) : null,
       (m.remembered || []).map((t) => h("div", { className: "muted asstnote", textContent: "Remembered: " + t })),
       (m.sources || []).length ? h("div", { className: "col", style: "gap:6px" }, m.instant ? null : h("span", { className: "muted asstnote", textContent: "From your notes" }), m.sources.slice(0, m.instant ? 8 : 4).map(source)) : null,
@@ -99,7 +107,7 @@ openAssistant = function (text, mode) {
       const controller = new AbortController(), m = { me: t, them: "Thinking…", waiting: true, controller, thread: typeof threadPick === "function" ? threadPick(t, where) : undefined }, history = asstHistory(m), t0 = Date.now();
       asst.log.unshift(m); fill(top); paintLog();
       assistantPillSet("working", { text: t, stop: () => { m.cancelled = true; controller.abort(); Object.assign(m, { waiting: false, failed: true, them: "Stopped. The answer was thrown away." }); clearInterval(m.clock); asstKeep(); assistantPillSet("idle"); paintLog(); } });
-      const live = () => { const el = log.querySelector(".msg.them"); if (!el || !m.waiting) return; el.textContent = m.live || `${m.step || "Thinking"}…${Date.now() - t0 > 2500 ? " " + mmss((Date.now() - t0) / 1000) : ""}`; el.classList.toggle("writing", !!m.live); };
+      const live = () => { const el = log.querySelector(".msg.them"); if (!el || !m.waiting) return; el.textContent = (m.live && asstLiveWords(m.live)) || `${m.step || "Thinking"}…${Date.now() - t0 > 2500 ? " " + mmss((Date.now() - t0) / 1000) : ""}`; el.classList.toggle("writing", !!m.live); };
       m.clock = setInterval(() => { if (!m.waiting) return clearInterval(m.clock); live(); }, 1000);
       try {
         const r = await asstStream({ text: t, project: where.project, screen: where.screen, history, style: opts.style || (asst.style === "normal" ? "" : asst.style), brain_only: !!opts.brain_only },
@@ -115,7 +123,7 @@ openAssistant = function (text, mode) {
         if (!r.instant && Date.now() - t0 > 20000) chime();          // a slow answer: say when it's here
       } catch (e) { if (m.cancelled) return; Object.assign(m, { them: e.message, failed: true, waiting: false }); }
       clearInterval(m.clock); asstKeep();
-      if (sheetName === "assistant") assistantPillSet("idle"); else assistantPillSet("done", { text: t, result: m, failed: !!m.failed, detail: m.them, onOpen: () => openAssistant() });
+      if (sheetName === "assistant") assistantPillSet("idle"); else assistantPillSet("done", { text: t, result: m, failed: !!m.failed, detail: asstWords(m.them), onOpen: () => openAssistant() });
       if (sheetName === "assistant" && log.isConnected) { paintLog(); if (m.failed && /brain|key|answering|credit|limit/i.test(m.them)) fill(top, h("div", { className: "row" }, btn("Open the brain settings", "main sm", () => openBrain()), btn("See the instant commands", "sm", () => ask("help")))); }
     };
     const goBtn = btn("Ask", "main", async () => { const t = input.value; input.value = ""; await ask(t); });
@@ -212,7 +220,7 @@ async function assistantPillAsk(text) {
     if (reply.ask) { asstKeep(); assistantPillSet("idle"); closeAssistantPill(); openAssistant(); return setTimeout(() => assistantPillAsk(reply.ask), 80); }
     if (reply.reminders || /remind/i.test(text)) readReminders();
     asstKeep();
-    assistantPillSet("done", { text, result: m, detail: reply.reply, onOpen: () => openAssistant() });
+    assistantPillSet("done", { text, result: m, detail: asstWords(reply.reply), onOpen: () => openAssistant() });
     if (!reply.instant && Date.now() - t0 > 20000) chime();
   } catch (e) {
     if (e.name === "AbortError") return;

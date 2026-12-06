@@ -164,6 +164,17 @@ async def api_stop(request):
     return web.json_response(out)
 
 
+async def api_away(request):
+    """Turn Away mode on the PC on or off (the cover, no sleep, no idle lock). Signed, so no PIN is needed."""
+    on = bool((await request.json()).get("on"))
+    try:
+        out = await coco(request.app, "POST", "/remote/away", {"on": on, "by": "phone" if by(request) == "phone" else "pi"})
+    except LinkError as e:
+        return web.json_response({"error": str(e)})
+    _hooks["log"](request, "away-on" if on else "away-off", "")
+    return web.json_response(out)
+
+
 async def api_say(request):
     text = str((await request.json()).get("text") or "").strip()[:2000]
     if not text:
@@ -251,6 +262,7 @@ def setup(app, db, cfg, hub, is_local, write_config, log=None, savings=None):
     app.add_routes([
         web.post("/api/pclink/pair", api_pair), web.get("/api/pclink/state", api_state), web.get("/api/pclink/screen.jpg", api_screen),
         web.post("/api/pclink/decide", api_decide), web.post("/api/pclink/stop", api_stop), web.post("/api/pclink/say", api_say),
+        web.post("/api/pclink/away", api_away),
         web.post("/api/pclink/unpair", api_unpair), web.post("/api/pclink/wake", api_wake), web.post("/api/pclink/unlock", api_unlock),
         web.post("/api/pclink/unlock-pin", api_unlock_save),
         web.get("/api/pclink/workflows", api_workflows), web.post("/api/pclink/workflow", api_workflow),

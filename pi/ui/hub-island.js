@@ -28,7 +28,7 @@ function assistantPillSet(phase, data = {}) {
 function openAssistantPill(focus = false, completion = true) {
   if (completion && island.assistant.phase === "done" && island.assistant.onOpen) {
     const r = island.assistant.result || {};
-    if (!island.assistant.failed && ((r.quiz || []).length || (r.sources || []).length)) { const open = island.assistant.onOpen; assistantPillSet("idle"); island.open = false; islePanel.hidden = true; open(); return; }     // only what the panel can't show jumps to the full sheet
+    if (!island.assistant.failed && ((r.quiz || []).length || (r.sources || []).length || (typeof uiHas === "function" && uiHas(r.reply)))) { const open = island.assistant.onOpen; assistantPillSet("idle"); island.open = false; islePanel.hidden = true; open(); return; }     // only what the panel can't show jumps to the full sheet
   }
   island.open = true; islePanel.hidden = false;
   if (focus) requestAnimationFrame(() => isleInput.focus());
@@ -122,7 +122,7 @@ function paintIslandState() {
   const ask = (t) => { if (typeof assistantPillAsk === "function") assistantPillAsk(t); };
   if (a.phase === "working") return fill(isleState, head("think", "Working on it", h("span", { className: "island-elapsed", textContent: mmssIsle((Date.now() - a.since) / 1000) })),
     h("div", { className: "island-asked", textContent: a.detail || a.text }),
-    a.live ? h("div", { className: "island-answer writing", textContent: a.live }) : h("div", { className: "island-state-copy", textContent: (a.step || "Thinking") + "…" }), h("div", { className: "island-bar" }, h("i")));
+    a.live ? h("div", { className: "island-answer writing", textContent: typeof uiLive === "function" ? uiLive(a.live) : a.live }) : h("div", { className: "island-state-copy", textContent: (a.step || "Thinking") + "…" }), h("div", { className: "island-bar" }, h("i")));
   if (a.phase === "idle") {
     const nowBox = h("div", { id: "islandNow" });
     fill(isleState, nowBox, head("assistant", "Your assistant"), h("div", { className: "island-state-copy", textContent: "Ask in your own words, or tap one of these." }),
@@ -138,14 +138,15 @@ function paintIslandState() {
       h("button", { type: "button", className: "island-chip", textContent: "No", onclick: async () => { await api("/api/assistant/drop", { id: p.id }).catch(() => null); settle(p, "Left alone", row); } }));
     return h("div", { className: "island-do" }, h("b", { textContent: p.label }), row);
   });
-  const more = (r.quiz || []).length || (r.sources || []).length;       // flashcards and note links need the full sheet
+  const card = !a.failed && typeof uiHas === "function" && uiHas(r.reply);      // an answer card (hub-uilang.js) is drawn in the full sheet
+  const more = (r.quiz || []).length || (r.sources || []).length || card;       // flashcards and note links need the full sheet
   fill(isleState, head(a.failed ? "bad" : "good", a.failed ? "That didn't work" : "Ready for you", r.instant ? h("span", { className: "island-tag", textContent: "instant" }) : null),
     a.text ? h("div", { className: "island-asked", textContent: a.text }) : null,
-    h("div", { className: "island-answer", textContent: String(r.reply || a.detail || "Your answer is ready.").slice(0, 1400) }),
+    h("div", { className: "island-answer", textContent: String((typeof uiPlain === "function" && r.reply ? uiPlain(r.reply) : r.reply) || a.detail || (card ? "Your answer has a card. Open it to see it." : "Your answer is ready.")).slice(0, 1400) }),
     proposals,
     h("div", { className: "island-chips" },
       (r.go || []).map((g) => h("button", { type: "button", className: "island-chip main", textContent: g.label, onclick: () => { assistantPillSet("idle"); closeAssistantPill(); go(...g.route); } })),
-      a.onOpen ? h("button", { type: "button", className: "island-chip" + (more ? " main" : ""), textContent: more ? ((r.quiz || []).length ? "Start the quiz" : "Open the notes") : "Open in assistant", onclick: () => { const open = a.onOpen; assistantPillSet("idle"); closeAssistantPill(); open(); } }) : null,
+      a.onOpen ? h("button", { type: "button", className: "island-chip" + (more ? " main" : ""), textContent: more ? ((r.quiz || []).length ? "Start the quiz" : card ? "Open the card" : "Open the notes") : "Open in assistant", onclick: () => { const open = a.onOpen; assistantPillSet("idle"); closeAssistantPill(); open(); } }) : null,
       h("button", { type: "button", className: "island-chip", textContent: "Clear", onclick: () => { assistantPillSet("idle"); requestAnimationFrame(() => isleInput.focus()); } })));
 }
 document.addEventListener("pointerdown", (e) => { if (island.open && !e.target.closest("#islandWrap")) { island.open = false; islePanel.hidden = true; } });

@@ -17,3 +17,7 @@ Copied unchanged from the npm registry (checked against the registry's sha512) b
   - shifting-veils.html  sha256 8f8a64699c87f2454ac68b3120b347765383d3b76da8bf66ddcb5eb70d2ca5ca (School)
   - stardust-veil.html   sha256 50496737eaa1cd1d938bcafeb0897cfaaa2d12448dad3d3886ded5e24f92011c (Office / Coding)
   - LICENSE              sha256 d4a7cc1cd9f4b1644c54cba3d29c0f4031a05ae1c0eda3ef74eaebfd3452de24
+
+## Kind Koala UI language (our own, copied from the office, not by `fetch_vendor.py`)
+
+- uilang/ holds `uilang.js`, `uilang.css` and `uilang_spec.json`, exact copies of the office's `kindkoala/web/uilang.js`, `kindkoala/web/uilang.css` and `kindkoala/uilang_spec.json` (detceti repo). The assistant draws answer cards with them (`ui/hub-uilang.js`, `pi/uiprompt.py`). Never edit them here: change the office files, then run `hub\.venv\Scripts\python tools\sync_uilang.py`. `tests/test_uilang.py` fails while the copies differ from the office's.

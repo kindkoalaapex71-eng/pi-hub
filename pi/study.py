@@ -225,6 +225,31 @@ def item(c, item_id):
     return {**dict(r), "content": json.loads(r["content"])}
 
 
+def anki_text(it):
+    """A flashcard set as an Anki import file (File > Import in Anki, or AnkiDroid / AnkiMobile): one card per line,
+    front TAB back, tagged with the project. Works for quizzes too (question and choices on the front, answer on the back)."""
+    clean = lambda s: " ".join(str(s or "").replace("\t", " ").split())  # noqa: E731
+    tag = re.sub(r"[^A-Za-z0-9_-]+", "_", it.get("project") or "Hub").strip("_") or "Hub"
+    lines = ["#separator:tab", "#html:false", "#tags column:3"]
+    if it["kind"] == "cards":
+        lines += [f"{clean(x.get('q'))}\t{clean(x.get('a'))}\t{tag}" for x in it["content"] if isinstance(x, dict) and x.get("q")]
+    elif it["kind"] == "quiz":
+        for x in it["content"]:
+            if not isinstance(x, dict) or not x.get("q"):
+                continue
+            choices = x.get("choices") or x.get("options") or []
+            ans = x.get("answer")
+            if isinstance(ans, int) and 0 <= ans < len(choices):
+                ans = choices[ans]
+            front = clean(x["q"]) + (" | " + " / ".join(clean(o) for o in choices) if choices else "")
+            lines.append(f"{front}\t{clean(ans)}\t{tag}")
+    else:
+        raise StudyError("Only flashcards and quizzes go to Anki")
+    if len(lines) == 3:
+        raise StudyError("That set has no cards")
+    return "\n".join(lines) + "\n"
+
+
 # ---------------- spaced review: each flashcard comes back when you're about to forget it (py-fsrs) ----------------
 RATINGS = {"again": 1, "hard": 2, "good": 3, "easy": 4}
 

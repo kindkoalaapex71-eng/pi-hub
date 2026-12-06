@@ -71,6 +71,10 @@ import photoread
 import hdmihands      # HDMI eyes and Pico hands: see and work another computer (pi/hdmihands.py)
 import connects
 import pclink
+import papers
+import blocks
+import uiprompt       # rich answers in the office's UI language (pi/uiprompt.py)
+import trash
 import pilot
 import watcher
 import factory
@@ -175,6 +179,9 @@ def init_db():
         deck.init(c)
         patterns.init(c)
         watcher.init(c)
+        papers.init(c)
+        blocks.init(c)
+        trash.init(c)        # last: it hooks the delete of every table above (pi/trash.py)
 
 
 MATERIAL = {"reply", "note", "photo", "email", "voice", "link", "source"}
@@ -515,7 +522,7 @@ async def classic(request):
     return web.FileResponse(HERE / "index.html")
 
 
-VENDOR_FILE = re.compile(r"(katex|diff2html|simple-keyboard|canvas-confetti|jsxgraph|perfect-freehand)/(fonts/)?[A-Za-z0-9_-]+(\.[a-z]+)?\.(js|mjs|css|woff2)|radiant/[a-z-]+\.html")   # third-party browser libraries, see ui/vendor/README.md
+VENDOR_FILE = re.compile(r"(katex|diff2html|simple-keyboard|canvas-confetti|jsxgraph|perfect-freehand)/(fonts/)?[A-Za-z0-9_-]+(\.[a-z]+)?\.(js|mjs|css|woff2)|radiant/[a-z-]+\.html|uilang/uilang\.(js|css)")   # third-party browser libraries, plus the office's UI language (tools/sync_uilang.py); see ui/vendor/README.md
 
 
 async def vendor_file(request):
@@ -981,7 +988,7 @@ async def command(request):
 
 
 async def speak(request):
-    text = re.sub(r"\s+", " ", (await request.json())["text"]).strip()[:1500]
+    text = re.sub(r"\s+", " ", uiprompt.plain((await request.json())["text"])).strip()[:1500]   # a UI script is drawn, never read out (pi/uiprompt.py)
     sink = await bluetooth_sink()
     if not sink:
         return web.json_response({"spoken": False, "reason": "No Bluetooth speaker is connected"})
@@ -4086,6 +4093,15 @@ async def study_item(request):
         return web.json_response(study.item(c, request.match_info["id"]))
 
 
+async def study_anki(request):
+    """Download a flashcard set or quiz for Anki (tab-separated text, tagged with the project)."""
+    with db() as c:
+        it = study.item(c, request.match_info["id"])
+    name = re.sub(r"[^A-Za-z0-9 _-]+", "", f"{it.get('project') or 'Hub'} {it.get('title') or it['kind']}").strip()[:60] or "cards"
+    return web.Response(text=study.anki_text(it), content_type="text/plain", charset="utf-8",
+                        headers={"Content-Disposition": f'attachment; filename="{name}.txt"'})
+
+
 async def study_make(request):
     b = await request.json()
     project, kind = (b.get("project") or "General").strip(), b.get("kind")
@@ -4410,6 +4426,9 @@ def make_app():
     photoread.setup(app, db)     # Words on photos read on the Pi itself with indra-ocr: search, pointing, unread photos (pi/photoread.py)
     hdmihands.setup(app, db)     # HDMI eyes and Pico hands: status and screen picture only, no action routes (pi/hdmihands.py)
     connects.setup(app, db, hub, link_note_in, page_check_start)   # Pages connected from Chrome with Coco's bubble (pi/connects.py)
+    papers.setup(app, db, add_note, watcher.raise_alert)   # Papers: DOI/arXiv/PubMed lookup, citations, retraction watch (pi/papers.py)
+    blocks.setup(app, db)        # Answer blocks: Boards (pins), table to flashcards, checklist to tasks (pi/blocks.py)
+    trash.setup(app, db)         # Recycle bin: every delete keeps a copy you can restore (pi/trash.py)
     pclink.setup(app, db, CFG, hub, is_local, write_config)   # PC control: approve Coco's actions, watch the PC, stop, unlock (pi/pclink.py)
     app["after_note_change"] = lambda c, project: brain.export_project(c, project, brain_dir())
     app["photo_words"] = lambda path: photoread.read_file(CFG, path)
@@ -4488,6 +4507,7 @@ def make_app():
         web.post("/api/ideas/{id}/delete", ideas_delete),
         web.get("/api/study", study_view),
         web.get("/api/study/item/{id}", study_item),
+        web.get("/api/study/item/{id}/anki.txt", study_anki),
         web.post("/api/study/make", study_make),
         web.post("/api/study/source", study_source),
         web.post("/api/study/file", study_file),

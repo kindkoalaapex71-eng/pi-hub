@@ -28,6 +28,8 @@ import sites
 import study
 import workspace
 import pulses
+import blocks
+import uiprompt
 import cards
 import loopguard
 import secretish
@@ -396,6 +398,8 @@ def own_tool(c, name, args, project, state):
         remember(c, args.get("text"), p)
         state["remembered"].append(" ".join(str(args.get("text")).split())[:400])
         return {"remembered": True}
+    if name == "show_blocks":                     # the brain lays out its own answer from checked blocks (pi/blocks.py)
+        return blocks.from_assistant(args, state)
     if name == "show_card":                       # a ready-made card, filled in by the hub; the brain never sees what's on it (pi/cards.py)
         return cards.from_assistant(c, args, project, state)
     if name == "open_screen":
@@ -444,14 +448,18 @@ async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", 
         if cap and not b["local"] and used["tokens_in"] + used["tokens_out"] >= cap:
             raise AssistantError(f"You've reached today's limit for the online brain ({cap // 1000}k tokens). The instant commands still work (type help), "
                                  "and you can raise the limit in the Brain sheet.")
-    messages = [{"role": "system", "content": system or SYSTEM}]
+    # Rich answers (tables, charts, short forms) in the office's UI language, drawn by ui/hub-uilang.js (pi/uiprompt.py).
+    rich = only is None and uiprompt.wanted(cfg, b)
+    messages = [{"role": "system", "content": (system or SYSTEM) + (uiprompt.system_part() if rich else "")}]
     for m in (history or [])[-6:]:
         if isinstance(m, dict) and m.get("role") in ("user", "assistant") and str(m.get("content") or "").strip():
             messages.append({"role": m["role"], "content": str(m["content"])[:1500]})
     messages.append({"role": "user", "content": lead + str(text)[:4000]})
     state = {"go": [], "remembered": [], "proposals": [], "sources": {}, "did": [], "left_out": 0, "tin": 0, "tout": 0, "prepared": False,
-             "workspaces": [], "cards": [], "app": app}
-    tools = [t for t in list(base_tools) + TOOLS + MORE_TOOLS + [workspace.TOOL, pulses.TOOL, cards.TOOL] if only is None or t["function"]["name"] in only]
+             "workspaces": [], "cards": [], "blocks": [], "app": app}
+    # Answer blocks need a brain that writes structured calls well: not offered to the Pi's own small model unless turned on.
+    ui = [blocks.TOOL] if (not b["own"] or cfg.get("blocks_local")) else []
+    tools = [t for t in list(base_tools) + TOOLS + MORE_TOOLS + [workspace.TOOL, pulses.TOOL, cards.TOOL] + ui if only is None or t["function"]["name"] in only]
     reply = ""
     wait = 900 if b["local"] else 240                       # a brain on your own computer can be slow to start; an online one that's silent this long is stuck
     async def on_delta(raw):                                 # the answer so far, as it's being written
@@ -510,7 +518,8 @@ async def run(app, cfg, db, base_tool, base_tools, text, project="", screen="", 
         reply = (reply + " " if reply else "") + guard.stopped
     return {"reply": reply, "loop_stopped": guard.stopped, "proposals": state["proposals"], "go": state["go"], "remembered": state["remembered"],
             "sources": list(state["sources"].values())[:8], "left_out": OFFICE_NOTE if state["left_out"] else "",
-            "prepared": state["prepared"], "brain": b["name"], "did": state["did"], "workspaces": state["workspaces"], "cards": state["cards"]}
+            "prepared": state["prepared"], "brain": b["name"], "did": state["did"], "workspaces": state["workspaces"], "cards": state["cards"], "blocks": state["blocks"],
+            "blocks_text": "\n\n".join(blocks.as_text(x) for x in state["blocks"])[:3000]}
 
 
 async def one_tool(db, base_tool, name, args, project, tabs, state, office, auto=False):

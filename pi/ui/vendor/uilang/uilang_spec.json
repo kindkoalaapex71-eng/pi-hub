@@ -1,0 +1,226 @@
+{
+  "name": "Kind Koala UI language",
+  "version": 1,
+  "about": "Single source of truth for the generative-UI allow-list. uilang.py reads this file; web/uilang.js carries a copy between its SPEC-BEGIN/SPEC-END markers (python -m kindkoala.uilang sync-js rewrites it; a test fails if they differ). Ideas from OpenUI (MIT, thesysdev/openui); the code is our own.",
+  "components": [
+    {"name": "Stack", "description": "Lays children out in a column (default) or a row.", "props": [
+      {"name": "children", "type": "nodes", "required": true},
+      {"name": "direction", "type": "enum", "values": ["vertical", "horizontal"]},
+      {"name": "gap", "type": "enum", "values": ["none", "small", "medium", "large"]}]},
+    {"name": "Card", "description": "A bordered panel around related content.", "props": [
+      {"name": "children", "type": "nodes", "required": true},
+      {"name": "variant", "type": "enum", "values": ["default", "subtle", "accent"]}]},
+    {"name": "CardHeader", "description": "Title line for a Card.", "props": [
+      {"name": "title", "type": "string", "required": true},
+      {"name": "subtitle", "type": "string"}]},
+    {"name": "Section", "description": "A titled group of content.", "props": [
+      {"name": "title", "type": "string", "required": true},
+      {"name": "children", "type": "nodes", "required": true}]},
+    {"name": "Tabs", "description": "Tabbed panels; give it TabItem children.", "props": [
+      {"name": "items", "type": "nodes", "required": true}]},
+    {"name": "TabItem", "description": "One tab of Tabs.", "props": [
+      {"name": "label", "type": "string", "required": true},
+      {"name": "children", "type": "nodes", "required": true}]},
+    {"name": "Accordion", "description": "Collapsible sections; give it AccordionItem children.", "props": [
+      {"name": "items", "type": "nodes", "required": true}]},
+    {"name": "AccordionItem", "description": "One collapsible section of Accordion.", "props": [
+      {"name": "title", "type": "string", "required": true},
+      {"name": "children", "type": "nodes", "required": true},
+      {"name": "open", "type": "boolean"}]},
+    {"name": "Steps", "description": "Numbered steps; items are strings or {title, text} objects.", "props": [
+      {"name": "items", "type": "array", "required": true}]},
+    {"name": "Separator", "description": "A horizontal rule.", "props": []},
+    {"name": "TextContent", "description": "Plain text at a given size.", "props": [
+      {"name": "text", "type": "string", "required": true},
+      {"name": "size", "type": "enum", "values": ["small", "default", "large", "title"]}]},
+    {"name": "Markdown", "description": "Short markdown: **bold**, *italic*, `code`, [link](https://...), - lists, 1. lists.", "props": [
+      {"name": "text", "type": "string", "required": true}]},
+    {"name": "Table", "description": "A data table. rows are arrays (in column order) or objects keyed by Col key.", "props": [
+      {"name": "columns", "type": "nodes", "required": true},
+      {"name": "rows", "type": "array", "required": true},
+      {"name": "caption", "type": "string"}]},
+    {"name": "Col", "description": "A Table column. type formats the cells.", "props": [
+      {"name": "label", "type": "string", "required": true},
+      {"name": "key", "type": "string"},
+      {"name": "type", "type": "enum", "values": ["text", "number", "date", "link", "tag"]}]},
+    {"name": "Series", "description": "One named data series for a chart.", "props": [
+      {"name": "name", "type": "string", "required": true},
+      {"name": "values", "type": "array", "required": true}]},
+    {"name": "BarChart", "description": "Bar chart: labels on the x axis, one bar per series.", "props": [
+      {"name": "title", "type": "string", "required": true},
+      {"name": "labels", "type": "array", "required": true},
+      {"name": "series", "type": "array", "required": true},
+      {"name": "stacked", "type": "boolean"}]},
+    {"name": "LineChart", "description": "Line chart over labels, one line per series.", "props": [
+      {"name": "title", "type": "string", "required": true},
+      {"name": "labels", "type": "array", "required": true},
+      {"name": "series", "type": "array", "required": true}]},
+    {"name": "AreaChart", "description": "Filled line chart over labels.", "props": [
+      {"name": "title", "type": "string", "required": true},
+      {"name": "labels", "type": "array", "required": true},
+      {"name": "series", "type": "array", "required": true}]},
+    {"name": "PieChart", "description": "Pie chart of parts of a whole.", "props": [
+      {"name": "title", "type": "string", "required": true},
+      {"name": "labels", "type": "array", "required": true},
+      {"name": "values", "type": "array", "required": true},
+      {"name": "donut", "type": "boolean"}]},
+    {"name": "RadarChart", "description": "Radar chart comparing series across labels.", "props": [
+      {"name": "title", "type": "string", "required": true},
+      {"name": "labels", "type": "array", "required": true},
+      {"name": "series", "type": "array", "required": true}]},
+    {"name": "ScatterChart", "description": "Scatter plot; series values are [x, y] pairs.", "props": [
+      {"name": "title", "type": "string", "required": true},
+      {"name": "series", "type": "array", "required": true},
+      {"name": "xLabel", "type": "string"},
+      {"name": "yLabel", "type": "string"}]},
+    {"name": "Callout", "description": "A highlighted note.", "props": [
+      {"name": "variant", "type": "enum", "values": ["info", "warning", "success", "error"], "required": true},
+      {"name": "title", "type": "string", "required": true},
+      {"name": "text", "type": "string"}]},
+    {"name": "Tag", "description": "A small label chip.", "props": [
+      {"name": "text", "type": "string", "required": true},
+      {"name": "variant", "type": "enum", "values": ["neutral", "info", "success", "warning", "error"]}]},
+    {"name": "TagBlock", "description": "A row of tags; items are strings or Tag.", "props": [
+      {"name": "items", "type": "nodes", "required": true}]},
+    {"name": "ListBlock", "description": "A list; items are strings or {title, text} objects.", "props": [
+      {"name": "items", "type": "array", "required": true},
+      {"name": "ordered", "type": "boolean"}]},
+    {"name": "Progress", "description": "A progress bar.", "props": [
+      {"name": "value", "type": "number", "required": true},
+      {"name": "max", "type": "number"},
+      {"name": "label", "type": "string"}]},
+    {"name": "Stat", "description": "One headline number with a label and optional change.", "props": [
+      {"name": "label", "type": "string", "required": true},
+      {"name": "value", "type": "any", "required": true},
+      {"name": "delta", "type": "string"},
+      {"name": "hint", "type": "string"}]},
+    {"name": "KPI", "description": "Same as Stat.", "props": [
+      {"name": "label", "type": "string", "required": true},
+      {"name": "value", "type": "any", "required": true},
+      {"name": "delta", "type": "string"},
+      {"name": "hint", "type": "string"}]},
+    {"name": "Image", "description": "An image from an https:// address.", "props": [
+      {"name": "src", "type": "url", "required": true},
+      {"name": "alt", "type": "string", "required": true},
+      {"name": "caption", "type": "string"}]},
+    {"name": "FollowUps", "description": "Suggested next questions; tapping one sends it as Hari's next message.", "props": [
+      {"name": "items", "type": "array", "required": true}]},
+    {"name": "Button", "description": "A button that runs an action.", "props": [
+      {"name": "label", "type": "string", "required": true},
+      {"name": "action", "type": "action", "required": true},
+      {"name": "variant", "type": "enum", "values": ["primary", "secondary"]}]},
+    {"name": "Buttons", "description": "A row of Button.", "props": [
+      {"name": "items", "type": "nodes", "required": true}]},
+    {"name": "Form", "description": "Asks Hari for structured input. On submit the values come back to you as a message; nothing else happens.", "props": [
+      {"name": "name", "type": "string", "required": true},
+      {"name": "children", "type": "nodes", "required": true},
+      {"name": "submitLabel", "type": "string"}]},
+    {"name": "FormControl", "description": "Wraps one field with a hint line.", "props": [
+      {"name": "child", "type": "node", "required": true},
+      {"name": "hint", "type": "string"}]},
+    {"name": "Input", "description": "One-line text field. type: text, email, number, tel.", "props": [
+      {"name": "name", "type": "string", "required": true},
+      {"name": "label", "type": "string", "required": true},
+      {"name": "type", "type": "enum", "values": ["text", "email", "number", "tel"]},
+      {"name": "placeholder", "type": "string"},
+      {"name": "rules", "type": "object"},
+      {"name": "value", "type": "any"}]},
+    {"name": "TextArea", "description": "Multi-line text field.", "props": [
+      {"name": "name", "type": "string", "required": true},
+      {"name": "label", "type": "string", "required": true},
+      {"name": "placeholder", "type": "string"},
+      {"name": "rules", "type": "object"},
+      {"name": "value", "type": "string"}]},
+    {"name": "Select", "description": "Dropdown; options are strings or {label, value}.", "props": [
+      {"name": "name", "type": "string", "required": true},
+      {"name": "label", "type": "string", "required": true},
+      {"name": "options", "type": "array", "required": true},
+      {"name": "rules", "type": "object"},
+      {"name": "value", "type": "any"}]},
+    {"name": "CheckBoxGroup", "description": "Pick any number of options.", "props": [
+      {"name": "name", "type": "string", "required": true},
+      {"name": "label", "type": "string", "required": true},
+      {"name": "options", "type": "array", "required": true},
+      {"name": "rules", "type": "object"}]},
+    {"name": "RadioGroup", "description": "Pick exactly one option.", "props": [
+      {"name": "name", "type": "string", "required": true},
+      {"name": "label", "type": "string", "required": true},
+      {"name": "options", "type": "array", "required": true},
+      {"name": "rules", "type": "object"},
+      {"name": "value", "type": "any"}]},
+    {"name": "Switch", "description": "An on/off toggle.", "props": [
+      {"name": "name", "type": "string", "required": true},
+      {"name": "label", "type": "string", "required": true},
+      {"name": "value", "type": "boolean"}]},
+    {"name": "Slider", "description": "A number picked on a range.", "props": [
+      {"name": "name", "type": "string", "required": true},
+      {"name": "label", "type": "string", "required": true},
+      {"name": "min", "type": "number", "required": true},
+      {"name": "max", "type": "number", "required": true},
+      {"name": "step", "type": "number"},
+      {"name": "value", "type": "number"}]},
+    {"name": "DatePicker", "description": "A date field (YYYY-MM-DD).", "props": [
+      {"name": "name", "type": "string", "required": true},
+      {"name": "label", "type": "string", "required": true},
+      {"name": "rules", "type": "object"},
+      {"name": "value", "type": "string"}]}
+  ],
+  "prompt": {
+    "intro": [
+      "UI LANGUAGE: you can answer with a small live interface instead of text. Write a script in the Kind Koala UI language; the app draws it as the lines arrive. Only the components listed below exist."
+    ],
+    "syntax": [
+      "- One statement per line: name = Expression. The first line is always root = ... (the entry point).",
+      "- Expressions: \"strings\" (double quotes, \\n for a new line), numbers, true, false, null, [arrays], {objects: like, this: 1}, references to other names, and Component(arg, arg) calls.",
+      "- Arguments are positional, in the order listed. Leave optional ones off the end, or pass null to skip one.",
+      "- A name may be used before the line that defines it (forward reference); define every name you use.",
+      "- Plain script only: no code fences, no comments, no prose before or after."
+    ],
+    "actions": [
+      "- @ToAssistant(\"text\"): sends that text to you as Hari's next message. Use it in Button.",
+      "- @Open(\"#/route\"): opens an office page, e.g. @Open(\"#/approvals\"). Office routes only, never outside links.",
+      "- Form submits come back to you as a message \"Form <name> submitted: {...}\". You then act on it only through your normal replies and delegate list; every approval gate still applies."
+    ],
+    "data": [
+      "DATA QUERIES (read-only office records; never invent numbers):",
+      "- d = @Data(\"query_name\", {param: value}) returns {labels, series, columns, rows, total}. Use d.labels and d.series in charts, d.columns and d.rows in Table, d.total in Stat.",
+      "- $name reads the current value of a filter control (Select, DatePicker, Slider, Switch or Input placed outside any Form, with that name); changing it re-runs the query without asking you."
+    ],
+    "rules": [
+      "- Use only the components and actions listed here. Anything else is dropped.",
+      "- Never put student names or health details in a script. Counts and blind case IDs (CASE-2026-01) only.",
+      "- Never invent figures. Use only numbers from the records you were given.",
+      "- Keep it small: usually under 25 lines."
+    ],
+    "styles": {
+      "chat": [
+        "WHEN TO USE IT: answer with a UI script only when a table, chart, form, list of steps or card clearly helps (comparing numbers, a status summary, collecting several details). Otherwise answer in plain text as usual. Never mix prose and script in one reply: if you use UI, the reply field is the script alone, starting with root =, and any words go in TextContent or Markdown inside it.",
+        "Add FollowUps with 2-3 short next questions when they help."
+      ],
+      "dashboard": [
+        "You are building a saved dashboard view. Every number must come from @Data queries, never typed in. Return the whole script, starting with root =."
+      ],
+      "compact": [
+        "The screen is small: prefer one Card with Stat, a short ListBlock or one small chart."
+      ]
+    },
+    "examples": {
+      "chat": [
+        "root = Card([head, table, more])",
+        "head = CardHeader(\"Outreach this week\", \"from the outreach log\")",
+        "table = Table([Col(\"Day\"), Col(\"Sent\", null, \"number\"), Col(\"Replies\", null, \"number\")], [[\"Mon\", 12, 1], [\"Tue\", 9, 0]])",
+        "more = FollowUps([\"Who replied?\", \"Draft follow-ups\"])"
+      ],
+      "dashboard": [
+        "root = Stack([agent, chart, total])",
+        "agent = Select(\"agent\", \"Agent\", [\"all\", \"outreach\", \"cardruns\"], null, \"all\")",
+        "d = @Data(\"outreach_by_week\", {weeks: 8, metric: \"replies\", agent: $agent})",
+        "chart = BarChart(\"Replies per week\", d.labels, d.series)",
+        "total = Stat(\"Replies in range\", d.total)"
+      ],
+      "compact": [
+        "root = Card([CardHeader(\"Today\"), Stat(\"Tasks done\", 4)])"
+      ]
+    }
+  }
+}

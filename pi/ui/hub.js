@@ -144,6 +144,14 @@ function openSheet(name, title, paint, opts = {}) {
   $("sheet").classList.toggle("full", !!opts.full); $("sheet").classList.add("on"); $("shade").classList.add("on");
   Promise.resolve(paint($("sheetBody"), $("sheetTools"))).catch((e) => fill($("sheetBody"), pcOff(e)));
 }
+/* Flashcards or a quiz as an Anki import file (pi/study.py anki_text). In Anki: File > Import, pick the file. */
+async function ankiDownload(it) {
+  const r = await fetch(BASE + `/api/study/item/${it.id}/anki.txt`, { headers: authHeaders() });
+  if (!r.ok) { let m = ""; try { m = (await r.json()).error; } catch (e) {} toast(m || "Couldn't make the Anki file", "bad"); return; }
+  const a = h("a", { href: URL.createObjectURL(await r.blob()), download: (it.title || "cards").replace(/[^A-Za-z0-9 _-]+/g, "").slice(0, 60) + ".txt" });
+  document.body.append(a); a.click(); a.remove();
+  toast("Saved. In Anki: File > Import, then pick the file", "good", 6000);
+}
 function closeSheet() { if (!sheetName) return; sheetName = ""; clearTimeout(labState.timer); $("sheet").classList.remove("on"); $("shade").classList.remove("on"); paintBanner(); }
 $("sheetClose").onclick = $("shade").onclick = closeSheet;
 addEventListener("keydown", (e) => {
@@ -500,7 +508,7 @@ function studyTool(box, project, isCurrent) {
         h("h3", { className: "grow", textContent: { working: `${j.engine} is making your ${JOB_WORDS[j.kind]}…`, confirm: `Your ${JOB_WORDS[j.kind]} is waiting for you to tap Send`, waiting: `${j.engine} is writing your ${JOB_WORDS[j.kind]}…`, failed: `The ${JOB_WORDS[j.kind]} didn't work` }[j.status] || j.status }),
         j.status === "failed" || j.status === "working" ? btn(j.status === "failed" ? "Dismiss" : "Stop", "sm", async () => { await api(`/api/study/job/${j.id}/dismiss`, {}); load(); }) : null), j.error ? h("div", { className: "muted", textContent: j.error }) : null)),
       d.items.length ? h("div", { className: "grid two" }, d.items.map((it) => h("div", { className: "card" }, h("div", { className: "row" }, tag(JOB_WORDS[it.kind] || it.kind, "acc"), h("span", { className: "muted", textContent: [it.size, it.made_by].filter(Boolean).join(" · ") })), h("h3", { textContent: it.title }),
-        h("div", { className: "row" }, btn("Open", "main grow", async () => { open = { item: await api(`/api/study/item/${it.id}`), i: 0, flipped: false, score: 0, picked: null, order: null }; load(); }), it.kind === "cards" && typeof openRecite === "function" ? btn("Recite", "", async () => openRecite(project, await api(`/api/study/item/${it.id}`))) : null, btn("Delete", "danger", async () => { if (await holdOk(`Delete ${it.title}?`)) { await api(`/api/study/item/${it.id}/delete`, {}); load(); } }))))) : null);
+        h("div", { className: "row" }, btn("Open", "main grow", async () => { open = { item: await api(`/api/study/item/${it.id}`), i: 0, flipped: false, score: 0, picked: null, order: null }; load(); }), it.kind === "cards" && typeof openRecite === "function" ? btn("Recite", "", async () => openRecite(project, await api(`/api/study/item/${it.id}`))) : null, it.kind === "cards" || it.kind === "quiz" ? btn("Anki", "", () => ankiDownload(it)) : null, btn("Delete", "danger", async () => { if (await holdOk(`Delete ${it.title}?`)) { await api(`/api/study/item/${it.id}/delete`, {}); load(); } }))))) : null);
     if (d.jobs.some((j) => j.status === "working" || j.status === "waiting")) setTimeout(() => !open && load(), 4000);
   };
   function item() {

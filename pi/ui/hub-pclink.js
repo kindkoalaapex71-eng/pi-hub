@@ -65,6 +65,9 @@
       h("div", { className: "pcl-left" }, picBox,
         h("div", { className: "row nowrap" }, say, send),
         h("div", { className: "row" }, btn("Stop everything", "danger", async () => { await api("/api/pclink/stop", {}); toast("Stopped", "good"); refresh(); }),
+          sw.away && sw.away.pinSet ? btn(sw.away.on ? "End Away mode" : "Away mode", "", async () => {
+            const r = await api("/api/pclink/away", { on: !sw.away.on }); if (r.error) { toast(r.error, "bad"); return; }
+            toast(r.away && r.away.on ? "Away mode on: the PC is covered and stays awake" : "Away mode off", "good"); refresh(); }) : null,
           parts && parts.ready ? btn("Wake PC", "", async () => { await api("/api/pclink/wake", {}); toast("Pressed Shift on the PC", "good"); }) : null,
           parts && parts.ready ? btn("Unlock PC", "", async (b) => { if (!b.dataset.sure) { b.dataset.sure = 1; b.textContent = "Tap again to unlock"; return; } await api("/api/pclink/unlock", {}); toast("Typed your PIN on the PC", "good"); }) : null)),
       h("div", { className: "pcl-right" }, status,

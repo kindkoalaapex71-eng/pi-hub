@@ -73,6 +73,7 @@ import connects
 import pclink
 import papers
 import blocks
+import kits
 import uiprompt       # rich answers in the office's UI language (pi/uiprompt.py)
 import trash
 import pilot
@@ -181,6 +182,7 @@ def init_db():
         watcher.init(c)
         papers.init(c)
         blocks.init(c)
+        kits.init(c)
         trash.init(c)        # last: it hooks the delete of every table above (pi/trash.py)
 
 
@@ -4428,6 +4430,7 @@ def make_app():
     connects.setup(app, db, hub, link_note_in, page_check_start)   # Pages connected from Chrome with Coco's bubble (pi/connects.py)
     papers.setup(app, db, add_note, watcher.raise_alert)   # Papers: DOI/arXiv/PubMed lookup, citations, retraction watch (pi/papers.py)
     blocks.setup(app, db)        # Answer blocks: Boards (pins), table to flashcards, checklist to tasks (pi/blocks.py)
+    kits.setup(app, db)          # Tool kits: ten small tools per realm (pi/kits.py)
     trash.setup(app, db)         # Recycle bin: every delete keeps a copy you can restore (pi/trash.py)
     pclink.setup(app, db, CFG, hub, is_local, write_config)   # PC control: approve Coco's actions, watch the PC, stop, unlock (pi/pclink.py)
     app["after_note_change"] = lambda c, project: brain.export_project(c, project, brain_dir())

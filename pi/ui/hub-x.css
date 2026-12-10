@@ -455,3 +455,18 @@ h1.sm { font: 600 20px var(--cute); margin: 4px 0 0; flex: none; }
 .btn.chip { border-radius: 999px; }
 .blk-board summary { cursor: pointer; padding: 4px 0; }
 .blk-board[open] summary { margin-bottom: 8px; }
+.blk-text { white-space: pre-wrap; }
+
+/* Tool kits (hub-kits.js) */
+.kit-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
+.kit-tile { display: flex; flex-direction: column; gap: 6px; text-align: left; cursor: pointer; font: inherit; color: var(--ink); border-top: 4px solid var(--rc, var(--acc)); min-height: 120px; }
+.kit-tile:active { transform: translateY(2px); }
+.kit-kind { margin-top: auto; font-size: 12px; color: var(--rc, var(--acc)); font-weight: 700; }
+.kit-form { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 10px; }
+.kit-field { display: flex; flex-direction: column; gap: 4px; }
+.kit-field.wide { grid-column: 1 / -1; }
+.kit-field.tick { flex-direction: row; align-items: center; gap: 10px; min-height: 48px; cursor: pointer; }
+.kit-tick { width: 24px; height: 24px; accent-color: #14b8a6; flex: none; }
+.kit-row { display: flex; align-items: center; gap: 10px; }
+.kit-row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.kit-card, .kit-row, .kit-grid, #sheetBody > .col, #sheetBody .asstblocks { flex: none; }

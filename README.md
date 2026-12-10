@@ -1469,3 +1469,24 @@ to change still waits for your tap. Read aloud, Copy and Save as note use only t
 The Pi's own small brain isn't taught the cards (set `uilang_local: true` in config.json to try it); `uilang: false`
 turns them off. The library is a copy of the office's in `pi/ui/vendor/uilang/`: after the office changes it, run
 `hub\.venv\Scripts\python tools\sync_uilang.py` (`tests/test_uilang.py` fails until you do), then pack as usual.
+
+### Tool kits: ten tools for each realm (2026-12-10)
+
+Apps > **School tools**, **Research tools**, **Office tools**, **Project tools**. Forty small tools, all in
+`pi/kits.py` (one entry each in `KITS`) and drawn by `pi/ui/hub-kits.js`. A tool is either a **list** (a form adds
+rows; the Pi works out a summary) or a **calculator** (a form and a worked answer, nothing saved). Summaries and
+answers are answer blocks, so Copy, CSV, Pin to Boards and (for two-column tables) Make flashcards work on them.
+
+- **School**: GPA planner, exam countdown, formula sheets, glossary, essay outliner, timetable, reading log, group
+  project board, lab report builder, sig figs and units.
+- **Research**: experiment runs, hypothesis tracker, stats calculator (Welch's t-test), literature matrix,
+  word-limit checker, judge questions, numbers to chart, variables and controls, trials needed, milestones.
+- **Office**: supply stock, kit goal, events, meeting notes, thank-you tracker, money ledger, grant documents,
+  wish list, roles and terms, monthly report.
+- **Projects**: parts list, pin map, bug list, changelog, build log, LED and divider calculator, battery life,
+  demo checklist, one-page spec, commands sheet.
+
+No AI and no network: every figure comes from what was typed in. Nothing is sent anywhere (the thank-you tracker
+only tracks). Office forms ask for an organization or first name; never enter a student's name or health details.
+Per-class and per-project tools keep a separate list for each name. Deleted rows go to the recycle bin. A list holds
+300 rows. Text blocks now keep their line breaks (`pi/blocks.py`). Tests: `tests/test_kits.py` (42).

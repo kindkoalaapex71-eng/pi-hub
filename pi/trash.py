@@ -13,11 +13,11 @@ from aiohttp import web
 
 KEEP = 5000
 PROTECTED = ("projects", "notes", "tasks", "deadlines", "study_items", "lessons", "ideas", "flows", "flow_replies",
-             "habits", "ink_docs", "members", "goals", "papers", "block_pins")
+             "habits", "ink_docs", "members", "goals", "papers", "block_pins", "kit_rows")
 LABEL_COLUMNS = ("title", "name", "goal", "text", "question")
 NICE = {"projects": "Project", "notes": "Note", "tasks": "Task", "deadlines": "Deadline", "study_items": "Study set",
         "lessons": "Lesson", "ideas": "Idea", "flows": "Flow", "flow_replies": "Flow reply", "habits": "Habit",
-        "ink_docs": "Drawing", "members": "Team member", "goals": "Goal", "papers": "Paper", "block_pins": "Pinned answer"}
+        "ink_docs": "Drawing", "members": "Team member", "goals": "Goal", "papers": "Paper", "block_pins": "Pinned answer", "kit_rows": "Tool row"}
 
 
 def _q(name):

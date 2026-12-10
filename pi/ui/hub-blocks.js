@@ -40,7 +40,7 @@
         h("thead", {}, h("tr", {}, b.columns.map((c) => h("th", { scope: "col", textContent: c })))),
         h("tbody", {}, b.rows.map((r) => h("tr", {}, r.map((c, i) => h(i ? "td" : "th", i ? { textContent: c } : { scope: "row", textContent: c }))))))),
       h("div", { className: "row blk-tools" },
-        b.columns.length >= 2 ? btn("Make flashcards", "sm", async () => {
+        b.columns.length === 2 ? btn("Make flashcards", "sm", async () => {
           const project = ctx.project || prompt("Which class or project are these cards for?", "General"); if (!project) return;
           const r = await api("/api/blocks/cards", { project, title: b.title || "Cards from an answer", rows: b.rows }); toast(`${r.count} flashcards added to ${r.project}`, "good");
         }) : null,

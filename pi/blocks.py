@@ -13,6 +13,7 @@ Safety, the same rules as CocoClicky's explain panel:
 Extras: pin an answer to Boards, turn a two-column table into flashcards, and save a checklist as tasks.
 """
 import json
+import re
 import time
 
 from aiohttp import web
@@ -30,7 +31,7 @@ class BlockError(Exception):
     pass
 
 
-def _s(v, limit, what, required=True):
+def _s(v, limit, what, required=True, lines=False):
     if v is None or (isinstance(v, str) and not v.strip()):
         if required:
             raise BlockError(f"{what} needs text")
@@ -39,7 +40,8 @@ def _s(v, limit, what, required=True):
         v = str(v)
     if not isinstance(v, str):
         raise BlockError(f"{what} must be text")
-    v = " ".join(v.split())
+    # lines=True keeps line breaks (a text block that is a list or a report); spaces inside a line still collapse
+    v = re.sub(r"\n{3,}", "\n\n", "\n".join(" ".join(ln.split()) for ln in v.splitlines())).strip() if lines else " ".join(v.split())
     return v if len(v) <= limit else v[:limit - 1] + "…"
 
 
@@ -71,7 +73,7 @@ def check_block(b):
     if t == "heading":
         return {"type": t, "text": _s(b.get("text"), L["title"], "heading")}
     if t == "text":
-        return {"type": t, "text": _s(b.get("text"), L["text"], "text")}
+        return {"type": t, "text": _s(b.get("text"), L["text"], "text", lines=True)}
     if t == "callout":
         return {"type": t, "tone": b.get("tone") if b.get("tone") in TONES else "note", "text": _s(b.get("text"), L["text"], "callout")}
     if t == "table":

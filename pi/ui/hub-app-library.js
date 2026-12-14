@@ -4,12 +4,15 @@
 const APP_GROUPS = [
   { name: "Creativity", note: "Make, draw, design", color: "#f97370", icon: '<path d="m4 20 4.5-1 10-10-3.5-3.5-10 10L4 20zM13.5 7.5 17 11"/>', ids: ["ideas","graph","board","note","journal","colorlab","beatmachine","pixelstudio","ideaboard","promptradar","contrastlab","morseterminal","badgeforge","photos"] },
   { name: "Games", note: "Play and explore", color: "#b084ff", icon: '<path d="M6 9h12a4 4 0 0 1 3.8 5l-1 3a2 2 0 0 1-3.3 1L15 15H9l-2.5 3a2 2 0 0 1-3.3-1l-1-3A4 4 0 0 1 6 9zM7 11v4M5 13h4M16 12h.01M19 14h.01"/>', ids: ["moodroom","pixelpet","memorymatch","reactionlab","storyportal","wordsprint","dungeondive","stars","livinggarden","shadowmaze","codebreaker","starbreaker"] },
-  { name: "Learning", note: "Practice and discover", color: "#42c8e8", icon: '<path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H12v16H5.5A2.5 2.5 0 0 0 3 22zM21 6.5A2.5 2.5 0 0 0 18.5 4H12v16h6.5A2.5 2.5 0 0 1 21 22z"/>', ids: ["learn","flashcards"] },
+  { name: "Learning", note: "Practice and discover", color: "#42c8e8", icon: '<path d="M3 6.5A2.5 2.5 0 0 1 5.5 4H12v16H5.5A2.5 2.5 0 0 0 3 22zM21 6.5A2.5 2.5 0 0 0 18.5 4H12v16h6.5A2.5 2.5 0 0 1 21 22z"/>', ids: ["learn","flashcards","kits-school"] },
   { name: "Focus & Wellness", note: "Find your rhythm", color: "#3dcf9b", icon: '<path d="M12 21s-8-4.5-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6.5-8 11-8 11z"/>', ids: ["timer","habits","sounds","breathe","sprint"] },
-  { name: "Projects", note: "Plan, track, remember", color: "#f4b94f", icon: '<path d="M4 5h16v15H4zM8 9h8M8 13h5M8 17h3"/>', ids: ["briefings","missions","recap"] },
-  { name: "Research", note: "Collect and connect", color: "#42d4a5", icon: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5M8 11l2 2 4-5"/>', ids: ["map","repoworlds","resourcevault","projectnotebook","pagewatch"] },
+  { name: "Projects", note: "Plan, track, remember", color: "#f4b94f", icon: '<path d="M4 5h16v15H4zM8 9h8M8 13h5M8 17h3"/>', ids: ["briefings","missions","recap","kits-coding","kits-office","boards"] },
+  { name: "Research", note: "Collect and connect", color: "#42d4a5", icon: '<circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5M8 11l2 2 4-5"/>', ids: ["map","repoworlds","resourcevault","projectnotebook","pagewatch","kits-research","papers","watchlist"] },
   { name: "Media & Places", note: "Watch, listen, wander", color: "#f16d9b", icon: '<rect x="3" y="5" width="18" height="14" rx="3"/><path d="m10 9 5 3-5 3z"/>', ids: ["videos","worldclock"] },
-  { name: "Everyday Tools", note: "Small things, handled", color: "#7898ff", icon: '<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>', ids: ["logins","calc","convert","pick"] },
+  { name: "Everyday Tools", note: "Small things, handled", color: "#7898ff", icon: '<rect x="5" y="3" width="14" height="18" rx="3"/><path d="M8 7h8M8 12h.01M12 12h.01M16 12h.01M8 16h.01M12 16h.01M16 16h.01"/>', ids: ["logins","calc","convert","pick","trash","timebars","screencare","tabs","anysite"] },
+  { name: "Coco & your PC", note: "AI, sessions, PC", color: "#7ee3ff", icon: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4M9 9h.01M15 9h.01M9.5 12.5c1.5 1 3.5 1 5 0"/>', ids: ["pclink","ccsessions","claudeusage","spare","nightjobs","cocolearns","talkbutton","tokenpet"] },
+  /* Anything not named on a shelf above lands here when Apps opens, so a new app is never findable by search only. */
+  { name: "More", note: "Everything else", color: "#94a3b8", icon: '<circle cx="6" cy="12" r="1.5"/><circle cx="12" cy="12" r="1.5"/><circle cx="18" cy="12" r="1.5"/>', ids: [], auto: true },
 ];
 
 const APP_GUIDES = {
@@ -187,6 +190,8 @@ function installAppCompanions() {
 installAppCompanions();
 
 function openApps() {
+  { const auto = APP_GROUPS.find((g) => g.auto), named = new Set(APP_GROUPS.filter((g) => !g.auto).flatMap((g) => g.ids));
+    auto.ids = APPS.map((a) => a[0]).filter((id) => !named.has(id)); auto.ids.forEach((id) => APP_CATEGORY.set(id, auto.name)); }
   $("sheetBody").classList.remove("app-focus-view");
   openSheet("apps", "Apps", (body) => {
     const read = (key) => { try { const v = JSON.parse(store.get(key, "[]")); return Array.isArray(v) ? v : []; } catch (e) { return []; } };
@@ -230,7 +235,7 @@ function openApps() {
       const momentsCount = appMoments().length;
       const quick = h("div", { className: "app-library-quick" }, h("button", { type: "button", className: "app-quick-link", onclick: () => { active = "Favorites"; render(); } }, h("span", { className: "quick-symbol", textContent: "★" }), h("span", {}, h("b", { textContent: "Favorites" }), h("small", { textContent: `${favorites.length} saved` }))), h("button", { type: "button", className: "app-quick-link", onclick: () => { active = "Recently used"; render(); } }, h("span", { className: "quick-symbol recent-symbol", textContent: "↺" }), h("span", {}, h("b", { textContent: "Recent" }), h("small", { textContent: recent.length ? `${recent.length} apps` : "Nothing opened yet" }))), h("button", { type: "button", className: "app-quick-link", onclick: () => { active = "Saved moments"; render(); } }, h("span", { className: "quick-symbol moments-symbol", textContent: "✦" }), h("span", {}, h("b", { textContent: "Saved moments" }), h("small", { textContent: `${momentsCount} kept on this device` }))));
       const title = h("div", { className: "app-section-title category-title" }, h("div", {}, h("h2", { textContent: "Browse categories" }), h("p", { className: "muted", textContent: "Pick a shelf to see just the apps for that moment." })));
-      const categories = h("div", { className: "app-category-grid" }, APP_GROUPS.map((g) => h("button", { type: "button", className: "app-category-card", style: `--category-color:${g.color}`, onclick: () => { active = g.name; render(); } }, h("span", { className: "category-icon", innerHTML: svg(g.icon) }), h("span", { className: "category-mini-icons" }, APPS.filter((a) => g.ids.includes(a[0])).slice(0, 4).map((a) => h("i", { style: `--mini:${a[3]}`, textContent: a[1].slice(0,1).toUpperCase() }))), h("b", { textContent: g.name }), h("small", { textContent: `${g.ids.filter((id) => APPS.some((a) => a[0] === id)).length} apps · ${g.note}` }))));
+      const categories = h("div", { className: "app-category-grid" }, APP_GROUPS.filter((g) => g.ids.some((id) => APPS.some((a) => a[0] === id))).map((g) => h("button", { type: "button", className: "app-category-card", style: `--category-color:${g.color}`, onclick: () => { active = g.name; render(); } }, h("span", { className: "category-icon", innerHTML: svg(g.icon) }), h("span", { className: "category-mini-icons" }, APPS.filter((a) => g.ids.includes(a[0])).slice(0, 4).map((a) => h("i", { style: `--mini:${a[3]}`, textContent: a[1].slice(0,1).toUpperCase() }))), h("b", { textContent: g.name }), h("small", { textContent: `${g.ids.filter((id) => APPS.some((a) => a[0] === id)).length} apps · ${g.note}` }))));
       fill(content, quick, title, categories, settings);
     }
     search.oninput = () => { active = "All apps"; render(); };

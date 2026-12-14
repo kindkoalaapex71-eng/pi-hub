@@ -50,7 +50,7 @@
   function checklist(b) {
     const key = "blk-check-" + hash(JSON.stringify(b.items));
     let done = []; try { done = JSON.parse(localStorage.getItem(key) || "[]"); } catch (e) {}
-    const count = h("span", { className: "muted small" });
+    const count = h("span", { className: "muted small", role: "status" });
     const upd = () => { count.textContent = `${done.length} of ${b.items.length} done`; };
     const rows = b.items.map((it, i) => {
       const box = h("input", { type: "checkbox", checked: done.includes(i) });
@@ -64,14 +64,14 @@
 
   function quiz(b) {
     let right = 0, answered = 0;
-    const score = h("div", { className: "muted small" });
+    const score = h("div", { className: "muted small", role: "status" });
     return h("div", { className: "blk" }, head(b), b.questions.map((q, qi) => {
-      const why = h("div", { className: "muted small" });
+      const why = h("div", { className: "muted small", ariaLive: "polite" });
       const opts = q.choices.map((c, i) => {
         const o = btn(c, "sm blk-choice", () => {
           if (o.parentNode.dataset.done) return; o.parentNode.dataset.done = 1; answered++;
           if (i === q.answer) right++;
-          [...o.parentNode.children].forEach((x, j) => x.classList.add(j === q.answer ? "good" : j === i ? "bad" : "dim"));
+          [...o.parentNode.children].forEach((x, j) => { x.classList.add(j === q.answer ? "good" : j === i ? "bad" : "dim"); if (j === q.answer) x.textContent = "✓ " + q.choices[j]; else if (j === i) x.textContent = "✗ " + q.choices[j]; x.setAttribute("aria-disabled", "true"); });
           why.textContent = (i === q.answer ? "Right. " : `Not quite: it's ${q.choices[q.answer]}. `) + (q.why || "");
           score.textContent = `${right} of ${answered} right`;
         });

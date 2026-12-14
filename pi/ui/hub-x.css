@@ -470,3 +470,8 @@ h1.sm { font: 600 20px var(--cute); margin: 4px 0 0; flex: none; }
 .kit-row { display: flex; align-items: center; gap: 10px; }
 .kit-row .grow { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .kit-card, .kit-row, .kit-grid, #sheetBody > .col, #sheetBody .asstblocks { flex: none; }
+
+/* Finger-sized targets in answer blocks and Boards (44px), 2026-12-13 */
+.blk-check { min-height: 44px; align-items: center; }
+.blk-choice { min-width: 56px; }
+.blk-board summary { min-height: 44px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
